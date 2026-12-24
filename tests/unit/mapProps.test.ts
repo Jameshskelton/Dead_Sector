@@ -18,7 +18,7 @@ describe('map props', () => {
     buildMap(scene);
     const positions = new Set<string>();
     scene.traverse((o) => {
-      if (o.isGroup) positions.add(`${Math.round(o.position.x)},${Math.round(o.position.z)}`);
+      if (o.type === 'Group') positions.add(`${Math.round(o.position.x)},${Math.round(o.position.z)}`);
     });
     for (const p of OUTPOST_13.props) {
       expect(positions.has(`${Math.round(p.x)},${Math.round(p.z)}`), `prop ${p.type} at ${p.x},${p.z}`).toBe(true);

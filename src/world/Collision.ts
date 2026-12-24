@@ -81,7 +81,7 @@ export class CollisionWorld {
    * Resolve a moving point (radius r, y..y+h) against the world.
    * Returns adjusted position. Does NOT resolve dynamic boxes that are inactive.
    */
-  resolve(x: number, y: number, z: number, r: number, h: number, prevX: number, prevZ: number): { x: number; z: number } {
+  resolve(x: number, y: number, z: number, r: number, h: number, _prevX: number, _prevZ: number): { x: number; z: number } {
     let cx = x, cz = z;
     const half = r;
 
@@ -90,23 +90,24 @@ export class CollisionWorld {
       return cx + half > b.minX && cx - half < b.maxX && cz + half > b.minZ && cz - half < b.maxZ;
     };
 
-    // X axis resolution first (using prevZ as the reference row)
-    for (const i of this.query(this.grid, cx - half - 1, cx + half + 1, cz - half - 1, cz + half + 1)) {
-      const b = this.statics[i];
-      if (overlaps(b)) {
-        if (prevX < cx) cx = b.minX - half - 0.001;
-        else if (prevX > cx) cx = b.maxX + half + 0.001;
-        else cx = cx < (b.minX + b.maxX) / 2 ? b.minX - half - 0.001 : b.maxX + half + 0.001;
-      }
-    }
-
-    // Z axis resolution (using resolved cx)
-    for (const i of this.query(this.grid, cx - half - 1, cx + half + 1, cz - half - 1, cz + half + 1)) {
-      const b = this.statics[i];
-      if (overlaps(b)) {
-        if (prevZ < cz) cz = b.minZ - half - 0.001;
-        else if (prevZ > cz) cz = b.maxZ + half + 0.001;
-        else cz = cz < (b.minZ + b.maxZ) / 2 ? b.minZ - half - 0.001 : b.maxZ + half + 0.001;
+    // Static boxes: push out along the least-penetration axis. X-first
+    // resolution teleports a zombie from one face to the opposite face
+    // when its centre is inside the box's other axis (e.g. sliding
+    // along a table's south edge then stepping west).
+    for (let pass = 0; pass < 2; pass++) {
+      for (const i of this.query(this.grid, cx - half - 1, cx + half + 1, cz - half - 1, cz + half + 1)) {
+        const b = this.statics[i];
+        if (overlaps(b)) {
+          const dxLeft = cx + half - b.minX;
+          const dxRight = b.maxX - (cx - half);
+          const dzTop = cz + half - b.minZ;
+          const dzBot = b.maxZ - (cz - half);
+          if (Math.min(dxLeft, dxRight) < Math.min(dzTop, dzBot)) {
+            cx += dxLeft < dxRight ? -dxLeft - 0.001 : dxRight + 0.001;
+          } else {
+            cz += dzTop < dzBot ? -dzTop - 0.001 : dzBot + 0.001;
+          }
+        }
       }
     }
 

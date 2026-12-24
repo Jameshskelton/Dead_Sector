@@ -576,23 +576,68 @@ export class ZombieSystem {
           const minD = 0.85;
           if (d2 < minD * minD && d2 > 0.0001) {
             const d = Math.sqrt(d2);
-            sepX += (sx / d) * (minD - d);
-            sepZ += (sz / d) * (minD - d);
+            // Cap the push: separation must never outvote the flow field,
+            // or stacked zombies deadlock against walls and props.
+            const push = Math.min(minD - d, 0.6);
+            sepX += (sx / d) * push;
+            sepZ += (sz / d) * push;
           }
         }
       }
     }
-    moveX += sepX * 1.6;
-    moveZ += sepZ * 1.6;
+    moveX += sepX * 1.0;
+    moveZ += sepZ * 1.0;
 
     const mlen = Math.hypot(moveX, moveZ);
     const speed = z.def.speed * z.speedMod * (z.def.isCrawler ? 1.15 : 1);
     if (mlen > 0.001) {
       const vx = (moveX / mlen) * speed;
       const vz = (moveZ / mlen) * speed;
+      const beforeX = z.pos.x;
+      const beforeZ = z.pos.z;
       z.pos.x += vx * dt;
       z.pos.z += vz * dt;
       this.resolveZombieCollision(z, collision);
+      // Wedged fallback: if the flow move was mostly cancelled by
+      // collision, pick the neighboring cell with the lowest flow dist
+      // (scored BEFORE resolve — the resolved position stays in the
+      // current cell, so scoring after resolve ties forever) and step
+      // one frame toward it. Sliding along a face temporarily raises
+      // nav.dist, so this must be a neighbor search, not a dist
+      // comparison against the current cell.
+      const moved = Math.hypot(z.pos.x - beforeX, z.pos.z - beforeZ);
+      if (moved < speed * dt * 0.5) {
+        const curIdx = nav.cellIndex(beforeX, beforeZ);
+        if (curIdx >= 0) {
+          const cx = curIdx % nav.cols;
+          const cz = Math.floor(curIdx / nav.cols);
+          const dirs: Array<[number, number]> = [
+            [1, 0], [-1, 0], [0, 1], [0, -1],
+            [1, 1], [-1, -1], [1, -1], [-1, 1],
+          ];
+          const scored: Array<{ dx: number; dz: number; d: number }> = [];
+          for (const [dx, dz] of dirs) {
+            const nx = cx + dx;
+            const nz = cz + dz;
+            if (nx < 0 || nx >= nav.cols || nz < 0 || nz >= nav.rows) continue;
+            const ni = nz * nav.cols + nx;
+            if (nav.blocked[ni] || nav.dist[ni] === 65535) continue;
+            scored.push({ dx, dz, d: nav.dist[ni] });
+          }
+          scored.sort((a, b) => a.d - b.d);
+          for (const cand of scored) {
+            const len = Math.hypot(cand.dx, cand.dz) || 1;
+            const savedX = z.pos.x;
+            const savedZ = z.pos.z;
+            z.pos.x = beforeX + (cand.dx / len) * speed * dt;
+            z.pos.z = beforeZ + (cand.dz / len) * speed * dt;
+            this.resolveZombieCollision(z, collision);
+            if (Math.hypot(z.pos.x - beforeX, z.pos.z - beforeZ) > 0.001) break;
+            z.pos.x = savedX;
+            z.pos.z = savedZ;
+          }
+        }
+      }
       // Smooth yaw toward movement direction
       const targetYaw = Math.atan2(vx, vz);
       let dy = targetYaw - z.yaw;

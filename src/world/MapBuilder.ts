@@ -448,10 +448,10 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
     group.rotation.y = s.rot;
     scene.add(group);
     stationGroups.set(s.id, group);
-    // Stations are visible machines — block movement with a tight footprint
-    // so the player can't walk through them (interaction range still covers
-    // the approach).
-    const fp = s.type === 'reforge' ? { hx: 0.8, hz: 0.6 } : s.type === 'crate' ? { hx: 0.6, hz: 0.4 } : s.type === 'wallbuy' ? { hx: 0.7, hz: 0.15 } : s.type === 'ammo' ? { hx: 0.4, hz: 0.15 } : { hx: 0.5, hz: 0.3 };
+    // Ground-based machines block movement; floating displays (ammo pack,
+    // wall-buy plate) must not — they hang above ground level.
+    if (s.type === 'ammo' || s.type === 'wallbuy') continue;
+    const fp = s.type === 'reforge' ? { hx: 0.8, hz: 0.6 } : s.type === 'crate' ? { hx: 0.6, hz: 0.4 } : { hx: 0.5, hz: 0.3 };
     propColliders.push({ x: s.x, z: s.z, hx: fp.hx, hz: fp.hz, rot: s.rot });
   }
 

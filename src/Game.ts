@@ -211,6 +211,7 @@ export class Game {
 
     for (const w of map.walls) {
       this.collision.addStatic(aabbFromWall(w));
+      this.nav.markBlocked(aabbFromWall(w));
     }
     for (const d of map.doors) {
       const box = aabbFromDoor(d);
@@ -372,7 +373,7 @@ export class Game {
       b.hp = b.maxHp;
       b.alive = true;
       this.collision.setDynamicActive(id, true);
-      this.nav.resetCost(aabbFromBarricade(b.def));
+      this.nav.markCost(aabbFromBarricade(b.def), BARRICADE_COST);
       const mesh = this.builtMap!.barricadeMeshes.get(id);
       if (mesh) {
         mesh.visible = true;

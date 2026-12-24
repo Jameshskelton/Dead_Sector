@@ -58,14 +58,21 @@ export class NavigationGrid {
   }
 
   markBlocked(box: AABB): void {
+    // Block only cells whose center lies inside the box: marking every
+    // overlapping cell blocks the gap-edge row (center outside the wall)
+    // and zombies standing there get flip-flopping spiral directions.
     const x0 = Math.max(0, Math.floor((box.minX - this.minX) / CELL_SIZE));
     const x1 = Math.min(this.cols - 1, Math.floor((box.maxX - this.minX) / CELL_SIZE));
     const z0 = Math.max(0, Math.floor((box.minZ - this.minZ) / CELL_SIZE));
     const z1 = Math.min(this.rows - 1, Math.floor((box.maxZ - this.minZ) / CELL_SIZE));
     for (let x = x0; x <= x1; x++) {
       for (let z = z0; z <= z1; z++) {
-        this.blocked[z * this.cols + x] = 1;
-        this.cost[z * this.cols + x] = 1;
+        const cx = this.minX + (x + 0.5) * CELL_SIZE;
+        const cz = this.minZ + (z + 0.5) * CELL_SIZE;
+        if (cx >= box.minX && cx <= box.maxX && cz >= box.minZ && cz <= box.maxZ) {
+          this.blocked[z * this.cols + x] = 1;
+          this.cost[z * this.cols + x] = 1;
+        }
       }
     }
     this.dirty = true;
@@ -78,8 +85,12 @@ export class NavigationGrid {
     const z1 = Math.min(this.rows - 1, Math.floor((box.maxZ - this.minZ) / CELL_SIZE));
     for (let x = x0; x <= x1; x++) {
       for (let z = z0; z <= z1; z++) {
-        const i = z * this.cols + x;
-        if (!this.blocked[i]) this.cost[i] = cost;
+        const cx = this.minX + (x + 0.5) * CELL_SIZE;
+        const cz = this.minZ + (z + 0.5) * CELL_SIZE;
+        if (cx >= box.minX && cx <= box.maxX && cz >= box.minZ && cz <= box.maxZ) {
+          const i = z * this.cols + x;
+          if (!this.blocked[i]) this.cost[i] = cost;
+        }
       }
     }
     this.dirty = true;
@@ -238,9 +249,12 @@ export class NavigationGrid {
     const i = this.cellIndex(x, z);
     if (i < 0) return null;
     if (this.dist[i] === IMPASSABLE) {
-      // find nearest reachable neighbor
+      // Nearest reachable neighbor by flow dist (not first found in ring
+      // order — that flip-flopped between opposite neighbors).
       const cx = i % this.cols;
       const cz = Math.floor(i / this.cols);
+      let best = -1;
+      let bestDist = Infinity;
       for (let r = 1; r <= 6; r++) {
         for (let dx = -r; dx <= r; dx++) {
           for (let dz = -r; dz <= r; dz++) {
@@ -249,15 +263,19 @@ export class NavigationGrid {
             const nz = cz + dz;
             if (nx < 0 || nx >= this.cols || nz < 0 || nz >= this.rows) continue;
             const ni = nz * this.cols + nx;
-            if (!this.blocked[ni] && this.dist[ni] !== IMPASSABLE) {
-              const c = this.cellCenter(ni);
-              const ddx = c.x - x;
-              const ddz = c.z - z;
-              const len = Math.hypot(ddx, ddz) || 1;
-              return { dx: ddx / len, dz: ddz / len, atBarricade: false };
+            if (!this.blocked[ni] && this.dist[ni] !== IMPASSABLE && this.dist[ni] < bestDist) {
+              bestDist = this.dist[ni];
+              best = ni;
             }
           }
         }
+      }
+      if (best >= 0) {
+        const c = this.cellCenter(best);
+        const ddx = c.x - x;
+        const ddz = c.z - z;
+        const len = Math.hypot(ddx, ddz) || 1;
+        return { dx: ddx / len, dz: ddz / len, atBarricade: false };
       }
       return null;
     }
@@ -268,7 +286,21 @@ export class NavigationGrid {
       // At the player cell or no direction set: head straight to player
       return { dx: 0, dz: 0, atBarricade: false };
     }
-    return { dx, dz, atBarricade };
+    // Also treat any neighboring barricade-cost cell as a barricade:
+    // zombies approaching a barricade (kept out by collision) must break
+    // it instead of wedging, whichever way they approach from.
+    const cx = i % this.cols;
+    const cz = (i - cx) / this.cols;
+    let nextAtBarricade = false;
+    for (const [ddx, ddz] of NEIGHBORS) {
+      const mx = cx + ddx;
+      const mz = cz + ddz;
+      if (mx >= 0 && mx < this.cols && mz >= 0 && mz < this.rows && this.cost[mz * this.cols + mx] >= BARRICADE_COST * 0.9) {
+        nextAtBarricade = true;
+        break;
+      }
+    }
+    return { dx, dz, atBarricade: atBarricade || nextAtBarricade };
   }
 
   /** Is the cell at (x,z) a barricade-cost cell? */

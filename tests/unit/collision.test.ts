@@ -13,9 +13,19 @@ describe('CollisionWorld.resolve', () => {
   it('blocks a moving point from passing through a static wall', () => {
     const cw = new CollisionWorld();
     cw.addStatic(wall(0, 1, -10, 10));
-    // Point moving right into the wall from the left (0.5 is inside the wall slab).
-    const out = cw.resolve(0.5, Y, 0, R, H, -1, 0);
+    // Small step from the left into the wall slab: pushed back to the left face.
+    const out = cw.resolve(-0.1, Y, 0, R, H, -0.2, 0);
     expect(out.x).toBeLessThanOrEqual(-R + 1e-6); // pushed to left face
+  });
+
+  it('pushes a deeply embedded point out through the nearest face', () => {
+    const cw = new CollisionWorld();
+    cw.addStatic(wall(0, 1, -10, 10));
+    // Centered in the slab: either face is a valid least-penetration exit.
+    const out = cw.resolve(0.5, Y, 0, R, H, -1, 0);
+    const left = out.x <= -R + 1e-6;
+    const right = out.x >= 1 + R - 1e-6;
+    expect(left || right).toBe(true);
   });
 
   it('does not alter a point that is not overlapping anything', () => {

@@ -69,11 +69,15 @@ export interface MapData {
 // Helper: wall segment along an axis. x1..x2 along x (or z1..z2 along z).
 // ---------------------------------------------------------------------------
 function wall(x1: number, z1: number, x2: number, z2: number, h: number, mat: WallDef['mat'], y = 0): WallDef {
+  // Axis-aligned walls get a real 0.6 m thickness so they render as solid
+  // blocks and collide cleanly; zero-thickness planes wedge zombies and
+  // look invisible edge-on.
+  const TH = 0.6;
   return {
     x: (x1 + x2) / 2,
     z: (z1 + z2) / 2,
-    w: Math.abs(x2 - x1),
-    d: Math.abs(z2 - z1),
+    w: x1 === x2 ? TH : Math.abs(x2 - x1),
+    d: z1 === z2 ? TH : Math.abs(z2 - z1),
     h,
     mat,
     y,
