@@ -225,7 +225,13 @@ export class Game {
       this.barricades.set(b.id, { def: b, hp: b.maxHp, maxHp: b.maxHp, alive: true });
     }
     for (const p of this.builtMap.propColliders) {
-      const box = { minX: p.x - p.r, maxX: p.x + p.r, minZ: p.z - p.r, maxZ: p.z + p.r, minY: 0, maxY: 3 };
+      // Rotate the half-extents by the prop's yaw so the collision box
+      // matches the visible footprint (e.g. a truck rotated 90 degrees).
+      const c = Math.abs(Math.cos(p.rot));
+      const s = Math.abs(Math.sin(p.rot));
+      const hx = c * p.hx + s * p.hz;
+      const hz = s * p.hx + c * p.hz;
+      const box = { minX: p.x - hx, maxX: p.x + hx, minZ: p.z - hz, maxZ: p.z + hz, minY: 0, maxY: 3 };
       this.collision.addStatic(box);
       this.nav.markBlocked(box);
     }

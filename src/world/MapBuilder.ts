@@ -16,7 +16,7 @@ export interface BuiltMap {
   doorMeshes: Map<string, THREE.Group>;
   barricadeMeshes: Map<string, THREE.Group>;
   stationGroups: Map<string, THREE.Group>;
-  propColliders: Array<{ x: number; z: number; r: number }>;
+  propColliders: Array<{ x: number; z: number; hx: number; hz: number; rot: number }>;
 }
 
 const sharedGeo = {
@@ -323,31 +323,34 @@ function buildStation(s: StationDef, parent: THREE.Object3D): THREE.Group {
   }
 }
 
-function buildProp(p: PropDef, parent: THREE.Object3D): { group: THREE.Group; radius: number } | null {
+function buildProp(p: PropDef, parent: THREE.Object3D): { group: THREE.Group; hx: number; hz: number } | null {
   let group: THREE.Group | undefined;
-  let radius = 0.8;
+  // Half-extents matching the actual mesh footprint (not a padded circle).
+  let hx = 0.45;
+  let hz = 0.45;
   switch (p.type) {
-    case 'truck': group = buildTruck(parent); radius = 2.2; break;
-    case 'jeep': group = buildJeep(parent); radius = 1.6; break;
-    case 'sandbags': group = buildSandbags(parent); radius = 1.5; break;
-    case 'crate': group = buildCrate(parent, false); break;
-    case 'crate_stack': group = buildCrate(parent, true); radius = 1.2; break;
-    case 'barrel': group = buildBarrel(parent); radius = 0.5; break;
-    case 'bed': group = buildBed(parent); radius = 1.1; break;
-    case 'locker': group = buildLocker(parent); radius = 0.4; break;
-    case 'table': group = buildTable(parent); radius = 1.0; break;
-    case 'tank': group = buildTank(parent); radius = 0.8; break;
-    case 'terminal': group = buildTerminal(parent); radius = 0.5; break;
-    case 'rack': group = buildRack(parent); break;
-    case 'floodlight': group = buildFloodlight(parent); radius = 0.3; break;
-    case 'tree': group = buildTree(parent); radius = 0.6; break;
-    case 'debris': group = buildDebris(parent); radius = 1.2; break;
-    case 'fence': group = buildFence(parent); radius = 4.5; break;
+    case 'truck': group = buildTruck(parent); hx = 1.1; hz = 2.7; break;
+    case 'jeep': group = buildJeep(parent); hx = 0.9; hz = 1.7; break;
+    case 'sandbags': group = buildSandbags(parent); hx = 1.45; hz = 0.3; break;
+    case 'crate': group = buildCrate(parent, false); hx = 0.45; hz = 0.45; break;
+    case 'crate_stack': group = buildCrate(parent, true); hx = 1.35; hz = 0.55; break;
+    case 'barrel': group = buildBarrel(parent); hx = 0.42; hz = 0.42; break;
+    case 'bed': group = buildBed(parent); hx = 1.0; hz = 0.45; break;
+    case 'locker': group = buildLocker(parent); hx = 0.3; hz = 0.25; break;
+    case 'table': group = buildTable(parent); hx = 0.9; hz = 0.45; break;
+    case 'tank': group = buildTank(parent); hx = 0.7; hz = 0.7; break;
+    case 'terminal': group = buildTerminal(parent); hx = 0.4; hz = 0.2; break;
+    case 'rack': group = buildRack(parent); hx = 1.2; hz = 0.25; break;
+    case 'floodlight': group = buildFloodlight(parent); hx = 0.15; hz = 0.15; break;
+    case 'tree': group = buildTree(parent); hx = 0.25; hz = 0.25; break;
+    case 'debris': group = buildDebris(parent); hx = 1.2; hz = 1.2; break;
+    case 'fence': group = buildFence(parent); hx = 4.5; hz = 0.1; break;
   }
   if (!group) return null;
   group.position.set(p.x, 0, p.z);
   group.rotation.y = p.rot ?? 0;
-  return { group, radius };
+  parent.add(group);
+  return { group, hx, hz };
 }
 
 export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltMap {
@@ -355,7 +358,7 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
   const doorMeshes = new Map<string, THREE.Group>();
   const barricadeMeshes = new Map<string, THREE.Group>();
   const stationGroups = new Map<string, THREE.Group>();
-  const propColliders: Array<{ x: number; z: number; r: number }> = [];
+  const propColliders: Array<{ x: number; z: number; hx: number; hz: number; rot: number }> = [];
 
   // Ground: asphalt base + courtyard slab
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshLambertMaterial({ map: TX.asphaltTexture() }));
@@ -435,7 +438,7 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
   // Props
   for (const p of data.props) {
     const built = buildProp(p, scene);
-    if (built) propColliders.push({ x: p.x, z: p.z, r: built.radius });
+    if (built) propColliders.push({ x: p.x, z: p.z, hx: built.hx, hz: built.hz, rot: p.rot ?? 0 });
   }
 
   // Stations
@@ -445,6 +448,11 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
     group.rotation.y = s.rot;
     scene.add(group);
     stationGroups.set(s.id, group);
+    // Stations are visible machines — block movement with a tight footprint
+    // so the player can't walk through them (interaction range still covers
+    // the approach).
+    const fp = s.type === 'reforge' ? { hx: 0.8, hz: 0.6 } : s.type === 'crate' ? { hx: 0.6, hz: 0.4 } : s.type === 'wallbuy' ? { hx: 0.7, hz: 0.15 } : s.type === 'ammo' ? { hx: 0.4, hz: 0.15 } : { hx: 0.5, hz: 0.3 };
+    propColliders.push({ x: s.x, z: s.z, hx: fp.hx, hz: fp.hz, rot: s.rot });
   }
 
   // Lights
