@@ -29,3 +29,14 @@ npm run build                   # production build
 npm test                        # unit tests
 npm run test:browser            # browser smoke tests
 ```
+## Zombie wedging fix (commit 9d83aa6)
+- `markBlocked`/`markCost` now mark only cells whose centre lies inside
+  the box (overlap marking blocked the gap-edge row → IMPASSABLE cells).
+- `Collision.resolve` pushes along the least-penetration axis (X-first
+  teleported zombies between faces).
+- Wedged fallback: neighbour-cell search by flow dist (pre-resolve),
+  neighbours tried in dist order until one actually moves.
+- Separation capped at 0.6; IMPASSABLE spiral fallback picks lowest-dist
+  neighbour.
+- Verified: all 6 wave-1 zombies reach the player (maxD 1.9m) and
+  attack within ~50s; barricades break. Vitest 22/22, Playwright 4/4.
