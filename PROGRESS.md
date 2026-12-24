@@ -9,11 +9,13 @@ Deliver a complete, playable DEAD SECTOR vertical slice and verify it end-to-end
 - **Browser smoke (Playwright, 4/4 pass)**: boots to menu w/o console errors; start → HUD + wave banner; wave 1 spawns zombies + scene renders (draw calls/triangles > 0); pause/resume works.
 - **Unit tests (Vitest, 18/18 pass)**: collision resolve (wall/door/dynamic), navigation flow field (open routing, barricade avoidance), weapons table + reforge tiers, score persistence (sort/trim).
 - Fixed real bugs found via browser diagnostics: missing stylesheet link, `$('HUD')` case bug, perk-id mismatch (MapData vs Game), pointer-lock Promise rejection, fogDensity 1.0 (scene was fully fogged), no base lighting, spawn inside a collider, and a Navigation `computeFlow` lazy-deletion bug (flow field never propagated).
+- **Perf root cause (2026):** `computeFlow` took ~607ms per sim step in-browser (1,349ms standalone) — Float32 `dist` rounding made every relaxation "improve" and push a duplicate heap entry (2,479,684 pushes for 32,398 cells). Fixed with Float64 `dist`, settled flags, and a single post-pass direction computation → 22ms standalone, ~0.1ms/sim step in-browser. Flow recompute interval raised 0.25s → 0.5s (door unlocks recompute immediately). Commits `086a299`, `2b8d5e4`.
 
 ## Known limitations
 - Headless CI can't exercise real pointer lock / audio device (covered by test hook + environmental filtering).
 - Single shared flow field (not per-zombie pathfinding) — intentional, cheap, stable.
 - Boss "Abomination" spit and a few power-ups verified by code path, not exhaustively in-browser.
+- Real-GPU FPS at ≥100 zombies still unmeasured (headless SwiftShader only); JS-side cost is now negligible — verify on hardware after `git pull`.
 
 ## Next actions
 - Expand Playwright coverage (door unlock + nav recalc, perk purchase, game-over + score persistence, restart cleanup).
