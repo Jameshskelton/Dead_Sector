@@ -10,6 +10,9 @@ const EYE_CROUCH = 1.05;
 const WALK_SPEED = 5.2;
 const SPRINT_SPEED = 7.8;
 const CROUCH_SPEED = 2.6;
+
+/** Tuned base mouse sensitivity (radians per pixel). The settings slider is a multiplier on this. */
+export const BASE_SENSITIVITY = 0.0022;
 const ACCEL = 42;
 const FRICTION = 12;
 const GRAVITY = -24;
@@ -51,7 +54,7 @@ export class Player {
   // Perk modifiers (set by PerkSystem)
   speedMult = 1;
   staminaMult = 1;
-  sensitivity = 0.0022;
+  sensitivity = BASE_SENSITIVITY;
   // Movement state flags for HUD
   isSprinting = false;
   isCrouching = false;

@@ -11,7 +11,7 @@ import { AudioSystem } from './systems/Audio';
 import { ParticleSystem } from './systems/Particles';
 import { PowerUpManager, POWERUP_INFO, type PowerUpKind } from './systems/PowerUps';
 import { HUD } from './ui/HUD';
-import { Player } from './entities/Player';
+import { Player, BASE_SENSITIVITY } from './entities/Player';
 import { WeaponSystem, type HitboxEntry } from './entities/WeaponSystem';
 import { ZombieSystem, ARCHETYPES } from './entities/Zombies';
 import { WEAPONS, REFORGE_TIERS } from './entities/weapons';
@@ -136,7 +136,7 @@ export class Game {
     this.nav = new NavigationGrid(OUTPOST_13.perimeter.minX - 10, OUTPOST_13.perimeter.minZ - 10, OUTPOST_13.perimeter.maxX + 10, OUTPOST_13.perimeter.maxZ + 10);
     this.player = new Player(window.innerWidth / window.innerHeight, this.settings.fov);
     this.player.camera.userData.baseFov = this.settings.fov;
-    this.player.sensitivity = this.settings.sensitivity;
+    this.player.sensitivity = BASE_SENSITIVITY * this.settings.sensitivity;
     this.particles = new ParticleSystem(this.scene, profile.maxParticles);
     this.powerups = new PowerUpManager(this.scene);
 
@@ -1160,7 +1160,7 @@ export class Game {
 
   applySettings(): void {
     this.settings = this.settingsStore.settings;
-    this.player.sensitivity = this.settings.sensitivity;
+    this.player.sensitivity = BASE_SENSITIVITY * this.settings.sensitivity;
     this.player.setFOV(this.settings.fov);
     this.player.camera.userData.baseFov = this.settings.fov;
     this.audio.setVolumes(this.settings.masterVolume, this.settings.musicVolume, this.settings.sfxVolume);
