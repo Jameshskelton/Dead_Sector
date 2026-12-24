@@ -21,7 +21,7 @@ export type GamePhase = 'menu' | 'playing' | 'paused' | 'gameover';
 const SIM_DT = 1 / 60;
 const INTERMISSION = 12;
 const BARREL_ID_BASE = 1_000_000;
-const FLOW_RECOMPUTE_INTERVAL = 0.25;
+const FLOW_RECOMPUTE_INTERVAL = 0.5;
 
 interface BarricadeState {
   def: BarricadeDef;
