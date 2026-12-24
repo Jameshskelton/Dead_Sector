@@ -45,6 +45,7 @@ const SKIN_COLORS = [0x7a9a6a, 0x8a9a78, 0x6a8a62, 0x9a8a6a, 0x7a8a7a, 0x8a8a6a]
 const CLOTH_COLORS = [0x4a5a4a, 0x5a4a3a, 0x3a4a5a, 0x6a6a5a, 0x5a3a3a, 0x4a4a3a];
 
 const UNIT = new THREE.BoxGeometry(1, 1, 1);
+const HEAD_GEO = new THREE.SphereGeometry(1, 10, 8);
 
 const materialCache = new Map<string, THREE.MeshLambertMaterial>();
 function cachedMat(color: number): THREE.MeshLambertMaterial {
@@ -67,65 +68,72 @@ interface PartRefs {
   legR: THREE.Group;
 }
 
-function buildZombieBody(skinColor: number, clothColor: number, hasHelmet: boolean): PartRefs {
+function buildZombieBody(skinColor: number, clothColor: number, hasHelmet: boolean, bulk = 1): PartRefs {
   const root = new THREE.Group();
   const skinMat = cachedMat(skinColor);
   const clothMat = cachedMat(clothColor);
+  const darkMat = cachedMat(0x2a2a24);
 
+  // Torso: chest + belly stacked for a tapered humanoid silhouette.
   const torso = new THREE.Mesh(UNIT, clothMat);
-  torso.scale.set(0.55, 0.75, 0.32);
-  torso.position.y = 1.15;
+  torso.scale.set(0.52 * bulk, 0.7, 0.32 * bulk);
+  torso.position.y = 1.18;
   root.add(torso);
+  const belly = new THREE.Mesh(UNIT, clothMat);
+  belly.scale.set(0.42 * bulk, 0.3, 0.3 * bulk);
+  belly.position.y = 0.82;
+  root.add(belly);
 
-  const head = new THREE.Mesh(UNIT, skinMat);
-  head.scale.set(0.34, 0.36, 0.32);
-  head.position.y = 1.72;
+  // Neck + rounded head + dark eye band for a readable face.
+  const neck = new THREE.Mesh(UNIT, skinMat);
+  neck.scale.set(0.14, 0.14, 0.14);
+  neck.position.y = 1.62;
+  root.add(neck);
+  const head = new THREE.Mesh(HEAD_GEO, skinMat);
+  head.scale.setScalar(0.18 * bulk);
+  head.position.y = 1.8;
   root.add(head);
+  const face = new THREE.Mesh(UNIT, darkMat);
+  face.scale.set(0.2, 0.05, 0.08);
+  face.position.set(0, 1.82, 0.15);
+  root.add(face);
 
   if (hasHelmet) {
     const helmet = new THREE.Mesh(UNIT, cachedMat(0x3a4034));
-    helmet.scale.set(0.42, 0.2, 0.4);
-    helmet.position.y = 1.9;
+    helmet.scale.set(0.4 * bulk, 0.22, 0.42 * bulk);
+    helmet.position.y = 1.94;
     root.add(helmet);
   }
 
-  const makeArm = (): THREE.Group => {
+  const makeArm = (side: number): THREE.Group => {
     const g = new THREE.Group();
     const upper = new THREE.Mesh(UNIT, clothMat);
-    upper.scale.set(0.16, 0.5, 0.16);
-    upper.position.y = -0.25;
-    g.add(upper);
+    upper.scale.set(0.15, 0.42, 0.15); upper.position.y = -0.21; g.add(upper);
     const lower = new THREE.Mesh(UNIT, skinMat);
-    lower.scale.set(0.14, 0.45, 0.14);
-    lower.position.y = -0.72;
-    g.add(lower);
-    g.position.set(0, 1.42, 0);
+    lower.scale.set(0.13, 0.4, 0.13); lower.position.y = -0.62; g.add(lower);
+    const hand = new THREE.Mesh(UNIT, skinMat);
+    hand.scale.set(0.14, 0.14, 0.16); hand.position.y = -0.86; g.add(hand);
+    g.position.set(side * 0.36 * bulk, 1.5, 0);
     root.add(g);
     return g;
   };
 
-  const makeLeg = (): THREE.Group => {
+  const makeLeg = (side: number): THREE.Group => {
     const g = new THREE.Group();
-    const upper = new THREE.Mesh(UNIT, clothMat);
-    upper.scale.set(0.2, 0.55, 0.2);
-    upper.position.y = -0.28;
-    g.add(upper);
-    const lower = new THREE.Mesh(UNIT, clothMat);
-    lower.scale.set(0.17, 0.5, 0.17);
-    lower.position.y = -0.8;
-    g.add(lower);
-    const foot = new THREE.Mesh(UNIT, cachedMat(0x2a2a24));
-    foot.scale.set(0.2, 0.12, 0.34);
-    foot.position.set(0, -1.02, 0.08);
-    g.add(foot);
-    g.position.set(0, 0.82, 0);
+    const thigh = new THREE.Mesh(UNIT, clothMat);
+    thigh.scale.set(0.18, 0.42, 0.18); thigh.position.y = -0.21; g.add(thigh);
+    const shin = new THREE.Mesh(UNIT, clothMat);
+    shin.scale.set(0.15, 0.4, 0.15); shin.position.y = -0.62; g.add(shin);
+    const foot = new THREE.Mesh(UNIT, darkMat);
+    foot.scale.set(0.17, 0.12, 0.3); foot.position.set(0, -0.86, 0.07); g.add(foot);
+    g.position.set(side * 0.17 * bulk, 0.78, 0);
     root.add(g);
     return g;
   };
 
-  const armL = makeArm();
-  const armR = makeArm();
-  return { root, torso, head, armL, armR, legL: makeLeg(), legR: makeLeg() };
+  const armL = makeArm(-1);
+  const armR = makeArm(1);
+  return { root, torso, head, armL, armR, legL: makeLeg(-1), legR: makeLeg(1) };
 }
 
 interface Zombie {
@@ -199,7 +207,8 @@ export class ZombieSystem {
     const skin = SKIN_COLORS[Math.floor(Math.random() * SKIN_COLORS.length)];
     const cloth = CLOTH_COLORS[Math.floor(Math.random() * CLOTH_COLORS.length)];
     const hasHelmet = !!(def.armored || def.isBoss);
-    const parts = buildZombieBody(skin, cloth, hasHelmet);
+    const bulk = def.isBoss ? 1.3 : def.elite ? 1.2 : def.id === 'crawler' ? 0.8 : 1;
+    const parts = buildZombieBody(skin, cloth, hasHelmet, bulk);
     const hp = def.hp;
     return {
       id: this.nextId++,

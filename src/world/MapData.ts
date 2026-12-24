@@ -264,19 +264,14 @@ const lights: LightDef[] = [
   { x: 11, y: 4.6, z: 9, color: 0xffb02e, intensity: 20, range: 20 },
   // Barracks room 1 (z -12..-21)
   { x: -6, y: 3.2, z: -16.5, color: 0xd8e4d0, intensity: 14, range: 14, flicker: true },
-  { x: 6, y: 3.2, z: -16.5, color: 0xd8e4d0, intensity: 12, range: 14 },
   // Barracks room 2 (z -21..-30)
   { x: -6, y: 3.2, z: -25.5, color: 0xd8e4d0, intensity: 12, range: 14, flicker: true },
-  { x: 6, y: 3.2, z: -25.5, color: 0xd8e4d0, intensity: 10, range: 14 },
   // Armory (emergency red)
   { x: -27, y: 3.2, z: -3, color: 0xff4433, intensity: 12, range: 12, flicker: true },
-  { x: -27, y: 3.2, z: 3, color: 0xff4433, intensity: 10, range: 12 },
   // Lab (cyan)
   { x: 24, y: 3.2, z: 0, color: 0x66ddff, intensity: 14, range: 14, flicker: true },
-  { x: 32, y: 3.2, z: 0, color: 0x66ddff, intensity: 10, range: 12 },
   // Bunker (amber pulse)
   { x: -6, y: 3.4, z: 20, color: 0xffb02e, intensity: 16, range: 16 },
-  { x: 6, y: 3.4, z: 20, color: 0xffb02e, intensity: 14, range: 16, flicker: true },
   // Annex (green)
   { x: -27, y: 3.2, z: 18, color: 0x7dff8a, intensity: 14, range: 14, flicker: true },
 ];
