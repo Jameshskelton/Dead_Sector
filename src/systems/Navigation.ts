@@ -23,7 +23,7 @@ export class NavigationGrid {
   readonly rows: number;
   readonly blocked: Uint8Array;
   readonly cost: Float32Array;
-  readonly dist: Float32Array;
+  readonly dist: Float64Array;
   readonly dirX: Float32Array;
   readonly dirZ: Float32Array;
   private dirty = true;
@@ -36,7 +36,7 @@ export class NavigationGrid {
     const n = this.cols * this.rows;
     this.blocked = new Uint8Array(n);
     this.cost = new Float32Array(n).fill(1);
-    this.dist = new Float32Array(n).fill(IMPASSABLE);
+    this.dist = new Float64Array(n).fill(IMPASSABLE);
     this.dirX = new Float32Array(n);
     this.dirZ = new Float32Array(n);
   }
@@ -117,6 +117,11 @@ export class NavigationGrid {
     this.dirZ.fill(0);
     dist[start] = 0;
 
+    // Settled cells are final: once popped, dist is optimal. Skipping stale
+    // entries by settled-flag avoids the Float32 rounding cascade that
+    // previously made every relaxation "improve" and push duplicates.
+    const settled = new Uint8Array(cols * rows);
+
     // Binary min-heap of (cost, index)
     const heap: Array<[number, number]> = [[0, start]];
     const push = (c: number, i: number): void => {
@@ -151,7 +156,8 @@ export class NavigationGrid {
 
     while (heap.length > 0) {
       const [d, i] = pop();
-      if (d > dist[i] + 1e-3) continue;
+      if (settled[i] || d !== dist[i]) continue;
+      settled[i] = 1;
       const cx = i % cols;
       const cz = (i - cx) / cols;
       for (const [dx, dz, w] of NEIGHBORS) {
@@ -159,7 +165,7 @@ export class NavigationGrid {
         const nz = cz + dz;
         if (nx < 0 || nx >= cols || nz < 0 || nz >= rows) continue;
         const ni = nz * cols + nx;
-        if (blocked[ni]) continue;
+        if (blocked[ni] || settled[ni]) continue;
         // Diagonal moves must not cut corners through blocked cells
         if (dx !== 0 && dz !== 0) {
           if (blocked[cz * cols + nx] || blocked[nz * cols + cx]) continue;
@@ -168,30 +174,33 @@ export class NavigationGrid {
         if (nd < dist[ni]) {
           dist[ni] = Math.min(IMPASSABLE, nd);
           push(nd, ni);
-          // Direction from ni back toward start: point toward ni's best path neighbor
-          const bcx = ni % cols;
-          const bcz = (ni - bcx) / cols;
-          let bestW = Infinity;
-          let bx = 0;
-          let bz = 0;
-          for (const [ddx, ddz] of NEIGHBORS) {
-            const mx = bcx + ddx;
-            const mz = bcz + ddz;
-            if (mx < 0 || mx >= cols || mz < 0 || mz >= rows) continue;
-            const mi = mz * cols + mx;
-            if (blocked[mi]) continue;
-            if (dist[mi] < bestW) {
-              bestW = dist[mi];
-              bx = ddx;
-              bz = ddz;
-            }
-          }
-          if (bx !== 0 || bz !== 0) {
-            const len = Math.hypot(bx, bz);
-            this.dirX[ni] = bx / len;
-            this.dirZ[ni] = bz / len;
-          }
         }
+      }
+    }
+
+    // Direction field: single pass — each cell points toward its lowest-dist
+    // neighbor (toward the player). O(cells * 8) instead of per-relaxation.
+    for (let i = 0; i < dist.length; i++) {
+      if (blocked[i] || dist[i] === IMPASSABLE) continue;
+      const cx = i % cols;
+      const cz = (i - cx) / cols;
+      let bestW = Infinity;
+      let bx = 0;
+      let bz = 0;
+      for (const [ddx, ddz] of NEIGHBORS) {
+        const mx = cx + ddx;
+        const mz = cz + ddz;
+        if (mx < 0 || mx >= cols || mz < 0 || mz >= rows) continue;
+        const mi = mz * cols + mx;
+        if (blocked[mi] || dist[mi] >= bestW) continue;
+        bestW = dist[mi];
+        bx = ddx;
+        bz = ddz;
+      }
+      if (bx !== 0 || bz !== 0) {
+        const len = Math.hypot(bx, bz);
+        this.dirX[i] = bx / len;
+        this.dirZ[i] = bz / len;
       }
     }
     this.dirty = false;

@@ -110,6 +110,7 @@ export class Game {
   private rafId = 0;
   private debugEnabled = false;
   private debugInvuln = false;
+  private perf = { sim: 0, visuals: 0, render: 0, simSteps: 0, player: 0, weapons: 0, zombies: 0, flow: 0, waves: 0, other: 0 };
   private spitProjectiles: Array<{ pos: THREE.Vector3; vel: THREE.Vector3; active: boolean }> = [];
   private callbacks: GameCallbacks;
   private flickerBase = new Map<string, number>();
@@ -282,6 +283,11 @@ export class Game {
   /** Deterministic render-state hook for browser tests (via window.__deadSector). */
   getRenderInfo(): { calls: number; triangles: number } {
     return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles };
+  }
+
+  /** QA: frame timing split (sim / visuals / render, ms). */
+  debugPerf(): { sim: number; visuals: number; render: number; steps: number; player: number; weapons: number; zombies: number; flow: number; waves: number; other: number } {
+    return { sim: this.perf.sim, visuals: this.perf.visuals, render: this.perf.render, steps: this.perf.simSteps, player: this.perf.player, weapons: this.perf.weapons, zombies: this.perf.zombies, flow: this.perf.flow, waves: this.perf.waves, other: this.perf.other };
   }
 
   /** QA: camera world position + orientation (for screenshot diagnostics). */
@@ -460,9 +466,10 @@ export class Game {
 
       this.trackFps(frameDt);
 
+      let t0 = performance.now();
+      let steps = 0;
       if (this.phase === 'playing') {
         this.accumulator += frameDt;
-        let steps = 0;
         while (this.accumulator >= SIM_DT && steps < 5) {
           this.update(SIM_DT);
           this.accumulator -= SIM_DT;
@@ -470,8 +477,14 @@ export class Game {
         }
         if (steps === 5) this.accumulator = 0;
       }
+      this.perf.sim = performance.now() - t0;
+      this.perf.simSteps = steps;
+      t0 = performance.now();
       this.updateVisuals(frameDt);
+      this.perf.visuals = performance.now() - t0;
+      t0 = performance.now();
       this.renderer.render(this.scene, this.player.camera);
+      this.perf.render = performance.now() - t0;
     };
     loop();
   }
@@ -519,17 +532,19 @@ export class Game {
 
     this.handleDebugKeys();
 
+    let t = performance.now();
     // Player
     this.player.update(dt, this.input, this.collision);
     if (this.debugInvuln) this.player.invulnerable = true;
-
+    this.perf.player = performance.now() - t;
+    t = performance.now();
     // Weapons
     this.weapons.update(dt, this.input, this.player, this.collision);
     this.hud.setGrenades(this.player.grenades);
-
+    this.perf.weapons = performance.now() - t;
+    t = performance.now();
     // Interaction (F)
     this.handleInteraction();
-
     // Zombies
     this.zombies.update(dt, {
       playerX: this.player.x,
@@ -541,36 +556,36 @@ export class Game {
         .filter((e): e is { id: string; box: DynamicBox; alive: boolean } => !!e.box),
       time: this.time,
     });
-
+    this.perf.zombies = performance.now() - t;
+    t = performance.now();
     // Flow field recompute
     if (this.flowTimer >= FLOW_RECOMPUTE_INTERVAL) {
       this.flowTimer = 0;
       this.nav.computeFlow(this.player.x, this.player.z);
     }
-
+    this.perf.flow = performance.now() - t;
+    t = performance.now();
     // Waves
     this.updateWaves(dt);
-
+    this.perf.waves = performance.now() - t;
+    t = performance.now();
     // Power-ups
     this.powerups.update(dt, this.player.x, this.player.z, (kind) => this.applyPowerUp(kind));
     this.hud.setPowerUps(this.getActivePowerUps());
-
     // Spit projectiles
     this.updateSpit(dt);
-
     // Health / death
     this.hud.setHealth(this.player.health, this.player.maxHealth);
     if (this.player.health <= 0 && this.phase === 'playing') {
       this.handlePlayerDeath();
     }
-
     // HUD stats
     this.hud.setPoints(this.points);
     this.hud.setWeapon(this.weapons.snapshot());
     this.hud.setZombiesRemaining(this.waveActive ? this.spawnBudget + this.zombies.activeCount : 0);
-
     this.input.endFrame();
     this.audio.setMusicIntensity(Math.min(1, this.wave / 25));
+    this.perf.other = performance.now() - t;
   }
 
   // --- Waves --------------------------------------------------------------------
