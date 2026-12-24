@@ -175,11 +175,13 @@ export class ZombieSystem {
   private zombies: Zombie[] = [];
   private nextId = 1;
   private callbacks: ZombieCallbacks;
+  private scene: THREE.Scene;
   private animDistance = 60;
   private sepGrid = new Map<string, number[]>();
 
-  constructor(callbacks: ZombieCallbacks) {
+  constructor(callbacks: ZombieCallbacks, scene: THREE.Scene) {
     this.callbacks = callbacks;
+    this.scene = scene;
   }
 
   setAnimDistance(d: number): void {
@@ -211,9 +213,15 @@ export class ZombieSystem {
     const hasHelmet = !!(def.armored || def.isBoss);
     const bulk = def.isBoss ? 1.3 : def.elite ? 1.2 : def.id === 'crawler' ? 0.8 : 1;
     const parts = buildZombieBody(skin, cloth, hasHelmet, bulk);
+    // Attach the visual to the scene — without this zombies are invisible
+    // (hitboxes still exist, so they would be shootable but unseen).
+    parts.root.scale.setScalar(def.scale);
+    parts.root.position.set(x, 0, z);
+    this.scene.add(parts.root);
+    const id = this.nextId++;
     const hp = def.hp;
     return {
-      id: this.nextId++,
+      id,
       def,
       parts,
       pos: new THREE.Vector3(x, 0, z),
@@ -237,7 +245,7 @@ export class ZombieSystem {
       attackCooldown: 0,
       staggerVel: new THREE.Vector3(),
       active: true,
-      hitbox: { id: 0, head: { x, y: 1.7, z }, body: [{ x, y: 1.2, z }, { x, y: 0.9, z }, { x, y: 0.5, z }], radius: 0.3 },
+      hitbox: { id, head: { x, y: 1.72 * def.scale, z }, body: [{ x, y: 1.25 * def.scale, z }, { x, y: 0.95 * def.scale, z }, { x, y: 0.55 * def.scale, z }], radius: 0.3 * def.scale },
       spawnY: 0,
       hasHelmet,
     };
@@ -267,14 +275,17 @@ export class ZombieSystem {
     z.staggerVel.set(0, 0, 0);
     z.active = true;
     z.spawnY = 0;
-    // Rebuild visual if helmet presence differs
+    // Rebuild visual if helmet presence differs (swap the scene attachment too)
     const hasHelmet = !!(def.armored || def.isBoss);
     if (hasHelmet !== z.hasHelmet) {
+      this.scene.remove(z.parts.root);
       const skin = SKIN_COLORS[Math.floor(Math.random() * SKIN_COLORS.length)];
       const cloth = CLOTH_COLORS[Math.floor(Math.random() * CLOTH_COLORS.length)];
       z.parts = buildZombieBody(skin, cloth, hasHelmet);
       z.hasHelmet = hasHelmet;
+      this.scene.add(z.parts.root);
     }
+    z.parts.root.scale.setScalar(def.scale);
     z.parts.root.visible = true;
   }
 

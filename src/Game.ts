@@ -176,7 +176,7 @@ export class Game {
         this.audio.play('scream', { pos });
         this.hud.showKillfeed('SCREAMER!', '#ff8844');
       },
-    });
+    }, this.scene);
 
     this.buildWorld();
     this.applyGraphicsPreset();
