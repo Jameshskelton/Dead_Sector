@@ -1,0 +1,219 @@
+export interface HUDWeaponSnapshot {
+  name: string;
+  mag: number;
+  reserve: number;
+  magMax: number;
+}
+
+export interface HUDPerk {
+  name: string;
+  color: string;
+}
+
+export interface HUDPowerUp {
+  name: string;
+  color: string;
+  remaining: number;
+}
+
+export interface DebugInfo {
+  fps: number;
+  frameMs: number;
+  zombieCount: number;
+  drawCalls: number;
+  triangles: number;
+  particles: number;
+}
+
+const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+export class HUD {
+  private hud = $('hud');
+  private waveNum = $('hud-wave-num');
+  private zombiesNum = $('hud-zombies-num');
+  private pointsNum = $('hud-points-num');
+  private pointsEl = $('hud-points');
+  private healthFill = $('hud-health-fill');
+  private healthText = $('hud-health-text');
+  private healthWrap = $('hud-health-wrap');
+  private weaponName = $('hud-weapon-name');
+  private ammoMag = $('hud-ammo-mag');
+  private ammoRes = $('hud-ammo-res');
+  private ammoEl = $('hud-ammo');
+  private grenadeCount = $('hud-grenade-count');
+  private perkList = $('hud-perks');
+  private powerupList = $('hud-powerups');
+  private promptEl = $('hud-prompt');
+  private killfeed = $('hud-killfeed');
+  private hitmarker = $('hitmarker');
+  private waveBanner = $('wave-banner');
+  private waveBannerText = $('wave-banner-text');
+  private damageVignette = $('damage-vignette');
+  private lowHealthVignette = $('low-health-vignette');
+  private damageDirections = $('damage-directions');
+  private reviveBanner = $('revive-banner');
+  private debugOverlay = $('debug-overlay');
+  private hitmarkerTimer = 0;
+  private bannerTimer = 0;
+  private vignetteTimer = 0;
+  private displayedPoints = 0;
+
+  setWave(n: number): void {
+    this.waveNum.textContent = String(n);
+  }
+
+  setZombiesRemaining(n: number): void {
+    this.zombiesNum.textContent = String(n);
+  }
+
+  setPoints(points: number, delta = 0): void {
+    this.displayedPoints += (points - this.displayedPoints) * 0.3;
+    if (Math.abs(points - this.displayedPoints) < 1) this.displayedPoints = points;
+    this.pointsNum.textContent = String(Math.round(this.displayedPoints));
+    if (delta > 0) {
+      const pop = document.createElement('span');
+      pop.className = 'points-pop';
+      pop.textContent = `+${delta}`;
+      this.pointsEl.appendChild(pop);
+      setTimeout(() => pop.remove(), 900);
+    }
+  }
+
+  setHealth(hp: number, max: number): void {
+    const frac = Math.max(0, Math.min(1, hp / max));
+    this.healthFill.style.width = `${frac * 100}%`;
+    this.healthText.textContent = String(Math.ceil(hp));
+    this.healthWrap.classList.toggle('critical', frac < 0.35);
+    this.lowHealthVignette.classList.toggle('visible', frac < 0.35);
+    this.lowHealthVignette.style.display = frac < 0.35 ? 'block' : 'none';
+  }
+
+  setWeapon(snap: HUDWeaponSnapshot | null): void {
+    if (!snap) {
+      this.weaponName.textContent = '—';
+      this.ammoMag.textContent = '0';
+      this.ammoRes.textContent = '0';
+      return;
+    }
+    this.weaponName.textContent = snap.name;
+    this.ammoMag.textContent = String(snap.mag);
+    this.ammoRes.textContent = String(snap.reserve);
+    this.ammoEl.classList.toggle('low', snap.mag === 0);
+  }
+
+  setGrenades(n: number): void {
+    this.grenadeCount.textContent = String(n);
+  }
+
+  setPerks(perks: HUDPerk[]): void {
+    this.perkList.replaceChildren();
+    for (const p of perks) {
+      const el = document.createElement('div');
+      el.className = 'perk-chip';
+      el.style.borderColor = p.color;
+      el.textContent = p.name;
+      this.perkList.appendChild(el);
+    }
+  }
+
+  setPowerUps(powerups: HUDPowerUp[]): void {
+    this.powerupList.replaceChildren();
+    for (const pu of powerups) {
+      const el = document.createElement('div');
+      el.className = 'powerup-chip';
+      el.style.borderColor = pu.color;
+      el.textContent = pu.name;
+      if (pu.remaining > 0) {
+        const timer = document.createElement('span');
+        timer.className = 'pu-time';
+        timer.textContent = `${Math.ceil(pu.remaining)}s`;
+        el.appendChild(timer);
+      }
+      this.powerupList.appendChild(el);
+    }
+  }
+
+  setPrompt(text: string | null): void {
+    if (text) {
+      this.promptEl.textContent = text;
+      this.promptEl.classList.add('visible');
+    } else {
+      this.promptEl.classList.remove('visible');
+    }
+  }
+
+  showHitmarker(isHead: boolean): void {
+    this.hitmarker.classList.toggle('headshot', isHead);
+    this.hitmarker.classList.remove('show');
+    void this.hitmarker.offsetWidth; // restart animation
+    this.hitmarker.classList.add('show');
+    this.hitmarkerTimer = 0.15;
+  }
+
+  showKillfeed(text: string, color: string): void {
+    const el = document.createElement('div');
+    el.className = 'feed-item';
+    el.style.color = color;
+    el.textContent = text;
+    this.killfeed.appendChild(el);
+    if (this.killfeed.children.length > 5) this.killfeed.children[0].remove();
+    setTimeout(() => el.remove(), 2500);
+  }
+
+  showWaveBanner(text: string): void {
+    this.waveBannerText.textContent = text;
+    this.waveBanner.classList.add('visible');
+    this.bannerTimer = 2.5;
+  }
+
+  damageFlash(): void {
+    this.damageVignette.classList.add('active');
+    this.vignetteTimer = 0.25;
+  }
+
+  showDamageDirection(angleDeg: number): void {
+    const el = document.createElement('div');
+    el.className = 'dmg-dir';
+    el.style.transform = `rotate(${angleDeg}deg)`;
+    this.damageDirections.appendChild(el);
+    setTimeout(() => el.remove(), 600);
+  }
+
+  showRevive(text: string | null): void {
+    if (text) {
+      this.reviveBanner.textContent = text;
+      this.reviveBanner.classList.add('visible');
+    } else {
+      this.reviveBanner.classList.remove('visible');
+    }
+  }
+
+  setDebugVisible(visible: boolean): void {
+    this.debugOverlay.classList.toggle('visible', visible);
+  }
+
+  updateDebug(info: DebugInfo): void {
+    this.debugOverlay.textContent =
+      `FPS ${info.fps.toFixed(0)} | frame ${info.frameMs.toFixed(1)}ms | zombies ${info.zombieCount} | draws ${info.drawCalls} | tris ${info.triangles} | particles ${info.particles}`;
+  }
+
+  /** Per-frame timers for transient effects. */
+  update(dt: number): void {
+    if (this.hitmarkerTimer > 0) {
+      this.hitmarkerTimer -= dt;
+      if (this.hitmarkerTimer <= 0) this.hitmarker.classList.remove('show');
+    }
+    if (this.bannerTimer > 0) {
+      this.bannerTimer -= dt;
+      if (this.bannerTimer <= 0) this.waveBanner.classList.remove('visible');
+    }
+    if (this.vignetteTimer > 0) {
+      this.vignetteTimer -= dt;
+      if (this.vignetteTimer <= 0) this.damageVignette.classList.remove('active');
+    }
+  }
+
+  setHudVisible(visible: boolean): void {
+    this.hud.classList.toggle('hidden', !visible);
+  }
+}

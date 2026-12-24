@@ -1,0 +1,673 @@
+import * as THREE from 'three';
+import type { CollisionWorld, AABB } from '../world/Collision';
+import type { NavigationGrid } from '../systems/Navigation';
+import type { HitboxEntry } from './WeaponSystem';
+
+export interface ArchetypeDef {
+  id: string;
+  name: string;
+  hp: number;
+  speed: number;
+  damage: number;
+  attackRange: number;
+  attackCooldown: number;
+  scale: number;
+  wave: number;
+  armored?: boolean;
+  isBoss?: boolean;
+  isScreamer?: boolean;
+  isCrawler?: boolean;
+  staggerResist: number;
+  elite?: boolean;
+}
+
+export const ARCHETYPES: Record<string, ArchetypeDef> = {
+  shambler: { id: 'shambler', name: 'Shambler', hp: 100, speed: 1.15, damage: 12, attackRange: 1.5, attackCooldown: 1.2, scale: 1.0, wave: 1, staggerResist: 0.2, elite: false },
+  runner: { id: 'runner', name: 'Runner', hp: 80, speed: 3.4, damage: 10, attackRange: 1.4, attackCooldown: 0.8, scale: 0.92, wave: 3, staggerResist: 0.15, elite: false },
+  armored: { id: 'armored', name: 'Armored Soldier', hp: 300, speed: 1.35, damage: 18, attackRange: 1.6, attackCooldown: 1.4, scale: 1.08, wave: 5, armored: true, staggerResist: 0.55, elite: true },
+  crawler: { id: 'crawler', name: 'Crawler', hp: 65, speed: 1.7, damage: 8, attackRange: 1.2, attackCooldown: 1.0, scale: 0.8, wave: 6, isCrawler: true, staggerResist: 0.1, elite: false },
+  brute: { id: 'brute', name: 'Brute', hp: 900, speed: 1.0, damage: 45, attackRange: 2.0, attackCooldown: 2.0, scale: 1.5, wave: 8, staggerResist: 0.85, elite: true },
+  screamer: { id: 'screamer', name: 'Screamer', hp: 200, speed: 1.5, damage: 10, attackRange: 1.5, attackCooldown: 1.2, scale: 0.95, wave: 10, isScreamer: true, staggerResist: 0.3, elite: true },
+  abomination: { id: 'abomination', name: 'Abomination', hp: 3500, speed: 1.2, damage: 60, attackRange: 2.6, attackCooldown: 2.6, scale: 2.1, wave: 15, isBoss: true, staggerResist: 1.0, elite: true },
+};
+
+export interface ZombieCallbacks {
+  onAttackPlayer: (zombieId: number, damage: number, fromX: number, fromZ: number) => void;
+  onZombieKilled: (zombieId: number, wasHeadshot: boolean, isMelee: boolean, pos: THREE.Vector3) => void;
+  onBreakBarricade: (barricadeId: string, damage: number, zombieId: number) => void;
+  onSpit: (from: THREE.Vector3, to: THREE.Vector3) => void;
+  onGroan: (pos: THREE.Vector3) => void;
+  onFootstep: (pos: THREE.Vector3, sprint: boolean) => void;
+  onScream: (pos: THREE.Vector3) => void;
+}
+
+const SKIN_COLORS = [0x7a9a6a, 0x8a9a78, 0x6a8a62, 0x9a8a6a, 0x7a8a7a, 0x8a8a6a];
+const CLOTH_COLORS = [0x4a5a4a, 0x5a4a3a, 0x3a4a5a, 0x6a6a5a, 0x5a3a3a, 0x4a4a3a];
+
+const UNIT = new THREE.BoxGeometry(1, 1, 1);
+
+const materialCache = new Map<string, THREE.MeshLambertMaterial>();
+function cachedMat(color: number): THREE.MeshLambertMaterial {
+  const key = String(color);
+  let m = materialCache.get(key);
+  if (!m) {
+    m = new THREE.MeshLambertMaterial({ color });
+    materialCache.set(key, m);
+  }
+  return m;
+}
+
+interface PartRefs {
+  root: THREE.Group;
+  torso: THREE.Mesh;
+  head: THREE.Mesh;
+  armL: THREE.Group;
+  armR: THREE.Group;
+  legL: THREE.Group;
+  legR: THREE.Group;
+}
+
+function buildZombieBody(skinColor: number, clothColor: number, hasHelmet: boolean): PartRefs {
+  const root = new THREE.Group();
+  const skinMat = cachedMat(skinColor);
+  const clothMat = cachedMat(clothColor);
+
+  const torso = new THREE.Mesh(UNIT, clothMat);
+  torso.scale.set(0.55, 0.75, 0.32);
+  torso.position.y = 1.15;
+  root.add(torso);
+
+  const head = new THREE.Mesh(UNIT, skinMat);
+  head.scale.set(0.34, 0.36, 0.32);
+  head.position.y = 1.72;
+  root.add(head);
+
+  if (hasHelmet) {
+    const helmet = new THREE.Mesh(UNIT, cachedMat(0x3a4034));
+    helmet.scale.set(0.42, 0.2, 0.4);
+    helmet.position.y = 1.9;
+    root.add(helmet);
+  }
+
+  const makeArm = (): THREE.Group => {
+    const g = new THREE.Group();
+    const upper = new THREE.Mesh(UNIT, clothMat);
+    upper.scale.set(0.16, 0.5, 0.16);
+    upper.position.y = -0.25;
+    g.add(upper);
+    const lower = new THREE.Mesh(UNIT, skinMat);
+    lower.scale.set(0.14, 0.45, 0.14);
+    lower.position.y = -0.72;
+    g.add(lower);
+    g.position.set(0, 1.42, 0);
+    root.add(g);
+    return g;
+  };
+
+  const makeLeg = (): THREE.Group => {
+    const g = new THREE.Group();
+    const upper = new THREE.Mesh(UNIT, clothMat);
+    upper.scale.set(0.2, 0.55, 0.2);
+    upper.position.y = -0.28;
+    g.add(upper);
+    const lower = new THREE.Mesh(UNIT, clothMat);
+    lower.scale.set(0.17, 0.5, 0.17);
+    lower.position.y = -0.8;
+    g.add(lower);
+    const foot = new THREE.Mesh(UNIT, cachedMat(0x2a2a24));
+    foot.scale.set(0.2, 0.12, 0.34);
+    foot.position.set(0, -1.02, 0.08);
+    g.add(foot);
+    g.position.set(0, 0.82, 0);
+    root.add(g);
+    return g;
+  };
+
+  const armL = makeArm();
+  const armR = makeArm();
+  return { root, torso, head, armL, armR, legL: makeLeg(), legR: makeLeg() };
+}
+
+interface Zombie {
+  id: number;
+  def: ArchetypeDef;
+  parts: PartRefs;
+  pos: THREE.Vector3;
+  prevPos: THREE.Vector3;
+  yaw: number;
+  hp: number;
+  maxHp: number;
+  state: 'spawn' | 'pursue' | 'attack' | 'stagger' | 'dying' | 'climb' | 'search';
+  stateTimer: number;
+  animPhase: number;
+  speedMod: number;
+  speedModTimer: number;
+  lastHitTime: number;
+  deathTime: number;
+  killByHeadshot: boolean;
+  killByMelee: boolean;
+  groanTimer: number;
+  footTimer: number;
+  screamTimer: number;
+  spitTimer: number;
+  attackCooldown: number;
+  staggerVel: THREE.Vector3;
+  active: boolean;
+  hitbox: HitboxEntry;
+  spawnY: number;
+  hasHelmet: boolean;
+}
+
+const TMP = new THREE.Vector3();
+const SEP_CELL = 1.2;
+
+export class ZombieSystem {
+  private zombies: Zombie[] = [];
+  private nextId = 1;
+  private callbacks: ZombieCallbacks;
+  private animDistance = 60;
+  private sepGrid = new Map<string, number[]>();
+
+  constructor(callbacks: ZombieCallbacks) {
+    this.callbacks = callbacks;
+  }
+
+  setAnimDistance(d: number): void {
+    this.animDistance = d;
+  }
+
+  get activeCount(): number {
+    let n = 0;
+    for (const z of this.zombies) if (z.active && z.state !== 'dying') n++;
+    return n;
+  }
+
+  private acquire(def: ArchetypeDef, x: number, z: number): Zombie {
+    // Reuse a dead/inactive zombie slot
+    for (const zz of this.zombies) {
+      if (!zz.active) {
+        this.reconfigure(zz, def, x, z);
+        return zz;
+      }
+    }
+    const nz = this.makeZombie(def, x, z);
+    this.zombies.push(nz);
+    return nz;
+  }
+
+  private makeZombie(def: ArchetypeDef, x: number, z: number): Zombie {
+    const skin = SKIN_COLORS[Math.floor(Math.random() * SKIN_COLORS.length)];
+    const cloth = CLOTH_COLORS[Math.floor(Math.random() * CLOTH_COLORS.length)];
+    const hasHelmet = !!(def.armored || def.isBoss);
+    const parts = buildZombieBody(skin, cloth, hasHelmet);
+    const hp = def.hp;
+    return {
+      id: this.nextId++,
+      def,
+      parts,
+      pos: new THREE.Vector3(x, 0, z),
+      prevPos: new THREE.Vector3(x, 0, z),
+      yaw: Math.random() * Math.PI * 2,
+      hp,
+      maxHp: hp,
+      state: 'spawn',
+      stateTimer: 0,
+      animPhase: Math.random() * Math.PI * 2,
+      speedMod: 1,
+      speedModTimer: 0,
+      lastHitTime: -99,
+      deathTime: 0,
+      killByHeadshot: false,
+      killByMelee: false,
+      groanTimer: 1 + Math.random() * 4,
+      footTimer: 0,
+      screamTimer: 3 + Math.random() * 3,
+      spitTimer: 4,
+      attackCooldown: 0,
+      staggerVel: new THREE.Vector3(),
+      active: true,
+      hitbox: { id: 0, head: { x, y: 1.7, z }, body: [{ x, y: 1.2, z }, { x, y: 0.9, z }, { x, y: 0.5, z }], radius: 0.3 },
+      spawnY: 0,
+      hasHelmet,
+    };
+  }
+
+  private reconfigure(z: Zombie, def: ArchetypeDef, x: number, z2: number): void {
+    z.def = def;
+    z.pos.set(x, 0, z2);
+    z.prevPos.set(x, 0, z2);
+    z.yaw = Math.random() * Math.PI * 2;
+    z.hp = def.hp;
+    z.maxHp = def.hp;
+    z.state = 'spawn';
+    z.stateTimer = 0;
+    z.animPhase = Math.random() * Math.PI * 2;
+    z.speedMod = 1;
+    z.speedModTimer = 0;
+    z.lastHitTime = -99;
+    z.deathTime = 0;
+    z.killByHeadshot = false;
+    z.killByMelee = false;
+    z.groanTimer = 1 + Math.random() * 4;
+    z.footTimer = 0;
+    z.screamTimer = 3 + Math.random() * 3;
+    z.spitTimer = 4;
+    z.attackCooldown = 0;
+    z.staggerVel.set(0, 0, 0);
+    z.active = true;
+    z.spawnY = 0;
+    // Rebuild visual if helmet presence differs
+    const hasHelmet = !!(def.armored || def.isBoss);
+    if (hasHelmet !== z.hasHelmet) {
+      const skin = SKIN_COLORS[Math.floor(Math.random() * SKIN_COLORS.length)];
+      const cloth = CLOTH_COLORS[Math.floor(Math.random() * CLOTH_COLORS.length)];
+      z.parts = buildZombieBody(skin, cloth, hasHelmet);
+      z.hasHelmet = hasHelmet;
+    }
+    z.parts.root.visible = true;
+  }
+
+  spawn(archetypeId: string, x: number, z: number, hpScale = 1, speedScale = 1): Zombie | null {
+    const def = ARCHETYPES[archetypeId];
+    if (!def) return null;
+    const zb = this.acquire(def, x, z);
+    if (hpScale !== 1) {
+      zb.hp = Math.round(zb.hp * hpScale);
+      zb.maxHp = zb.hp;
+    }
+    zb.speedMod = speedScale;
+    return zb;
+  }
+
+  /** Apply damage. Returns true if the zombie died from this hit. */
+  damage(id: number, damage: number, isHead: boolean, fromX: number, fromZ: number, isMelee = false): boolean {
+    const z = this.zombies.find((zz) => zz.id === id && zz.active && zz.state !== 'dying');
+    if (!z) return false;
+
+    let dmg = damage;
+    if (z.def.armored && !isHead) dmg *= 0.35; // armored: body shots heavily reduced
+    if (isHead && !isMelee) dmg *= 1; // headshot multiplier already applied by WeaponSystem
+
+    z.hp -= dmg;
+    z.lastHitTime = performance.now() / 1000;
+
+    // Stagger chance based on damage and stagger resistance
+    const staggerChance = Math.min(0.9, (dmg / z.maxHp) * 6) * (1 - z.def.staggerResist);
+    if (z.hp > 0 && Math.random() < staggerChance) {
+      z.state = 'stagger';
+      z.stateTimer = 0.35 + Math.random() * 0.25;
+      const dx = z.pos.x - fromX;
+      const dz = z.pos.z - fromZ;
+      const len = Math.hypot(dx, dz) || 1;
+      z.staggerVel.set((dx / len) * 2.5, 0, (dz / len) * 2.5);
+    }
+
+    if (z.hp <= 0) {
+      this.kill(z, isHead, isMelee);
+      return true;
+    }
+    return false;
+  }
+
+  private kill(z: Zombie, wasHeadshot: boolean, isMelee: boolean): void {
+    z.state = 'dying';
+    z.stateTimer = 0;
+    z.deathTime = 0;
+    z.killByHeadshot = wasHeadshot;
+    z.killByMelee = isMelee;
+    z.hp = 0;
+    this.callbacks.onZombieKilled(z.id, wasHeadshot, isMelee, z.pos.clone());
+  }
+
+  /** Shockwave power-up: kill all standard (non-boss) zombies. */
+  killAllStandard(): number {
+    let killed = 0;
+    for (const z of this.zombies) {
+      if (z.active && !z.def.isBoss && z.state !== 'dying') {
+        this.kill(z, false, false);
+        killed++;
+      }
+    }
+    return killed;
+  }
+
+  clearAll(): void {
+    for (const z of this.zombies) {
+      z.active = false;
+      z.parts.root.visible = false;
+    }
+    this.sepGrid.clear();
+  }
+
+  getHitboxes(): HitboxEntry[] {
+    const out: HitboxEntry[] = [];
+    for (const z of this.zombies) {
+      if (!z.active || z.state === 'dying') continue;
+      out.push(z.hitbox);
+    }
+    return out;
+  }
+
+  /** Info for debug overlay. */
+  debugInfo(): Array<{ id: number; def: string; hp: number; state: string; x: number; z: number }> {
+    return this.zombies.filter((z) => z.active && z.state !== 'dying').map((z) => ({
+      id: z.id, def: z.def.id, hp: z.hp, state: z.state, x: z.pos.x, z: z.pos.z,
+    }));
+  }
+
+  update(dt: number, ctx: {
+    playerX: number; playerZ: number;
+    nav: NavigationGrid;
+    collision: CollisionWorld;
+    barricadeBoxes: Array<{ id: string; box: AABB; alive: boolean }>;
+    time: number;
+  }): void {
+    // Build separation grid
+    this.sepGrid.clear();
+    for (const z of this.zombies) {
+      if (!z.active || z.state === 'dying') continue;
+      const key = `${Math.floor(z.pos.x / SEP_CELL)},${Math.floor(z.pos.z / SEP_CELL)}`;
+      const arr = this.sepGrid.get(key);
+      if (arr) arr.push(z.id);
+      else this.sepGrid.set(key, [z.id]);
+    }
+
+    for (const z of this.zombies) {
+      if (!z.active) {
+        z.parts.root.visible = false;
+        continue;
+      }
+      this.updateZombie(z, dt, ctx);
+    }
+  }
+
+  private updateZombie(z: Zombie, dt: number, ctx: {
+    playerX: number; playerZ: number;
+    nav: NavigationGrid;
+    collision: CollisionWorld;
+    barricadeBoxes: Array<{ id: string; box: AABB; alive: boolean }>;
+    time: number;
+  }): void {
+    const { playerX, playerZ, nav, collision, barricadeBoxes } = ctx;
+    z.attackCooldown -= dt;
+    z.speedModTimer -= dt;
+    if (z.speedModTimer <= 0 && z.speedMod !== 1) z.speedMod = 1;
+
+    // --- Spawn state: rise from ground ---
+    if (z.state === 'spawn') {
+      z.stateTimer += dt;
+      const t = Math.min(1, z.stateTimer / 1.1);
+      z.spawnY = -2.2 * (1 - t);
+      z.parts.root.position.set(z.pos.x, z.spawnY, z.pos.z);
+      z.parts.root.rotation.set(0.4 * (1 - t), z.yaw, 0);
+      this.updateHitbox(z);
+      if (t >= 1) {
+        z.state = 'pursue';
+        z.spawnY = 0;
+      }
+      return;
+    }
+
+    // --- Dying state: fall + sink ---
+    if (z.state === 'dying') {
+      z.deathTime += dt;
+      const t = Math.min(1, z.deathTime / 0.7);
+      const ease = t * t;
+      z.parts.root.rotation.set(-1.5 * ease, z.yaw, 0);
+      z.parts.root.position.set(z.pos.x, -0.15 * ease, z.pos.z);
+      if (z.deathTime > 2.6) {
+        z.parts.root.position.y -= (z.deathTime - 2.6) * 0.8;
+        if (z.deathTime > 3.6) {
+          z.active = false;
+          z.parts.root.visible = false;
+        }
+      }
+      return;
+    }
+
+    // --- Stagger state ---
+    if (z.state === 'stagger') {
+      z.stateTimer -= dt;
+      z.pos.addScaledVector(z.staggerVel, dt);
+      z.staggerVel.multiplyScalar(Math.max(0, 1 - dt * 4));
+      this.resolveZombieCollision(z, collision);
+      const wobble = Math.sin(z.stateTimer * 30) * 0.3;
+      z.parts.root.rotation.set(wobble, z.yaw, wobble * 0.5);
+      z.parts.root.position.set(z.pos.x, 0, z.pos.z);
+      if (z.stateTimer <= 0) z.state = 'pursue';
+      this.updateHitbox(z);
+      return;
+    }
+
+    // --- Distance to player ---
+    const dxp = playerX - z.pos.x;
+    const dzp = playerZ - z.pos.z;
+    const distToPlayer = Math.hypot(dxp, dzp);
+
+    // --- Screamer: periodic scream boosts nearby zombies ---
+    if (z.def.isScreamer) {
+      z.screamTimer -= dt;
+      if (z.screamTimer <= 0) {
+        z.screamTimer = 6 + Math.random() * 4;
+        this.callbacks.onScream(z.pos.clone());
+        for (const other of this.zombies) {
+          if (!other.active || other === z || other.state === 'dying') continue;
+          if (other.pos.distanceTo(z.pos) < 14) {
+            other.speedMod = 1.5;
+            other.speedModTimer = 4;
+          }
+        }
+      }
+    }
+
+    // --- Abomination: periodic spit attack ---
+    if (z.def.isBoss) {
+      z.spitTimer -= dt;
+      if (z.spitTimer <= 0 && distToPlayer > 4 && distToPlayer < 25 && z.state === 'pursue') {
+        z.spitTimer = 5 + Math.random() * 3;
+        this.callbacks.onSpit(z.pos.clone().setY(1.5), new THREE.Vector3(playerX, 1.2, playerZ));
+      }
+    }
+
+    // --- Attack player ---
+    if (distToPlayer < z.def.attackRange && z.attackCooldown <= 0) {
+      z.state = 'attack';
+      z.stateTimer = 0;
+    }
+
+    if (z.state === 'attack') {
+      z.stateTimer += dt;
+      // Face the player
+      z.yaw = Math.atan2(dxp, dzp);
+      const windup = 0.35;
+      if (z.stateTimer >= windup) {
+        this.callbacks.onAttackPlayer(z.id, z.def.damage, z.pos.x, z.pos.z);
+        z.attackCooldown = z.def.attackCooldown;
+        z.state = 'pursue';
+        z.stateTimer = 0;
+      }
+      // Lunge animation
+      const lunge = Math.sin(Math.min(1, z.stateTimer / windup) * Math.PI) * 0.4;
+      z.parts.root.rotation.set(0, z.yaw, 0);
+      z.parts.root.position.set(z.pos.x + Math.sin(z.yaw) * lunge, 0, z.pos.z + Math.cos(z.yaw) * lunge);
+      this.animateWalk(z, dt, 0);
+      this.updateHitbox(z);
+      return;
+    }
+
+    // --- Pursue: follow flow field ---
+    z.state = 'pursue';
+    let moveX = 0;
+    let moveZ = 0;
+    z.prevPos.copy(z.pos);
+
+    const flow = nav.sample(z.pos.x, z.pos.z);
+    if (flow && distToPlayer > 1.5) {
+      // If flow says we're at a barricade cell and close to one, break it instead of wedging
+      let brokeBarricade = false;
+      if (flow.atBarricade) {
+        for (const bb of barricadeBoxes) {
+          if (!bb.alive) continue;
+          const cx = Math.max(bb.box.minX, Math.min(z.pos.x, bb.box.maxX));
+          const cz = Math.max(bb.box.minZ, Math.min(z.pos.z, bb.box.maxZ));
+          const d = Math.hypot(z.pos.x - cx, z.pos.z - cz);
+          if (d < 1.5 && z.attackCooldown <= 0) {
+            this.callbacks.onBreakBarricade(bb.id, z.def.damage * 2.5, z.id);
+            z.attackCooldown = 1.0;
+            brokeBarricade = true;
+            break;
+          }
+        }
+      }
+      if (!brokeBarricade) {
+        moveX = flow.dx;
+        moveZ = flow.dz;
+      }
+    } else if (distToPlayer <= 1.5) {
+      // Close enough: just face player, no movement
+      z.yaw = Math.atan2(dxp, dzp);
+    }
+
+    // If no flow available (unreachable), wander toward player directly
+    if (moveX === 0 && moveZ === 0 && distToPlayer > 1.5) {
+      const len = distToPlayer || 1;
+      moveX = dxp / len;
+      moveZ = dzp / len;
+    }
+
+    // Separation from nearby zombies
+    let sepX = 0;
+    let sepZ = 0;
+    const cx = Math.floor(z.pos.x / SEP_CELL);
+    const cz = Math.floor(z.pos.z / SEP_CELL);
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oz = -1; oz <= 1; oz++) {
+        const arr = this.sepGrid.get(`${cx + ox},${cz + oz}`);
+        if (!arr) continue;
+        for (const otherId of arr) {
+          if (otherId === z.id) continue;
+          const other = this.zombies.find((zz) => zz.id === otherId);
+          if (!other || !other.active || other.state === 'dying') continue;
+          const sx = z.pos.x - other.pos.x;
+          const sz = z.pos.z - other.pos.z;
+          const d2 = sx * sx + sz * sz;
+          const minD = 0.85;
+          if (d2 < minD * minD && d2 > 0.0001) {
+            const d = Math.sqrt(d2);
+            sepX += (sx / d) * (minD - d);
+            sepZ += (sz / d) * (minD - d);
+          }
+        }
+      }
+    }
+    moveX += sepX * 1.6;
+    moveZ += sepZ * 1.6;
+
+    const mlen = Math.hypot(moveX, moveZ);
+    const speed = z.def.speed * z.speedMod * (z.def.isCrawler ? 1.15 : 1);
+    if (mlen > 0.001) {
+      const vx = (moveX / mlen) * speed;
+      const vz = (moveZ / mlen) * speed;
+      z.pos.x += vx * dt;
+      z.pos.z += vz * dt;
+      this.resolveZombieCollision(z, collision);
+      // Smooth yaw toward movement direction
+      const targetYaw = Math.atan2(vx, vz);
+      let dy = targetYaw - z.yaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      z.yaw += dy * Math.min(1, dt * 8);
+
+      // Footsteps
+      z.footTimer -= dt;
+      if (z.footTimer <= 0) {
+        z.footTimer = 0.45 / (speed * 0.4);
+        this.callbacks.onFootstep(z.pos, speed > 2.5);
+      }
+    }
+
+    // Groans
+    z.groanTimer -= dt;
+    if (z.groanTimer <= 0) {
+      z.groanTimer = 2.5 + Math.random() * 5;
+      this.callbacks.onGroan(z.pos);
+    }
+
+    // Animation
+    const animActive = z.pos.distanceTo(TMP.set(ctx.playerX, 0, ctx.playerZ)) < this.animDistance;
+    this.animateWalk(z, dt, animActive ? speed : 0);
+    this.updateHitbox(z);
+  }
+
+  private resolveZombieCollision(z: Zombie, collision: CollisionWorld): void {
+    const r = 0.38 * z.def.scale;
+    const resolved = collision.resolve(z.pos.x, 0, z.pos.z, r, 1.6, z.prevPos.x, z.prevPos.z);
+    z.pos.x = resolved.x;
+    z.pos.z = resolved.z;
+  }
+
+  private updateHitbox(z: Zombie): void {
+    const s = z.def.scale;
+    const hb = z.hitbox;
+    hb.id = z.id;
+    hb.head.x = z.pos.x;
+    hb.head.y = (1.72 + z.spawnY) * s;
+    hb.head.z = z.pos.z;
+    hb.body[0].x = z.pos.x;
+    hb.body[0].y = (1.25 + z.spawnY) * s;
+    hb.body[0].z = z.pos.z;
+    hb.body[1].x = z.pos.x;
+    hb.body[1].y = (0.95 + z.spawnY) * s;
+    hb.body[1].z = z.pos.z;
+    hb.body[2].x = z.pos.x;
+    hb.body[2].y = (0.55 + z.spawnY) * s;
+    hb.body[2].z = z.pos.z;
+    hb.radius = 0.3 * s;
+  }
+
+  private animateWalk(z: Zombie, dt: number, speed: number): void {
+    const root = z.parts.root;
+    root.position.x = z.pos.x;
+    root.position.z = z.pos.z;
+    root.position.y = z.spawnY;
+    root.rotation.y = z.yaw;
+
+    if (speed <= 0) {
+      // Idle pose
+      root.rotation.x = 0;
+      z.parts.armL.rotation.x = -1.1;
+      z.parts.armR.rotation.x = -1.1;
+      z.parts.armL.rotation.z = 0.15;
+      z.parts.armR.rotation.z = -0.15;
+      return;
+    }
+
+    z.animPhase += dt * (3 + speed * 2.2);
+    const phase = z.animPhase;
+    const amp = Math.min(1, speed / 2.5);
+    const swing = 0.55 * amp;
+
+    // Legs
+    z.parts.legL.rotation.x = Math.sin(phase) * swing;
+    z.parts.legR.rotation.x = Math.sin(phase + Math.PI) * swing;
+
+    // Arms: zombie pose (raised forward) with sway
+    z.parts.armL.rotation.x = -1.15 + Math.sin(phase * 0.5) * 0.15;
+    z.parts.armR.rotation.x = -1.15 + Math.sin(phase * 0.5 + Math.PI) * 0.15;
+    z.parts.armL.rotation.z = 0.2 + Math.sin(phase) * 0.1;
+    z.parts.armR.rotation.z = -0.2 + Math.sin(phase + Math.PI) * 0.1;
+
+    // Torso lean + bob
+    const lean = 0.18 + amp * 0.18;
+    root.rotation.x = lean;
+    root.position.y = z.spawnY + Math.abs(Math.sin(phase)) * 0.04 * amp;
+
+    // Crawler: low profile
+    if (z.def.isCrawler) {
+      root.rotation.x = 0.9;
+      root.position.y = z.spawnY - 0.35;
+      z.parts.armL.rotation.x = -0.6 + Math.sin(phase) * 0.3;
+      z.parts.armR.rotation.x = -0.6 + Math.sin(phase + Math.PI) * 0.3;
+    }
+  }
+}

@@ -1,0 +1,202 @@
+/**
+ * Collision world: static AABB walls (from MapData) + dynamic barricades + closed doors.
+ * Uses a spatial hash grid for O(1) queries. Supports vertical extents (lintels).
+ */
+
+export interface AABB {
+  minX: number; maxX: number; minZ: number; maxZ: number;
+  minY: number; maxY: number;
+}
+
+export interface DynamicBox extends AABB {
+  id: string;
+  active: boolean;
+}
+
+const CELL = 6;
+
+export class CollisionWorld {
+  private statics: AABB[] = [];
+  private dynamics: DynamicBox[] = [];
+  private grid = new Map<string, number[]>();
+  private gridDyn = new Map<string, number[]>();
+
+  addStatic(box: AABB): void {
+    this.statics.push(box);
+    this.indexInto(this.grid, box, this.statics.length - 1);
+  }
+
+  addDynamic(box: DynamicBox): void {
+    this.dynamics.push(box);
+    this.indexInto(this.gridDyn, box, this.dynamics.length - 1);
+  }
+
+  setDynamicActive(id: string, active: boolean): void {
+    const idx = this.dynamics.findIndex((d) => d.id === id);
+    if (idx >= 0) this.dynamics[idx].active = active;
+  }
+
+  dynamicBox(id: string): DynamicBox | undefined {
+    return this.dynamics.find((d) => d.id === id);
+  }
+
+  private indexInto(grid: Map<string, number[]>, box: AABB, idx: number): void {
+    const x0 = Math.floor(box.minX / CELL);
+    const x1 = Math.floor(box.maxX / CELL);
+    const z0 = Math.floor(box.minZ / CELL);
+    const z1 = Math.floor(box.maxZ / CELL);
+    for (let x = x0; x <= x1; x++) {
+      for (let z = z0; z <= z1; z++) {
+        const key = `${x},${z}`;
+        const arr = grid.get(key);
+        if (arr) arr.push(idx);
+        else grid.set(key, [idx]);
+      }
+    }
+  }
+
+  private query(grid: Map<string, number[]>, minX: number, maxX: number, minZ: number, maxZ: number): number[] {
+    const out: number[] = [];
+    const seen = new Set<number>();
+    const x0 = Math.floor(minX / CELL);
+    const x1 = Math.floor(maxX / CELL);
+    const z0 = Math.floor(minZ / CELL);
+    const z1 = Math.floor(maxZ / CELL);
+    for (let x = x0; x <= x1; x++) {
+      for (let z = z0; z <= z1; z++) {
+        const arr = grid.get(`${x},${z}`);
+        if (!arr) continue;
+        for (const i of arr) {
+          if (!seen.has(i)) {
+            seen.add(i);
+            out.push(i);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Resolve a moving point (radius r, y..y+h) against the world.
+   * Returns adjusted position. Does NOT resolve dynamic boxes that are inactive.
+   */
+  resolve(x: number, y: number, z: number, r: number, h: number, prevX: number, prevZ: number): { x: number; z: number } {
+    let cx = x, cz = z;
+    const half = r;
+
+    const overlaps = (b: AABB): boolean => {
+      if (b.maxY < y || b.minY > y + h) return false;
+      return cx + half > b.minX && cx - half < b.maxX && cz + half > b.minZ && cz - half < b.maxZ;
+    };
+
+    // X axis resolution first (using prevZ as the reference row)
+    for (const i of this.query(this.grid, cx - half - 1, cx + half + 1, cz - half - 1, cz + half + 1)) {
+      const b = this.statics[i];
+      if (overlaps(b)) {
+        if (prevX < cx) cx = b.minX - half - 0.001;
+        else if (prevX > cx) cx = b.maxX + half + 0.001;
+        else cx = cx < (b.minX + b.maxX) / 2 ? b.minX - half - 0.001 : b.maxX + half + 0.001;
+      }
+    }
+
+    // Z axis resolution (using resolved cx)
+    for (const i of this.query(this.grid, cx - half - 1, cx + half + 1, cz - half - 1, cz + half + 1)) {
+      const b = this.statics[i];
+      if (overlaps(b)) {
+        if (prevZ < cz) cz = b.minZ - half - 0.001;
+        else if (prevZ > cz) cz = b.maxZ + half + 0.001;
+        else cz = cz < (b.minZ + b.maxZ) / 2 ? b.minZ - half - 0.001 : b.maxZ + half + 0.001;
+      }
+    }
+
+    // Dynamic boxes (barricades / closed doors): full stop resolution
+    for (const i of this.query(this.gridDyn, cx - half - 1, cx + half + 1, cz - half - 1, cz + half + 1)) {
+      const b = this.dynamics[i];
+      if (!b.active) continue;
+      if (overlaps(b)) {
+        // Push out along the smallest penetration axis
+        const dxLeft = cx + half - b.minX;
+        const dxRight = b.maxX - (cx - half);
+        const dzTop = cz + half - b.minZ;
+        const dzBot = b.maxZ - (cz - half);
+        const minDx = Math.min(dxLeft, dxRight);
+        const minDz = Math.min(dzTop, dzBot);
+        if (minDx < minDz) {
+          cx += dxLeft < dxRight ? -dxLeft : dxRight;
+        } else {
+          cz += dzTop < dzBot ? -dzTop : dzBot;
+        }
+      }
+    }
+
+    return { x: cx, z: cz };
+  }
+
+  /** Raycast against static+dynamic walls. Returns hit distance or maxDist. */
+  raycast(origin: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, maxDist: number): { dist: number; normal: { x: number; y: number; z: number } | null } {
+    const step = 0.25;
+    let t = 0;
+    while (t < maxDist) {
+      const px = origin.x + dir.x * t;
+      const py = origin.y + dir.y * t;
+      const pz = origin.z + dir.z * t;
+      const r = 0.05;
+      for (const i of this.query(this.grid, px - r, px + r, pz - r, pz + r)) {
+        const b = this.statics[i];
+        if (b.maxY < py || b.minY > py) continue;
+        if (px + r > b.minX && px - r < b.maxX && pz + r > b.minZ && pz - r < b.maxZ) {
+          return { dist: t, normal: rayNormal(b, px, pz) };
+        }
+      }
+      for (const i of this.query(this.gridDyn, px - r, px + r, pz - r, pz + r)) {
+        const b = this.dynamics[i];
+        if (!b.active) continue;
+        if (b.maxY < py || b.minY > py) continue;
+        if (px + r > b.minX && px - r < b.maxX && pz + r > b.minZ && pz - r < b.maxZ) {
+          return { dist: t, normal: rayNormal(b, px, pz) };
+        }
+      }
+      t += step;
+    }
+    return { dist: maxDist, normal: null };
+  }
+}
+
+function rayNormal(b: AABB, px: number, pz: number): { x: number; y: number; z: number } {
+  const dxLeft = px - b.minX;
+  const dxRight = b.maxX - px;
+  const dzTop = pz - b.minZ;
+  const dzBot = b.maxZ - pz;
+  const m = Math.min(dxLeft, dxRight, dzTop, dzBot);
+  if (m === dxLeft) return { x: -1, y: 0, z: 0 };
+  if (m === dxRight) return { x: 1, y: 0, z: 0 };
+  if (m === dzTop) return { x: 0, y: 0, z: -1 };
+  return { x: 0, y: 0, z: 1 };
+}
+
+export function aabbFromWall(w: { x: number; z: number; w: number; d: number; h: number; y?: number }): AABB {
+  const y = w.y ?? 0;
+  return {
+    minX: w.x - w.w / 2, maxX: w.x + w.w / 2,
+    minZ: w.z - w.d / 2, maxZ: w.z + w.d / 2,
+    minY: y, maxY: y + w.h,
+  };
+}
+
+export function aabbFromDoor(d: { x: number; z: number; w: number; d: number; h: number }): AABB {
+  return {
+    minX: d.x - d.w / 2, maxX: d.x + d.w / 2,
+    minZ: d.z - d.d / 2, maxZ: d.z + d.d / 2,
+    minY: 0, maxY: d.h,
+  };
+}
+
+export function aabbFromBarricade(b: { x: number; z: number; axis: 'x' | 'z'; width: number }): AABB {
+  const hw = b.width / 2 + 0.15;
+  const halfT = 0.35;
+  if (b.axis === 'x') {
+    return { minX: b.x - hw, maxX: b.x + hw, minZ: b.z - halfT, maxZ: b.z + halfT, minY: 0, maxY: 1.3 };
+  }
+  return { minX: b.x - halfT, maxX: b.x + halfT, minZ: b.z - hw, maxZ: b.z + hw, minY: 0, maxY: 1.3 };
+}

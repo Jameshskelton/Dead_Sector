@@ -1,0 +1,230 @@
+import * as THREE from 'three';
+
+const texCache = new Map<string, THREE.Texture>();
+
+function makeCanvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  return [c, ctx];
+}
+
+function noise(ctx: CanvasRenderingContext2D, size: number, amount: number, dark: number, light: number): void {
+  for (let i = 0; i < size * size * amount; i++) {
+    const x = Math.floor(Math.random() * size);
+    const y = Math.floor(Math.random() * size);
+    const v = Math.random() < 0.5 ? dark : light;
+    ctx.fillStyle = `rgba(${v},${v},${v},${0.15 + Math.random() * 0.2})`;
+    ctx.fillRect(x, y, 1, 1);
+  }
+}
+
+function finish(canvas: HTMLCanvasElement, repeat = 1): THREE.Texture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.repeat.set(repeat, repeat);
+  return tex;
+}
+
+export function concreteTexture(tint = 0.5): THREE.Texture {
+  const key = `concrete-${tint}`;
+  if (texCache.has(key)) return texCache.get(key)!;
+  const [c, ctx] = makeCanvas(64);
+  const g = Math.floor(70 + tint * 50);
+  ctx.fillStyle = `rgb(${g},${g + 2},${g + 4})`;
+  ctx.fillRect(0, 0, 64, 64);
+  noise(ctx, 64, 0.9, g - 25, g + 20);
+  // cracks
+  ctx.strokeStyle = `rgba(${g - 40},${g - 40},${g - 38},0.5)`;
+  for (let i = 0; i < 5; i++) {
+    ctx.beginPath();
+    let x = Math.random() * 64;
+    let y = Math.random() * 64;
+    ctx.moveTo(x, y);
+    for (let j = 0; j < 4; j++) {
+      x += (Math.random() - 0.5) * 16;
+      y += (Math.random() - 0.5) * 16;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  // stains
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = `rgba(30,28,20,${0.08 + Math.random() * 0.1})`;
+    ctx.beginPath();
+    ctx.ellipse(Math.random() * 64, Math.random() * 64, 8 + Math.random() * 12, 5 + Math.random() * 8, Math.random() * 3, 0, 7);
+    ctx.fill();
+  }
+  const tex = finish(c);
+  texCache.set(key, tex);
+  return tex;
+}
+
+export function brickTexture(): THREE.Texture {
+  const key = 'brick';
+  if (texCache.has(key)) return texCache.get(key)!;
+  const [c, ctx] = makeCanvas(64);
+  ctx.fillStyle = '#4a3b33';
+  ctx.fillRect(0, 0, 64, 64);
+  const colors = ['#5d4a3e', '#67524a', '#54423a', '#6a5648'];
+  for (let row = 0; row < 8; row++) {
+    const offset = row % 2 === 0 ? 0 : 8;
+    for (let col = -1; col < 5; col++) {
+      ctx.fillStyle = colors[(row * 3 + col + 49) % colors.length];
+      ctx.fillRect(col * 16 + offset + 1, row * 8 + 1, 14, 6);
+    }
+  }
+  noise(ctx, 64, 0.3, 40, 90);
+  const tex = finish(c);
+  texCache.set(key, tex);
+  return tex;
+}
+
+export function metalPanelTexture(tint: [number, number, number] = [80, 88, 80]): THREE.Texture {
+  const key = `metal-${tint.join(',')}`;
+  if (texCache.has(key)) return texCache.get(key)!;
+  const [c, ctx] = makeCanvas(64);
+  ctx.fillStyle = `rgb(${tint[0]},${tint[1]},${tint[2]})`;
+  ctx.fillRect(0, 0, 64, 64);
+  // rivets and seams
+  ctx.strokeStyle = `rgba(${tint[0] - 30},${tint[1] - 30},${tint[2] - 30},0.8)`;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(2, 2, 60, 60);
+  ctx.beginPath();
+  ctx.moveTo(32, 2);
+  ctx.lineTo(32, 62);
+  ctx.stroke();
+  ctx.fillStyle = `rgba(${tint[0] + 30},${tint[1] + 30},${tint[2] + 30},0.9)`;
+  for (const [x, y] of [[8, 8], [56, 8], [8, 56], [56, 56], [28, 32], [36, 32]]) {
+    ctx.fillRect(x - 1, y - 1, 3, 3);
+  }
+  noise(ctx, 64, 0.4, tint[0] - 40, tint[0] + 20);
+  // rust streaks
+  for (let i = 0; i < 4; i++) {
+    const x = Math.random() * 64;
+    ctx.fillStyle = `rgba(110,60,30,${0.15 + Math.random() * 0.2})`;
+    ctx.fillRect(x, Math.random() * 40, 2, 10 + Math.random() * 20);
+  }
+  const tex = finish(c);
+  texCache.set(key, tex);
+  return tex;
+}
+
+export function sandbagTexture(): THREE.Texture {
+  const key = 'sandbag';
+  if (texCache.has(key)) return texCache.get(key)!;
+  const [c, ctx] = makeCanvas(32);
+  ctx.fillStyle = '#6e6350';
+  ctx.fillRect(0, 0, 32, 32);
+  for (let i = 0; i < 24; i++) {
+    const x = Math.random() * 32;
+    const y = Math.random() * 32;
+    ctx.fillStyle = Math.random() < 0.5 ? '#7a6e58' : '#5d5343';
+    ctx.beginPath();
+    ctx.ellipse(x, y, 4 + Math.random() * 3, 2.5 + Math.random() * 2, Math.random() * 3, 0, 7);
+    ctx.fill();
+  }
+  noise(ctx, 32, 0.4, 50, 110);
+  const tex = finish(c);
+  texCache.set(key, tex);
+  return tex;
+}
+
+export function woodTexture(): THREE.Texture {
+  const key = 'wood';
+  if (texCache.has(key)) return texCache.get(key)!;
+  const [c, ctx] = makeCanvas(32);
+  ctx.fillStyle = '#5a4632';
+  ctx.fillRect(0, 0, 32, 32);
+  for (let i = 0; i < 32; i += 2) {
+    ctx.fillStyle = Math.random() < 0.5 ? '#63503a' : '#503e2c';
+    ctx.fillRect(0, i, 32, 2);
+  }
+  for (let i = 0; i < 10; i++) {
+    ctx.fillStyle = 'rgba(35,25,15,0.4)';
+    ctx.fillRect(Math.random() * 30, Math.random() * 30, 3, 1);
+  }
+  const tex = finish(c);
+  texCache.set(key, tex);
+  return tex;
+}
+
+export function asphaltTexture(): THREE.Texture {
+  const key = 'asphalt';
+  if (texCache.has(key)) return texCache.get(key)!;
+  const [c, ctx] = makeCanvas(64);
+  ctx.fillStyle = '#2a2c2e';
+  ctx.fillRect(0, 0, 64, 64);
+  noise(ctx, 64, 1.2, 20, 60);
+  // painted lines
+  ctx.strokeStyle = 'rgba(180,170,120,0.25)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 32);
+  ctx.lineTo(64, 32);
+  ctx.stroke();
+  const tex = finish(c, 1);
+  tex.repeat.set(24, 24);
+  texCache.set(key, tex);
+  return tex;
+}
+
+export function floorTileTexture(): THREE.Texture {
+  const key = 'floortile';
+  if (texCache.has(key)) return texCache.get(key)!;
+  const [c, ctx] = makeCanvas(64);
+  ctx.fillStyle = '#3d4245';
+  ctx.fillRect(0, 0, 64, 64);
+  for (let x = 0; x < 4; x++) {
+    for (let y = 0; y < 4; y++) {
+      const v = 60 + Math.floor(Math.random() * 12);
+      ctx.fillStyle = `rgb(${v},${v + 3},${v + 5})`;
+      ctx.fillRect(x * 16 + 1, y * 16 + 1, 14, 14);
+    }
+  }
+  noise(ctx, 64, 0.5, 30, 80);
+  const tex = finish(c);
+  texCache.set(key, tex);
+  return tex;
+}
+
+export function bloodDecalTexture(): THREE.Texture {
+  const key = 'blood';
+  if (texCache.has(key)) return texCache.get(key)!;
+  const [c, ctx] = makeCanvas(64);
+  ctx.clearRect(0, 0, 64, 64);
+  ctx.fillStyle = 'rgba(120,10,12,0.85)';
+  for (let i = 0; i < 6; i++) {
+    ctx.beginPath();
+    ctx.ellipse(20 + Math.random() * 24, 20 + Math.random() * 24, 4 + Math.random() * 10, 3 + Math.random() * 7, Math.random() * 3, 0, 7);
+    ctx.fill();
+  }
+  for (let i = 0; i < 12; i++) {
+    ctx.fillStyle = 'rgba(90,5,8,0.9)';
+    ctx.fillRect(Math.random() * 64, Math.random() * 64, 2, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  texCache.set(key, tex);
+  return tex;
+}
+
+export function glowTexture(color: string): THREE.Texture {
+  const key = `glow-${color}`;
+  if (texCache.has(key)) return texCache.get(key)!;
+  const [c, ctx] = makeCanvas(64);
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, color);
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  texCache.set(key, tex);
+  return tex;
+}

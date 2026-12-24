@@ -1,0 +1,114 @@
+import { test, expect } from '@playwright/test';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SHOT_DIR = path.resolve(__dirname, '../../artifacts/browser');
+
+// Headless Chromium has no audio device; these browser-level warnings are not game bugs.
+const isEnvironmentalError = (t: string): boolean => /audio device|AudioContext/i.test(t);
+
+const collectErrors = (page: import('@playwright/test').Page): string[] => {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && !isEnvironmentalError(msg.text())) errors.push(msg.text());
+  });
+  page.on('pageerror', (err) => {
+    if (!isEnvironmentalError(err.message)) errors.push(err.message);
+  });
+  return errors;
+};
+
+test.beforeAll(async () => {
+  fs.mkdirSync(SHOT_DIR, { recursive: true });
+});
+
+test('boots to main menu without console errors', async ({ page }) => {
+  const errors = collectErrors(page);
+
+  await page.goto('/');
+  await expect(page.locator('#menu-main')).toBeVisible();
+  await expect(page.locator('#btn-start')).toBeVisible();
+  await expect(page.locator('#hud')).toBeHidden();
+
+  // WebGL context must exist
+  const hasCanvas = await page.evaluate(() => {
+    const c = document.getElementById('game-canvas') as HTMLCanvasElement | null;
+    return !!c && !!(c.getContext('webgl2') || c.getContext('webgl'));
+  });
+  expect(hasCanvas).toBe(true);
+
+  expect(errors, `console errors: ${errors.join(' | ')}`).toHaveLength(0);
+});
+
+test('start game: pointer lock, HUD visible, wave banner appears', async ({ page }) => {
+  const errors = collectErrors(page);
+
+  await page.goto('/');
+  await page.click('#btn-start');
+
+  await expect(page.locator('#menu-main')).toBeHidden();
+  await expect(page.locator('#hud')).toBeVisible();
+  await expect(page.locator('#wave-banner')).toBeVisible({ timeout: 5_000 });
+
+  // Wave banner text should say GET READY
+  const bannerText = await page.locator('#wave-banner-text').textContent();
+  expect(bannerText).toContain('GET READY');
+
+  // HUD shows starting loadout
+  const weapon = await page.locator('#hud-weapon-name').textContent();
+  expect(weapon).toContain('M9');
+
+  await page.screenshot({ path: path.join(SHOT_DIR, 'start.png') });
+
+  expect(errors, `console errors: ${errors.join(' | ')}`).toHaveLength(0);
+});
+
+test('gameplay loop: wave 1 spawns zombies, shooting works', async ({ page }) => {
+  const errors = collectErrors(page);
+
+  await page.goto('/');
+  await page.click('#btn-start');
+
+  // Wait for wave 1 to begin (intermission ~3s + spawn delay)
+  await expect(page.locator('#hud-zombies-num')).not.toHaveText('0', { timeout: 15_000 });
+
+  const zombieText = await page.locator('#hud-zombies-num').textContent();
+  expect(parseInt(zombieText ?? '0', 10)).toBeGreaterThan(0);
+
+  // Wait a bit for zombies to approach and animate
+  await page.waitForTimeout(4_000);
+  await page.screenshot({ path: path.join(SHOT_DIR, 'gameplay.png') });
+
+  // Deterministic check that the 3D scene is actually rendering (readPixels is
+  // unreliable once the drawing buffer is composited).
+  const info = await page.evaluate(() => {
+    const hook = (window as unknown as { __deadSector: { game: { getRenderInfo(): { calls: number; triangles: number } } } }).__deadSector;
+    return hook.game.getRenderInfo();
+  });
+  expect(info.calls, 'renderer draw calls = 0 — scene not rendering').toBeGreaterThan(0);
+  expect(info.triangles, 'renderer triangles = 0 — scene not rendering').toBeGreaterThan(0);
+
+  expect(errors, `console errors: ${errors.join(' | ')}`).toHaveLength(0);
+});
+
+test('pause menu opens and resume works', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await page.click('#btn-start');
+  await page.waitForTimeout(1_500);
+
+  // Headless has no real pointer lock, so drive pause through the test hook.
+  // (In a real browser, Esc releases pointer lock -> pointerlockchange -> pause.)
+  await page.evaluate(() => {
+    const hook = (window as unknown as { __deadSector: { game: { pause(): void } } }).__deadSector;
+    hook.game.pause();
+  });
+  await expect(page.locator('#menu-pause')).toBeVisible({ timeout: 5_000 });
+
+  await page.click('#btn-resume');
+  await expect(page.locator('#menu-pause')).toBeHidden();
+
+  expect(errors, `console errors: ${errors.join(' | ')}`).toHaveLength(0);
+});

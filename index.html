@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DEAD SECTOR — Zombie Survival FPS</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- ======================= HUD ======================= -->
+      <div id="hud" class="hidden">
+        <div id="crosshair"><span class="ch-dot"></span></div>
+        <div id="hitmarker"></div>
+
+        <div id="wave-banner"><span id="wave-banner-text"></span></div>
+
+        <div id="hud-top">
+          <div id="hud-wave" class="hud-panel">
+            <div class="hud-label">WAVE</div>
+            <div id="hud-wave-num" class="hud-big">1</div>
+          </div>
+          <div id="hud-zombies" class="hud-panel">
+            <div class="hud-label">REMAINING</div>
+            <div id="hud-zombies-num" class="hud-big">0</div>
+          </div>
+          <div id="hud-points" class="hud-panel">
+            <div class="hud-label">POINTS</div>
+            <div id="hud-points-num" class="hud-big">500</div>
+          </div>
+        </div>
+
+        <div id="hud-bottom-left">
+          <div id="hud-health-wrap">
+            <div id="hud-health-bar"><div id="hud-health-fill"></div></div>
+            <div id="hud-health-text">100</div>
+          </div>
+          <div id="hud-perks"></div>
+        </div>
+
+        <div id="hud-bottom-right">
+          <div id="hud-weapon-name">M9</div>
+          <div id="hud-ammo"><span id="hud-ammo-mag">15</span><span class="ammo-sep">/</span><span id="hud-ammo-res">60</span></div>
+          <div id="hud-grenades">GRENADES ×<span id="hud-grenade-count">2</span></div>
+        </div>
+
+        <div id="hud-powerups"></div>
+        <div id="hud-prompt"></div>
+        <div id="hud-killfeed"></div>
+        <div id="damage-vignette"></div>
+        <div id="low-health-vignette"></div>
+        <div id="damage-directions"></div>
+        <div id="revive-banner">LAST STAND — REVIVED</div>
+      </div>
+
+      <!-- ===================== MAIN MENU ===================== -->
+      <div id="menu-main" class="menu">
+        <div class="menu-bg-fog"></div>
+        <div class="menu-title">DEAD<span>SECTOR</span></div>
+        <div class="menu-sub">OUTPOST 13 — BIOHAZARD CONTAINMENT BREACH</div>
+        <div class="menu-buttons">
+          <button id="btn-start" class="menu-btn primary">START GAME</button>
+          <button id="btn-settings" class="menu-btn">SETTINGS</button>
+          <button id="btn-controls" class="menu-btn">CONTROLS</button>
+          <button id="btn-scores" class="menu-btn">HIGH SCORES</button>
+        </div>
+        <div class="menu-version">v1.0 — PROCEDURAL BUILD</div>
+      </div>
+
+      <!-- Settings panel -->
+      <div id="panel-settings" class="panel hidden">
+        <h2>SETTINGS</h2>
+        <div class="setting-row"><label>Mouse Sensitivity</label><input type="range" id="set-sensitivity" min="0.1" max="3" step="0.05" /></div>
+        <div class="setting-row"><label>Field of View</label><input type="range" id="set-fov" min="60" max="110" step="1" /></div>
+        <div class="setting-row"><label>Graphics Preset</label>
+          <select id="set-graphics"><option value="low">Low</option><option value="medium">Medium</option><option value="high" selected>High</option><option value="ultra">Ultra</option></select>
+        </div>
+        <div class="setting-row"><label>Master Volume</label><input type="range" id="set-vol-master" min="0" max="1" step="0.05" /></div>
+        <div class="setting-row"><label>Music Volume</label><input type="range" id="set-vol-music" min="0" max="1" step="0.05" /></div>
+        <div class="setting-row"><label>SFX Volume</label><input type="range" id="set-vol-sfx" min="0" max="1" step="0.05" /></div>
+        <div class="setting-row"><label>Film Grain</label><input type="checkbox" id="set-grain" /></div>
+        <div class="panel-buttons"><button class="menu-btn" id="btn-settings-back">BACK</button></div>
+      </div>
+
+      <!-- Controls panel -->
+      <div id="panel-controls" class="panel hidden">
+        <h2>CONTROLS</h2>
+        <table class="controls-table">
+          <tr><td>W A S D</td><td>Move</td></tr>
+          <tr><td>Mouse</td><td>Aim</td></tr>
+          <tr><td>Left Click</td><td>Fire</td></tr>
+          <tr><td>Right Click</td><td>Aim Down Sights</td></tr>
+          <tr><td>Shift</td><td>Sprint</td></tr>
+          <tr><td>Space</td><td>Jump</td></tr>
+          <tr><td>Ctrl / C</td><td>Crouch</td></tr>
+          <tr><td>R</td><td>Reload</td></tr>
+          <tr><td>F</td><td>Interact</td></tr>
+          <tr><td>V</td><td>Melee</td></tr>
+          <tr><td>G</td><td>Throw Grenade</td></tr>
+          <tr><td>1–9 / Wheel</td><td>Switch Weapon</td></tr>
+          <tr><td>Esc</td><td>Pause</td></tr>
+        </table>
+        <div class="panel-buttons"><button class="menu-btn" id="btn-controls-back">BACK</button></div>
+      </div>
+
+      <!-- High scores panel -->
+      <div id="panel-scores" class="panel hidden">
+        <h2>HIGH SCORES</h2>
+        <ol id="scores-list" class="scores-list"></ol>
+        <div class="panel-buttons"><button class="menu-btn" id="btn-scores-back">BACK</button></div>
+      </div>
+
+      <!-- ======================= PAUSE ======================= -->
+      <div id="menu-pause" class="menu hidden">
+        <div class="menu-title small">PAUSED</div>
+        <div class="menu-buttons">
+          <button id="btn-resume" class="menu-btn primary">RESUME</button>
+          <button id="btn-pause-settings" class="menu-btn">SETTINGS</button>
+          <button id="btn-restart" class="menu-btn">RESTART</button>
+          <button id="btn-quit" class="menu-btn">MAIN MENU</button>
+        </div>
+        <div class="menu-sub">PROGRESS WILL RESET ON RESTART</div>
+      </div>
+
+      <!-- ===================== GAME OVER ===================== -->
+      <div id="menu-gameover" class="menu hidden">
+        <div class="menu-title small danger">SECTOR OVERRUN</div>
+        <div id="gameover-stats"></div>
+        <div class="menu-buttons">
+          <button id="btn-again" class="menu-btn primary">PLAY AGAIN</button>
+          <button id="btn-go-menu" class="menu-btn">MAIN MENU</button>
+        </div>
+      </div>
+
+      <!-- ======================= DEBUG ======================= -->
+      <div id="debug-overlay"></div>
+      <div id="fatal-error" class="hidden"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

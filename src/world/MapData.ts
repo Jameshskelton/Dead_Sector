@@ -1,0 +1,328 @@
+/**
+ * Outpost 13 — handcrafted military research facility layout.
+ * Units: meters. Ground plane y=0. x east, z south.
+ *
+ * The map is defined as axis-aligned wall slabs (boxes) plus doors,
+ * barricades, spawns, props, lights, and stations. This data drives both
+ * the visual map builder and the collision/navigation world.
+ */
+
+export interface WallDef {
+  x: number; z: number; w: number; d: number; h: number;
+  mat: 'concrete' | 'brick' | 'metal' | 'bunker';
+  y?: number;
+}
+
+export interface DoorDef {
+  id: string;
+  x: number; z: number; w: number; d: number; h: number;
+  cost: number;
+  label: string;
+}
+
+export interface BarricadeDef {
+  id: string;
+  x: number; z: number;
+  /** 'x' = width along x, 'z' = width along z */
+  axis: 'x' | 'z';
+  width: number;
+  maxHp: number;
+  label: string;
+}
+
+export interface SpawnDef { x: number; z: number }
+
+export interface PropDef {
+  type: 'crate' | 'crate_stack' | 'barrel' | 'sandbags' | 'truck' | 'jeep' | 'bed' | 'locker' | 'table' | 'tank' | 'terminal' | 'rack' | 'floodlight' | 'tree' | 'debris' | 'fence';
+  x: number; z: number; rot?: number;
+}
+
+export interface LightDef {
+  x: number; y: number; z: number;
+  color: number; intensity: number; range: number;
+  flicker?: boolean;
+}
+
+export interface StationDef {
+  type: 'perk' | 'reforge' | 'crate' | 'wallbuy' | 'ammo';
+  x: number; z: number; rot: number;
+  id: string;
+  perk?: string;
+  weapon?: string;
+  cost?: number;
+}
+
+export interface MapData {
+  walls: WallDef[];
+  doors: DoorDef[];
+  barricades: BarricadeDef[];
+  spawns: SpawnDef[];
+  props: PropDef[];
+  lights: LightDef[];
+  stations: StationDef[];
+  playerStart: { x: number; z: number; yaw: number };
+  perimeter: { minX: number; maxX: number; minZ: number; maxZ: number };
+  landmarks: Array<{ x: number; z: number; type: string }>;
+}
+
+// ---------------------------------------------------------------------------
+// Helper: wall segment along an axis. x1..x2 along x (or z1..z2 along z).
+// ---------------------------------------------------------------------------
+function wall(x1: number, z1: number, x2: number, z2: number, h: number, mat: WallDef['mat'], y = 0): WallDef {
+  return {
+    x: (x1 + x2) / 2,
+    z: (z1 + z2) / 2,
+    w: Math.abs(x2 - x1),
+    d: Math.abs(z2 - z1),
+    h,
+    mat,
+    y,
+  };
+}
+
+const H = 3.6;   // standard wall height
+const BH = 4.2;  // bunker height
+
+const walls: WallDef[] = [];
+
+// === Perimeter fence walls (h=4.5, concrete) with 4 breaches ===============
+walls.push(wall(-48, -40, -7, -40, 4.5, 'concrete'));
+walls.push(wall(7, -40, 48, -40, 4.5, 'concrete'));
+walls.push(wall(-48, -40, -48, 40, 4.5, 'concrete'));
+walls.push(wall(-48, 40, -4, 40, 4.5, 'concrete'));
+walls.push(wall(4, 40, 48, 40, 4.5, 'concrete'));
+walls.push(wall(48, -40, 48, 40, 4.5, 'concrete'));
+
+// === Courtyard (x -12..12, z -10..10) with 4 door gaps =====================
+// North wall (z=-10): gap x -1.4..1.4
+walls.push(wall(-12.5, -10, -1.4, -10, H, 'concrete'));
+walls.push(wall(1.4, -10, 12.5, -10, H, 'concrete'));
+// South wall (z=10): gap x -1.4..1.4 (bunker door)
+walls.push(wall(-12.5, 10, -1.4, 10, H, 'concrete'));
+walls.push(wall(1.4, 10, 12.5, 10, H, 'concrete'));
+// West wall (x=-12.5): gap z -1.4..1.4 (armory door)
+walls.push(wall(-12.5, -10, -12.5, -1.4, H, 'concrete'));
+walls.push(wall(-12.5, 1.4, -12.5, 10, H, 'concrete'));
+// East wall (x=12.5): gap z -1.4..1.4 (lab door)
+walls.push(wall(12.5, -10, 12.5, -1.4, H, 'concrete'));
+walls.push(wall(12.5, 1.4, 12.5, 10, H, 'concrete'));
+
+// === Doorway corridors (short walls flanking each gap) ======================
+// North corridor (courtyard <-> barracks): x -1.9..1.9, z -12.5..-10
+walls.push(wall(-1.9, -12.5, -1.9, -10, H, 'concrete'));
+walls.push(wall(1.9, -12.5, 1.9, -10, H, 'concrete'));
+// West corridor (courtyard <-> armory): z -1.9..1.9, x -16..-12.5
+walls.push(wall(-16, -1.9, -12.5, -1.9, H, 'concrete'));
+walls.push(wall(-16, 1.9, -12.5, 1.9, H, 'concrete'));
+// East corridor (courtyard <-> lab): z -1.9..1.9, x 12.5..16
+walls.push(wall(12.5, -1.9, 16, -1.9, H, 'concrete'));
+walls.push(wall(12.5, 1.9, 16, 1.9, H, 'concrete'));
+// South corridor (courtyard <-> bunker): x -1.9..1.9, z 10..12.5
+walls.push(wall(-1.9, 10, -1.9, 12.5, H, 'concrete'));
+walls.push(wall(1.9, 10, 1.9, 12.5, H, 'concrete'));
+
+// Barricade half-widths: window width 3.4 => half 1.7
+const BW = 1.7;
+
+// === Barracks (x -14..14, z -30..-12), brick ================================
+walls.push(wall(-14, -30, 14, -30, H, 'brick'));                     // north
+// South wall z=-12: door gap x -1.4..1.4; windows x=-6.25 and x=6.25
+walls.push(wall(-14, -12, -6.25 - BW, -12, H, 'brick'));
+walls.push(wall(-6.25 + BW, -12, -1.4, -12, H, 'brick'));
+walls.push(wall(1.4, -12, 6.25 - BW, -12, H, 'brick'));
+walls.push(wall(6.25 + BW, -12, 14, -12, H, 'brick'));
+// West wall x=-14: window gap z -22.7..-19.3
+walls.push(wall(-14, -30, -14, -21 - BW, H, 'brick'));
+walls.push(wall(-14, -21 + BW, -14, -12, H, 'brick'));
+walls.push(wall(14, -30, 14, -12, H, 'brick'));                       // east
+// Interior partition at z=-21 with door gap x -1.4..1.4
+walls.push(wall(-14, -21, -1.4, -21, H, 'brick'));
+walls.push(wall(1.4, -21, 14, -21, H, 'brick'));
+walls.push(wall(-1.4, -21.25, 1.4, -20.75, H, 'brick', 2.6)); // lintel above door
+
+// === Armory (x -38..-16, z -8..8), metal ===================================
+// North wall z=-8: window gap x -28.7..-25.3
+walls.push(wall(-38, -8, -27 - BW, -8, H, 'metal'));
+walls.push(wall(-27 + BW, -8, -16, -8, H, 'metal'));
+// South wall z=8: window gap x -28.7..-25.3
+walls.push(wall(-38, 8, -27 - BW, 8, H, 'metal'));
+walls.push(wall(-27 + BW, 8, -16, 8, H, 'metal'));
+walls.push(wall(-38, -8, -38, 8, H, 'metal')); // west
+// East wall with door gap z -1.4..1.4
+walls.push(wall(-16, -8, -16, -1.4, H, 'metal'));
+walls.push(wall(-16, 1.4, -16, 8, H, 'metal'));
+
+// === Laboratory (x 16..38, z -8..8), concrete w/ metal accents =============
+// North wall z=-8: window gap x 25.3..28.7
+walls.push(wall(16, -8, 27 - BW, -8, H, 'concrete'));
+walls.push(wall(27 + BW, -8, 38, -8, H, 'concrete'));
+walls.push(wall(16, 8, 38, 8, H, 'concrete')); // south full
+// East wall x=38: window gap z -1.7..1.7
+walls.push(wall(38, -8, 38, -BW, H, 'concrete'));
+walls.push(wall(38, BW, 38, 8, H, 'concrete'));
+walls.push(wall(16, -8, 16, -1.4, H, 'concrete'));
+walls.push(wall(16, 1.4, 16, 8, H, 'concrete'));
+
+// === Bunker (x -14..14, z 12.5..30), raised concrete ========================
+walls.push(wall(-14, 30, 14, 30, BH, 'bunker'));
+walls.push(wall(-14, 12.5, -14, 30, BH, 'bunker'));
+walls.push(wall(14, 12.5, 14, 30, BH, 'bunker'));
+// North wall z=12.5 with door gap x -1.4..1.4 (the locked bunker door)
+walls.push(wall(-14, 12.5, -1.4, 12.5, BH, 'bunker'));
+walls.push(wall(1.4, 12.5, 14, 12.5, BH, 'bunker'));
+walls.push(wall(-1.4, 12.25, 1.4, 12.75, BH, 'bunker', 2.8)); // lintel
+
+// === Generator annex (x -34..-20, z 14..22), bunker =========================
+walls.push(wall(-34, 14, -20, 14, 3.8, 'bunker'));
+walls.push(wall(-34, 22, -20, 22, 3.8, 'bunker'));
+walls.push(wall(-34, 14, -34, 22, 3.8, 'bunker'));
+// East wall x=-20 with door gap z 16.6..19.4
+walls.push(wall(-20, 14, -20, 16.6, 3.8, 'bunker'));
+walls.push(wall(-20, 19.4, -20, 22, 3.8, 'bunker'));
+walls.push(wall(-20.25, 16.6, -19.75, 19.4, 3.8, 'bunker', 2.8)); // lintel
+// Annex corridor x -20..-14, z 16.6..19.4
+walls.push(wall(-20, 16.6, -14, 16.6, 3.8, 'bunker'));
+walls.push(wall(-20, 19.4, -14, 19.4, 3.8, 'bunker'));
+
+// === Doors (locked, player-only) ============================================
+const doors: DoorDef[] = [
+  { id: 'bunker_door', x: 0, z: 12.5, w: 2.8, d: 0.4, h: 2.8, cost: 1200, label: 'BUNKER' },
+  { id: 'annex_door', x: -20, z: 18, w: 2.8, d: 0.4, h: 2.8, cost: 900, label: 'GENERATOR' },
+];
+
+// === Barricaded windows (zombie entry points through buildings) =============
+const barricades: BarricadeDef[] = [
+  { id: 'bar_barracks_s1', x: -6.25, z: -12, axis: 'x', width: 3.4, maxHp: 100, label: 'BARRACKS WINDOW' },
+  { id: 'bar_barracks_s2', x: 6.25, z: -12, axis: 'x', width: 3.4, maxHp: 100, label: 'BARRACKS WINDOW' },
+  { id: 'bar_barracks_w', x: -14, z: -21, axis: 'z', width: 3.4, maxHp: 100, label: 'BARRACKS WINDOW' },
+  { id: 'bar_armory_s', x: -27, z: 8, axis: 'x', width: 3.4, maxHp: 120, label: 'ARMORY WINDOW' },
+  { id: 'bar_armory_n', x: -27, z: -8, axis: 'x', width: 3.4, maxHp: 120, label: 'ARMORY WINDOW' },
+  { id: 'bar_lab_e', x: 38, z: 0, axis: 'z', width: 3.4, maxHp: 120, label: 'LAB WINDOW' },
+  { id: 'bar_lab_n', x: 27, z: -8, axis: 'x', width: 3.4, maxHp: 120, label: 'LAB WINDOW' },
+];
+
+// === Zombie spawn points (outside perimeter breaches) =======================
+const spawns: SpawnDef[] = [
+  { x: 0, z: -44 }, { x: -22, z: -43 }, { x: 22, z: -43 },
+  { x: -52, z: 0 }, { x: -51, z: -14 }, { x: -51, z: 14 },
+  { x: 52, z: 0 }, { x: 51, z: -14 }, { x: 51, z: 14 },
+  { x: 0, z: 44 }, { x: -20, z: 43 }, { x: 20, z: 43 },
+];
+
+// === Props ==================================================================
+const props: PropDef[] = [
+  // Courtyard vehicles
+  { type: 'truck', x: -7, z: 5, rot: Math.PI / 2 },
+  { type: 'truck', x: 8, z: -4, rot: 0 },
+  { type: 'jeep', x: 6, z: 7, rot: -0.4 },
+  // Courtyard sandbags near doorways
+  { type: 'sandbags', x: -8, z: -9 }, { type: 'sandbags', x: 8, z: -9 },
+  { type: 'sandbags', x: -8, z: 9 }, { type: 'sandbags', x: 8, z: 9 },
+  // Floodlight towers (courtyard corners)
+  { type: 'floodlight', x: -11, z: -9 }, { type: 'floodlight', x: 11, z: -9 },
+  { type: 'floodlight', x: -11, z: 9 }, { type: 'floodlight', x: 11, z: 9 },
+  // Barracks: beds + lockers
+  { type: 'bed', x: -10, z: -17 }, { type: 'bed', x: -6, z: -17 }, { type: 'bed', x: -2, z: -17 },
+  { type: 'bed', x: 2, z: -17 }, { type: 'bed', x: 6, z: -17 }, { type: 'bed', x: 10, z: -17 },
+  { type: 'bed', x: -10, z: -25 }, { type: 'bed', x: -6, z: -25 }, { type: 'bed', x: -2, z: -25 },
+  { type: 'bed', x: 2, z: -25 }, { type: 'bed', x: 6, z: -25 }, { type: 'bed', x: 10, z: -25 },
+  { type: 'locker', x: -13.4, z: -26 }, { type: 'locker', x: -13.4, z: -24 }, { type: 'locker', x: -13.4, z: -22 },
+  { type: 'locker', x: 13.4, z: -14 }, { type: 'locker', x: 13.4, z: -16 },
+  // Armory: crates + racks
+  { type: 'crate_stack', x: -35, z: -5 }, { type: 'crate_stack', x: -35, z: 5 },
+  { type: 'crate', x: -20, z: -6 }, { type: 'crate', x: -22, z: 6 },
+  { type: 'crate', x: -24, z: -6 },
+  // Lab: tables + tanks + terminals
+  { type: 'table', x: 22, z: -4 }, { type: 'table', x: 22, z: 4 }, { type: 'table', x: 30, z: 0 },
+  { type: 'tank', x: 34, z: -5 }, { type: 'tank', x: 34, z: 5 }, { type: 'tank', x: 26, z: 6 },
+  { type: 'terminal', x: 18, z: -6 }, { type: 'terminal', x: 36, z: 6 },
+  // Bunker: crates + generator debris
+  { type: 'crate_stack', x: -10, z: 26 }, { type: 'crate_stack', x: 10, z: 26 },
+  { type: 'crate', x: -12, z: 16 }, { type: 'crate', x: 12, z: 16 },
+  { type: 'sandbags', x: -8, z: 14 }, { type: 'sandbags', x: 8, z: 14 },
+  // Annex: crates + debris
+  { type: 'crate_stack', x: -30, z: 16 }, { type: 'crate_stack', x: -30, z: 20 },
+  { type: 'crate', x: -24, z: 20 },
+  // Explosive barrels (red) — shootable
+  { type: 'barrel', x: -10, z: -5 }, { type: 'barrel', x: 10, z: 5 }, { type: 'barrel', x: 3, z: 8 },
+  { type: 'barrel', x: -25, z: -5 }, { type: 'barrel', x: -25, z: 5 }, { type: 'barrel', x: -33, z: 0 },
+  { type: 'barrel', x: 20, z: -5 }, { type: 'barrel', x: 20, z: 5 }, { type: 'barrel', x: 33, z: 2 },
+  { type: 'barrel', x: 0, z: 16 }, { type: 'barrel', x: -28, z: 18 },
+  // Outside: dead trees + debris
+  { type: 'tree', x: -30, z: -52 }, { type: 'tree', x: 20, z: -54 }, { type: 'tree', x: -58, z: -20 },
+  { type: 'tree', x: 58, z: 10 }, { type: 'tree', x: 30, z: 52 }, { type: 'tree', x: -25, z: 54 },
+  { type: 'debris', x: -40, z: -30 }, { type: 'debris', x: 40, z: 30 }, { type: 'debris', x: -44, z: 25 },
+  { type: 'debris', x: 44, z: -25 },
+];
+
+// === Lights =================================================================
+const lights: LightDef[] = [
+  // Courtyard floodlights (amber, flickering)
+  { x: -11, y: 4.6, z: -9, color: 0xffb02e, intensity: 28, range: 22, flicker: true },
+  { x: 11, y: 4.6, z: -9, color: 0xffb02e, intensity: 24, range: 22, flicker: true },
+  { x: -11, y: 4.6, z: 9, color: 0xffb02e, intensity: 20, range: 20 },
+  { x: 11, y: 4.6, z: 9, color: 0xffb02e, intensity: 20, range: 20 },
+  // Barracks room 1 (z -12..-21)
+  { x: -6, y: 3.2, z: -16.5, color: 0xd8e4d0, intensity: 14, range: 14, flicker: true },
+  { x: 6, y: 3.2, z: -16.5, color: 0xd8e4d0, intensity: 12, range: 14 },
+  // Barracks room 2 (z -21..-30)
+  { x: -6, y: 3.2, z: -25.5, color: 0xd8e4d0, intensity: 12, range: 14, flicker: true },
+  { x: 6, y: 3.2, z: -25.5, color: 0xd8e4d0, intensity: 10, range: 14 },
+  // Armory (emergency red)
+  { x: -27, y: 3.2, z: -3, color: 0xff4433, intensity: 12, range: 12, flicker: true },
+  { x: -27, y: 3.2, z: 3, color: 0xff4433, intensity: 10, range: 12 },
+  // Lab (cyan)
+  { x: 24, y: 3.2, z: 0, color: 0x66ddff, intensity: 14, range: 14, flicker: true },
+  { x: 32, y: 3.2, z: 0, color: 0x66ddff, intensity: 10, range: 12 },
+  // Bunker (amber pulse)
+  { x: -6, y: 3.4, z: 20, color: 0xffb02e, intensity: 16, range: 16 },
+  { x: 6, y: 3.4, z: 20, color: 0xffb02e, intensity: 14, range: 16, flicker: true },
+  // Annex (green)
+  { x: -27, y: 3.2, z: 18, color: 0x7dff8a, intensity: 14, range: 14, flicker: true },
+];
+
+// === Stations ===============================================================
+const stations: StationDef[] = [
+  // Perk machines
+  { type: 'perk', x: -9, z: -29.2, rot: 0, id: 'perk_ironblood', perk: 'iron_blood', cost: 2500 },
+  { type: 'perk', x: 9, z: -29.2, rot: 0, id: 'perk_overdrive', perk: 'overdrive', cost: 3500 },
+  { type: 'perk', x: -24, z: -7.2, rot: 0, id: 'perk_marathon', perk: 'marathon', cost: 2000 },
+  { type: 'perk', x: -30, z: 7.2, rot: Math.PI, id: 'perk_rapidhands', perk: 'rapid_hands', cost: 3000 },
+  { type: 'perk', x: 22, z: -7.2, rot: 0, id: 'perk_deadeye', perk: 'deadeye', cost: 3500 },
+  { type: 'perk', x: 30, z: -7.2, rot: 0, id: 'perk_laststand', perk: 'last_stand', cost: 4000 },
+  // Reforge station (annex)
+  { type: 'reforge', x: -27, z: 21.2, rot: Math.PI, id: 'reforge', cost: 5000 },
+  // Mystery weapon crate (armory corner)
+  { type: 'crate', x: -36, z: -6.5, rot: 0.3, id: 'mystery' },
+  // Wall buys
+  { type: 'wallbuy', x: -30, z: -7.7, rot: 0, id: 'wall_mp5', weapon: 'mp5', cost: 750 },
+  { type: 'wallbuy', x: -22, z: 7.7, rot: Math.PI, id: 'wall_ak47', weapon: 'ak47', cost: 1750 },
+  { type: 'wallbuy', x: 24, z: 7.7, rot: Math.PI, id: 'wall_shotgun', weapon: 'shotgun', cost: 2000 },
+  { type: 'wallbuy', x: 33, z: 7.7, rot: Math.PI, id: 'wall_marksman', weapon: 'marksman', cost: 3000 },
+  { type: 'wallbuy', x: -27, z: 14.3, rot: 0, id: 'wall_lmg', weapon: 'lmg', cost: 3500 },
+  // Ammo packs
+  { type: 'ammo', x: 0, z: -12.4, rot: Math.PI, id: 'ammo_barracks', cost: 500 },
+  { type: 'ammo', x: -16.4, z: 0, rot: -Math.PI / 2, id: 'ammo_armory', cost: 500 },
+  { type: 'ammo', x: 16.4, z: 0, rot: Math.PI / 2, id: 'ammo_lab', cost: 500 },
+  { type: 'ammo', x: 0, z: 13, rot: Math.PI, id: 'ammo_bunker', cost: 500 },
+];
+
+// === Landmarks (visual reference points) ====================================
+const landmarks = [
+  { x: 0, z: 0, type: 'courtyard_center' },
+  { x: 40, z: -32, type: 'radio_tower' },
+  { x: -40, z: 32, type: 'water_tower' },
+];
+
+export const OUTPOST_13: MapData = {
+  walls,
+  doors,
+  barricades,
+  spawns,
+  props,
+  lights,
+  stations,
+  playerStart: { x: 0, z: 0, yaw: 0 },
+  perimeter: { minX: -48, maxX: 48, minZ: -40, maxZ: 40 },
+  landmarks,
+};

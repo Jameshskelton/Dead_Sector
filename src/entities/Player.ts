@@ -1,0 +1,255 @@
+import * as THREE from 'three';
+import type { InputState } from '../core/Input';
+import type { CollisionWorld } from '../world/Collision';
+
+const PLAYER_RADIUS = 0.35;
+const STAND_HEIGHT = 1.7;
+const CROUCH_HEIGHT = 1.15;
+const EYE_STAND = 1.62;
+const EYE_CROUCH = 1.05;
+const WALK_SPEED = 5.2;
+const SPRINT_SPEED = 7.8;
+const CROUCH_SPEED = 2.6;
+const ACCEL = 42;
+const FRICTION = 12;
+const GRAVITY = -24;
+const JUMP_VELOCITY = 7.6;
+const SPRINT_DRAIN = 20;
+const STAMINA_REGEN = 15;
+const REGEN_DELAY = 6;
+const REGEN_RATE = 12;
+const INVULN_TIME = 0.9;
+
+export interface PlayerSnapshot {
+  x: number; z: number; yaw: number; health: number; maxHealth: number;
+  stamina: number; grenades: number; crouching: boolean; sprinting: boolean;
+  grounded: boolean; invuln: boolean; lastDamageDir: { x: number; z: number } | null;
+}
+
+export class Player {
+  readonly camera: THREE.PerspectiveCamera;
+  readonly position = new THREE.Vector3(); // feet position
+  yaw = 0;
+  pitch = 0;
+  vel = new THREE.Vector3();
+  grounded = false;
+  private crouching = false;
+  private sprinting = false;
+  private stamina = 100;
+  private maxStamina = 100;
+  private bobPhase = 0;
+  private bobAmp = 0;
+  health = 100;
+  maxHealth = 100;
+  grenades = 2;
+  lastDamageTime = -99;
+  private lastDamageDir: { x: number; z: number } | null = null;
+  private invulnUntil = 0;
+  private time = 0;
+  invulnerable = false;
+  dead = false;
+  // Perk modifiers (set by PerkSystem)
+  speedMult = 1;
+  staminaMult = 1;
+  sensitivity = 0.0022;
+  // Movement state flags for HUD
+  isSprinting = false;
+  isCrouching = false;
+
+  get x(): number {
+    return this.position.x;
+  }
+
+  get z(): number {
+    return this.position.z;
+  }
+
+  grantInvulnerability(seconds: number): void {
+    this.invulnUntil = this.time + seconds;
+  }
+
+  constructor(aspect: number, fov: number) {
+    this.camera = new THREE.PerspectiveCamera(fov, aspect, 0.05, 220);
+  }
+
+  reset(x: number, z: number, yaw: number): void {
+    this.position.set(x, 0, z);
+    this.yaw = yaw;
+    this.pitch = 0;
+    this.vel.set(0, 0, 0);
+    this.health = this.maxHealth;
+    this.stamina = this.maxStamina;
+    this.grenades = 2;
+    this.grounded = true;
+    this.crouching = false;
+    this.invulnUntil = 0;
+    this.dead = false;
+    this.time = 0;
+    this.lastDamageTime = -99;
+    this.lastDamageDir = null;
+  }
+
+  get eyeHeight(): number {
+    return this.crouching ? EYE_CROUCH : EYE_STAND;
+  }
+
+  applyRecoil(pitchDeg: number, yawRad: number): void {
+    this.pitch += (pitchDeg * Math.PI) / 180;
+    this.yaw += yawRad;
+  }
+
+  setMaxHealth(v: number): void {
+    this.maxHealth = v;
+    this.health = Math.min(this.health, v);
+  }
+
+  setFOV(fov: number): void {
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  update(dt: number, input: InputState, collision: CollisionWorld): void {
+    this.time += dt;
+
+    // --- Look ---
+    const sens = this.sensitivity;
+    this.yaw -= input.mouse.dx * sens;
+    this.pitch -= input.mouse.dy * sens;
+    this.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, this.pitch));
+
+    // --- Crouch ---
+    this.crouching = input.isDown('ControlLeft') || input.isDown('KeyC');
+
+    // --- Sprint ---
+    const wantSprint = input.isDown('ShiftLeft') && !this.crouching;
+    this.sprinting = wantSprint && this.stamina > 5 && this.isMovingForward(input);
+    if (this.sprinting) {
+      this.stamina = Math.max(0, this.stamina - SPRINT_DRAIN * dt * this.staminaMult);
+    } else {
+      this.stamina = Math.min(this.maxStamina, this.stamina + STAMINA_REGEN * dt * this.staminaMult);
+    }
+    this.isSprinting = this.sprinting;
+    this.isCrouching = this.crouching;
+
+    // --- Desired movement direction (camera-relative) ---
+    let mx = 0;
+    let mz = 0;
+    if (input.isDown('KeyW')) mz += 1;
+    if (input.isDown('KeyS')) mz -= 1;
+    if (input.isDown('KeyA')) mx -= 1;
+    if (input.isDown('KeyD')) mx += 1;
+    const moving = mx !== 0 || mz !== 0;
+    if (moving) {
+      const len = Math.hypot(mx, mz);
+      mx /= len;
+      mz /= len;
+      // yaw convention: forward = -z rotated by yaw
+      const sin = Math.sin(this.yaw);
+      const cos = Math.cos(this.yaw);
+      const dx = mx * cos - mz * sin;
+      const dz = -mx * sin - mz * cos;
+      const speed = (this.sprinting ? SPRINT_SPEED : this.crouching ? CROUCH_SPEED : WALK_SPEED) * this.speedMult;
+      // Accelerate toward desired velocity
+      const targetVx = dx * speed;
+      const targetVz = dz * speed;
+      this.vel.x += THREE.MathUtils.clamp(targetVx - this.vel.x, -ACCEL * dt, ACCEL * dt);
+      this.vel.z += THREE.MathUtils.clamp(targetVz - this.vel.z, -ACCEL * dt, ACCEL * dt);
+    } else {
+      // Friction
+      const f = Math.max(0, 1 - FRICTION * dt);
+      this.vel.x *= f;
+      this.vel.z *= f;
+      if (Math.abs(this.vel.x) < 0.01) this.vel.x = 0;
+      if (Math.abs(this.vel.z) < 0.01) this.vel.z = 0;
+    }
+
+    // --- Jump ---
+    if (input.pressed('Space') && this.grounded && !this.crouching) {
+      this.vel.y = JUMP_VELOCITY;
+      this.grounded = false;
+    }
+
+    // --- Gravity ---
+    this.vel.y += GRAVITY * dt;
+
+    // --- Integrate + collide ---
+    const prevX = this.position.x;
+    const prevZ = this.position.z;
+    this.position.x += this.vel.x * dt;
+    this.position.z += this.vel.z * dt;
+    this.position.y += this.vel.y * dt;
+
+    const height = this.crouching ? CROUCH_HEIGHT : STAND_HEIGHT;
+    const resolved = collision.resolve(this.position.x, this.position.y, this.position.z, PLAYER_RADIUS, height, prevX, prevZ);
+    this.position.x = resolved.x;
+    this.position.z = resolved.z;
+
+    if (this.position.y <= 0) {
+      this.position.y = 0;
+      this.vel.y = 0;
+      this.grounded = true;
+    }
+
+    // Hard clamp inside perimeter (safety net against tunneling)
+    this.position.x = THREE.MathUtils.clamp(this.position.x, -46, 46);
+    this.position.z = THREE.MathUtils.clamp(this.position.z, -38, 38);
+
+    // --- Camera bob ---
+    const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
+    const targetAmp = this.grounded && horizSpeed > 0.5 ? Math.min(1, horizSpeed / SPRINT_SPEED) : 0;
+    this.bobAmp += (targetAmp - this.bobAmp) * Math.min(1, dt * 8);
+    this.bobPhase += dt * (6 + horizSpeed * 1.1);
+    const bobY = Math.sin(this.bobPhase * 2) * 0.035 * this.bobAmp;
+    const bobX = Math.cos(this.bobPhase) * 0.02 * this.bobAmp;
+
+    // --- Health regen ---
+    this.invulnerable = this.time < this.invulnUntil;
+    if (this.time - this.lastDamageTime > REGEN_DELAY && this.health < this.maxHealth && !this.dead) {
+      this.health = Math.min(this.maxHealth, this.health + REGEN_RATE * dt);
+    }
+
+    // --- Apply to camera ---
+    this.camera.position.set(
+      this.position.x + bobX,
+      this.position.y + this.eyeHeight + bobY,
+      this.position.z,
+    );
+    this.camera.rotation.set(0, 0, 0);
+    this.camera.rotateY(this.yaw);
+    this.camera.rotateX(this.pitch);
+  }
+
+  private isMovingForward(input: InputState): boolean {
+    return input.isDown('KeyW') || input.isDown('KeyS') || input.isDown('KeyA') || input.isDown('KeyD');
+  }
+
+  takeDamage(amount: number, fromX: number, fromZ: number): boolean {
+    if (this.invulnerable || this.dead) return false;
+    this.health -= amount;
+    this.invulnUntil = this.time + INVULN_TIME;
+    this.lastDamageTime = this.time;
+    this.lastDamageDir = { x: fromX - this.position.x, z: fromZ - this.position.z };
+    if (this.health <= 0) {
+      this.health = 0;
+      this.dead = true;
+    }
+    return true;
+  }
+
+  consumeLastDamageDir(): { x: number; z: number } | null {
+    const d = this.lastDamageDir;
+    this.lastDamageDir = null;
+    return d;
+  }
+
+  snapshot(): PlayerSnapshot {
+    return {
+      x: this.position.x, z: this.position.z, yaw: this.yaw,
+      health: this.health, maxHealth: this.maxHealth,
+      stamina: this.stamina, grenades: this.grenades,
+      crouching: this.isCrouching, sprinting: this.isSprinting,
+      grounded: this.grounded, invuln: this.invulnerable,
+      lastDamageDir: this.lastDamageDir,
+    };
+  }
+}
