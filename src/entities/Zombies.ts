@@ -41,11 +41,13 @@ export interface ZombieCallbacks {
   onScream: (pos: THREE.Vector3) => void;
 }
 
-const SKIN_COLORS = [0x7a9a6a, 0x8a9a78, 0x6a8a62, 0x9a8a6a, 0x7a8a7a, 0x8a8a6a];
-const CLOTH_COLORS = [0x4a5a4a, 0x5a4a3a, 0x3a4a5a, 0x6a6a5a, 0x5a3a3a, 0x4a4a3a];
+const SKIN_COLORS = [0xa8c890, 0xb8c8a8, 0x98b892, 0xc8b898, 0xa8b8a8, 0xb8b898];
+const CLOTH_COLORS = [0x8a9a8a, 0x9a8a7a, 0x7a8a9a, 0xa8a898, 0x9a7a7a, 0x8a8a7a];
 
 const UNIT = new THREE.BoxGeometry(1, 1, 1);
 const HEAD_GEO = new THREE.SphereGeometry(1, 10, 8);
+// Glowing eye band so humanoids read clearly in the dark.
+const FACE_MAT = new THREE.MeshLambertMaterial({ color: 0x1a0505, emissive: 0xff2222, emissiveIntensity: 1.2 });
 
 const materialCache = new Map<string, THREE.MeshLambertMaterial>();
 function cachedMat(color: number): THREE.MeshLambertMaterial {
@@ -93,7 +95,7 @@ function buildZombieBody(skinColor: number, clothColor: number, hasHelmet: boole
   head.scale.setScalar(0.18 * bulk);
   head.position.y = 1.8;
   root.add(head);
-  const face = new THREE.Mesh(UNIT, darkMat);
+  const face = new THREE.Mesh(UNIT, FACE_MAT);
   face.scale.set(0.2, 0.05, 0.08);
   face.position.set(0, 1.82, 0.15);
   root.add(face);

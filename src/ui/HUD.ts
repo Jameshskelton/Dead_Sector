@@ -194,7 +194,7 @@ export class HUD {
 
   updateDebug(info: DebugInfo): void {
     this.debugOverlay.textContent =
-      `FPS ${info.fps.toFixed(0)} | frame ${info.frameMs.toFixed(1)}ms | zombies ${info.zombieCount} | draws ${info.drawCalls} | tris ${info.triangles} | particles ${info.particles}`;
+      `FPS ${info.fps.toFixed(0)} | frame ${info.frameMs.toFixed(1)}ms | zombies ${info.zombieCount} | draws ${info.drawCalls} | tris ${info.triangles} | particles ${info.particles} | v2`; 
   }
 
   /** Per-frame timers for transient effects. */
