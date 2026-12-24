@@ -22,7 +22,7 @@ export interface ArchetypeDef {
 }
 
 export const ARCHETYPES: Record<string, ArchetypeDef> = {
-  shambler: { id: 'shambler', name: 'Shambler', hp: 100, speed: 1.15, damage: 12, attackRange: 1.5, attackCooldown: 1.2, scale: 1.0, wave: 1, staggerResist: 0.2, elite: false },
+  shambler: { id: 'shambler', name: 'Shambler', hp: 100, speed: 1.5, damage: 12, attackRange: 1.5, attackCooldown: 1.2, scale: 1.0, wave: 1, staggerResist: 0.2, elite: false },
   runner: { id: 'runner', name: 'Runner', hp: 80, speed: 3.4, damage: 10, attackRange: 1.4, attackCooldown: 0.8, scale: 0.92, wave: 3, staggerResist: 0.15, elite: false },
   armored: { id: 'armored', name: 'Armored Soldier', hp: 300, speed: 1.35, damage: 18, attackRange: 1.6, attackCooldown: 1.4, scale: 1.08, wave: 5, armored: true, staggerResist: 0.55, elite: true },
   crawler: { id: 'crawler', name: 'Crawler', hp: 65, speed: 1.7, damage: 8, attackRange: 1.2, attackCooldown: 1.0, scale: 0.8, wave: 6, isCrawler: true, staggerResist: 0.1, elite: false },

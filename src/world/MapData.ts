@@ -88,10 +88,14 @@ const walls: WallDef[] = [];
 // === Perimeter fence walls (h=4.5, concrete) with 4 breaches ===============
 walls.push(wall(-48, -40, -7, -40, 4.5, 'concrete'));
 walls.push(wall(7, -40, 48, -40, 4.5, 'concrete'));
-walls.push(wall(-48, -40, -48, 40, 4.5, 'concrete'));
+walls.push(wall(-48, -40, -48, -3, 4.5, 'concrete'));
+// West breach gap z -3..3 (zombies enter through the broken wall)
+walls.push(wall(-48, 3, -48, 40, 4.5, 'concrete'));
 walls.push(wall(-48, 40, -4, 40, 4.5, 'concrete'));
 walls.push(wall(4, 40, 48, 40, 4.5, 'concrete'));
-walls.push(wall(48, -40, 48, 40, 4.5, 'concrete'));
+walls.push(wall(48, -40, 48, -3, 4.5, 'concrete'));
+// East breach gap z -3..3 (zombies enter through the broken wall)
+walls.push(wall(48, 3, 48, 40, 4.5, 'concrete'));
 
 // === Courtyard (x -12..12, z -10..10) with 4 door gaps =====================
 // North wall (z=-10): gap x -1.4..1.4

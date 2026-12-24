@@ -610,7 +610,10 @@ export class Game {
       ['screamer', w >= 10 ? 20 : 0],
     ];
     const total = weights.reduce((a, [, wt]) => a + wt, 0);
-    for (let i = 0; i < Math.max(0, this.waveCount(w) - queue.length); i++) {
+    // Cache the target count — queue.length changes as we push, so a live
+    // bound would stop at ~half the intended number.
+    const wanted = Math.max(0, this.waveCount(w) - queue.length);
+    for (let i = 0; i < wanted; i++) {
       let r = Math.random() * total;
       for (const [id, wt] of weights) {
         r -= wt;
@@ -636,7 +639,7 @@ export class Game {
     const cap = Math.min(100, 15 + this.wave * 3);
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && this.spawnBudget > 0 && this.zombies.activeCount < cap) {
-      this.spawnTimer = Math.max(0.15, 2.2 - this.wave * 0.05);
+      this.spawnTimer = Math.max(0.4, 1.4 - this.wave * 0.04);
       this.spawnNextZombie();
     }
     if (this.spawnBudget === 0 && this.zombies.activeCount === 0) {
