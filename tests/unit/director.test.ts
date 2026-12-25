@@ -122,3 +122,14 @@ it('prevents attacks through a locked gate and reports the archetype on death', 
   zombies.damage(z.id,999,false,0,0);
   expect(killed.mock.calls[0][4]).toBe('shambler');
 });
+
+it('gives a trapped player on their last rounds more breathing room',()=>{
+  const d=new Director(()=>.4);
+  d.start(2,safe);
+  const cornered={...safe,nearby:3,exits:1,ammo:.6};
+  d.update(.1,cornered);
+  const pace=d.interval,cap=d.cap;
+  d.update(.1,{...cornered,ammo:.1});
+  expect(d.interval).toBeGreaterThan(pace);
+  expect(d.cap).toBeLessThan(cap);
+});

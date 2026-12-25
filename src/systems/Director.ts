@@ -119,9 +119,12 @@ export class Director {
     this.momentum = this.momentum*Math.exp(-dt/6) + Math.max(0,s.kills-this.lastKills);
     this.lastHealth = s.health;
     this.lastKills = s.kills;
+    // Ease reinforcement pressure for a trapped player on their last rounds.
+    // Keep the recovery cooldown intact so an empty gun cannot freeze the wave.
+    const depleted=s.ammo<.25 && s.nearby>=3 && s.exits<=1;
     const danger = (1-s.health)*0.55 + this.injury*1.25 + Math.min(0.5,s.nearby*0.065)
       + (s.ammo < 0.75 ? 0.2 : 0) + (s.exits <= 1 ? 0.12 : 0);
-    this.pressure = Math.min(1,danger);
+    this.pressure = Math.min(1,danger+(depleted?.15:0));
     if (this.reliefCooldown <= 0 && this.pressure >= 0.78 && s.nearby > 0 &&
         this.phase !== 'quiet' && this.phase !== 'recovery') {
       this.enter('recovery',8);
@@ -140,7 +143,7 @@ export class Director {
   get interval() {
     const pace = this.phase === 'peak' ? 0.27 : this.phase === 'assault' ? 0.48 : 0.86;
     const precision = this.shotCount >= 10 && this.hitCount/this.shotCount >= 0.65;
-    const skill = Math.min(0.32,this.momentum*0.035 + (precision ? 0.08 : 0));
+    const skill = Math.min(0.32,this.momentum*0.035 + (precision ? 0.08 : 0))*(1-this.pressure);
     const tempo = this.encounter === 'Horde' ? 0.8 : 1;
     return Math.max(0.18,pace*tempo*(1+this.pressure*0.85-skill)/(1+Math.min(0.5,this.wave*0.02)));
   }

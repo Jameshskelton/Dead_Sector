@@ -5,6 +5,7 @@ export interface Settings {
   modifiers: string[];
   sensitivity: number;
   adsSensitivity: number;
+  brightness:number;
   fov: number;
   graphics: GraphicsPreset;
   masterVolume: number;
@@ -16,6 +17,8 @@ export interface Settings {
   distortion:boolean;
   reducedMotion:boolean;
   reducedFlashes:boolean;
+  contrastHUD:boolean;
+  captions:boolean;
   largeReticle:boolean;
   dismemberment:boolean;
 }
@@ -36,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   difficulty: 'normal', modifiers: [],
   sensitivity: 1.0,
   adsSensitivity: 1,
+  brightness:1,
   fov: 80,
   graphics: 'high',
   masterVolume: 0.8,
@@ -47,6 +51,8 @@ export const DEFAULT_SETTINGS: Settings = {
   distortion:true,
   reducedMotion:false,
   reducedFlashes:false,
+  contrastHUD:false,
+  captions:false,
   largeReticle:false,
   dismemberment:true,
 };

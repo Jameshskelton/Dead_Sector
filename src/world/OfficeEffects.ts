@@ -34,6 +34,7 @@ export class OfficeEffects extends T.Group {
     });
     const smoke=new T.Points(this.mist,mat);
     smoke.frustumCulled=this.shards.frustumCulled=false;
+    this.shards.count=0;
     this.add(smoke,this.shards);
   }
   register(ember:T.Mesh){ember.name='ember';this.ash.push(ember);}
@@ -62,6 +63,7 @@ export class OfficeEffects extends T.Group {
     }
   }
   update(dt:number,steady:boolean){
+    if(!dt && this.clock>0)return;
     this.clock+=dt*(steady?.25:1);
     const a=this.mist.getAttribute('position');
     for(let i=0;i<this.mist.drawRange.count;i++){
@@ -69,6 +71,7 @@ export class OfficeEffects extends T.Group {
       a.setXYZ(i,p.x+h*(.09+.085*Math.sin(5*h+this.clock+p.z)),p.y+h,p.z+h*.1*Math.sin(7*h+this.clock+p.x));
     }
     a.needsUpdate=true;
+    if(!this.next&&!this.shards.count)return;
     let n=0;
     for(const b of this.bits){
       if(b.life<=0)continue;
@@ -83,6 +86,7 @@ export class OfficeEffects extends T.Group {
       this.shards.setMatrixAt(n++,o.matrix);
     }
     this.shards.count=n;
+    if(!n)this.next=0;
     if(n)this.shards.instanceMatrix.needsUpdate=true;
   }
 }

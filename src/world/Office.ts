@@ -26,12 +26,15 @@ export function buildOffice(scene:T.Scene,effects:OfficeEffects):BuiltMap{
   const cyl=new T.CylinderGeometry(.5,.5,1,16),ball=new T.SphereGeometry(.5,12,8);
   const hoop=new T.TorusGeometry(.46,.04,6,36),plane=new T.PlaneGeometry();
   const plastic=new T.MeshPhongMaterial({shininess:47,specular:0x594635});
+  // Separate enamel and brushed aluminium so highlights move across curved trim.
+  const brushed=new T.MeshPhongMaterial({shininess:93,specular:0xe4ded0});
   const lit=new T.MeshBasicMaterial();
   const batches=new Map<T.BufferGeometry,Map<T.Material,{matrix:T.Matrix4;color:number}[]>>();
   // Local workstations are assembled in their own coordinates, then batched by finish.
   const transform=new T.Object3D(),local=new T.Matrix4();
   function piece(color:number,x:number,y:number,z:number,w:number,h:number,d:number,
     geometry:T.BufferGeometry=cube,material:T.Material=plastic,yaw=0,roll=0,pitch=0){
+    if(color===chrome&&material===plastic)material=brushed;
     transform.position.set(x,y,z);
     transform.rotation.set(pitch,yaw,roll,'YXZ');
     transform.scale.set(w,h,d);
@@ -88,11 +91,20 @@ export function buildOffice(scene:T.Scene,effects:OfficeEffects):BuiltMap{
     const count=i%8?1:6;
     for(let j=0;j<count;j++)documentAt(x+rng()*.6,.014+rng()*.005,z+rng()*.6,rng()*6.28);
   }
+  // Bake a soft pool per panel into a single instanced floor pass.
+  const pool=new T.MeshBasicMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    map:texture(64,64,c=>{
+      for(let i=0;i<30;i++){
+        c.fillStyle='rgba(255,227,172,.006)';
+        c.beginPath();c.arc(32,32,31-i*.81,0,Math.PI*2);c.fill();
+      }
+    })});
   // Luminous dropped ceiling and aluminium T-grid.
   piece(cream,0,4.2,0,60,36,1,plane,plastic,0,0,Math.PI/2);
   for(let x=-30;x<=30;x+=2)piece(chrome,x,4.19,0,.025,.028,36);
   for(let z=-18;z<=18;z+=2)piece(chrome,0,4.19,z,60,.028,.025);
   for(let x=-27;x<30;x+=6)for(let z=-15;z<18;z+=6){
+    piece(0xffffff,x,.012,z,5.98,5.2,1,plane,pool,0,0,-Math.PI/2);
     piece(chrome,x,4.14,z,3.66,.11,1.31,round);
     piece(0xfffbee,x,4.077,z,3.5,.028,1.16,round,lit);
     for(const side of [-1,1])piece(cream,x,4.059,z+side*.23,3.5,.01,.021);
@@ -339,7 +351,7 @@ export function buildOffice(scene:T.Scene,effects:OfficeEffects):BuiltMap{
     const batch=new T.InstancedMesh(geometry,material,items.length);
     items.forEach(({matrix,color},i)=>{batch.setMatrixAt(i,matrix);batch.setColorAt(i,new T.Color(color));});
     batch.receiveShadow=true;
-    batch.castShadow=material===plastic&&geometry!==plane;
+    batch.castShadow=(material===plastic||material===brushed)&&geometry!==plane;
     scene.add(batch);
   }
   for(const s of office.stations){

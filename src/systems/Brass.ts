@@ -17,10 +17,28 @@ export class Brass {
     scene.add(this.mesh);
   }
 
-  reset() { this.cursor = this.mesh.count = 0; }
+  private moving=0;
+  reset() { this.moving = this.cursor = this.mesh.count = 0; }
+  dispose(){
+    this.mesh.material.dispose();
+    this.mesh.geometry.dispose();
+    this.mesh.dispose();
+  }
+
+  scatter(origin:THREE.Vector3,radius:number){
+    for(let i=0;i<this.mesh.count;i++){
+      const shell=this.pool[i],p=shell.body.position;
+      const distance=p.distanceTo(origin);
+      if(distance>=radius)continue;
+      if(shell.age>2)this.moving++;
+      shell.age=0;
+      shell.velocity.subVectors(p,origin).setY(.8).setLength(4*(1-distance/radius));
+    }
+  }
 
   eject(position: THREE.Vector3, velocity: THREE.Vector3) {
     const shell = this.pool[this.cursor++ % this.pool.length];
+    if(this.cursor<=this.pool.length||shell.age>2)this.moving++;
     shell.age = 0;
     shell.body.position.copy(position);
     shell.velocity.copy(velocity).multiplyScalar(0.65 + Math.random() * 0.25);
@@ -28,7 +46,7 @@ export class Brass {
   }
 
   update(dt: number) {
-    if (!dt) return;
+    if (!dt||!this.moving) return;
     for (let i = 0; i < this.mesh.count; i++) {
       const {body, velocity, age} = this.pool[i];
       if (age > 2) continue;
@@ -44,9 +62,14 @@ export class Brass {
         body.rotation.set(0, i * 7, Math.PI / 2);
         if (velocity.y < 0.35) this.pool[i].age = 3;
       }
+      if(this.pool[i].age>2){
+        body.position.y=ground;
+        body.rotation.set(0,i*7,Math.PI/2);
+        this.moving--;
+      }
       body.updateMatrix();
       this.mesh.setMatrixAt(i, body.matrix);
-      this.mesh.instanceMatrix.needsUpdate = true;
     }
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 }

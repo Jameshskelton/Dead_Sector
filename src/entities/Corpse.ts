@@ -57,12 +57,17 @@ function decay(face:boolean){
     if(face){
       const dx=Math.abs(u-.5);
       const eye=((dx-.078)/.063)**2+((v-.547-dx*.32)/.149)**2;
+      // Sunken cheeks and broken capillaries under the eyes.
+      if(v<.52 && v>.26 && dx>.083 && dx<.19)shade*=.72+.19*Math.sin(v*19);
+      if(v>.33 && v<.59 && Math.abs(dx-.095-.012*Math.sin(v*51))<.008)rot=.61;
       if(eye<1.7) shade*=.09+.5*eye;
       if(v<.56 && dx<.132 && (dx<.077||streaks[x]>v*.43))rot=.89;
       if(dx<.037 && v<.46) shade*=.26;
       if(u>.61 && u<.69 && v<.76+rand()*.08)rot=.87;
     } else {
-      shade*=.71+.29*Math.min(1,4*v);
+      const fold=Math.sin(55*v+3*Math.sin(17*u));
+      shade*=(.71+.29*Math.min(1,4*v))*(.92+.08*fold);
+      if(x===4 || x===size-5)shade*=y%3?.66:1.08;
       if(v<streaks[x]*.54 || (stain>1.32&&v<.38))rot=.83;
     }
     const c=value*shade;
@@ -141,12 +146,12 @@ export function buildCorpse(kind:string,variant:number){
   add(head,shard,skin,0,-.014,.146,.048,.092,.061,0,-.28);
   add(head,shard,black,0,-.046,.163,.05,.03,.019);
   add(head,shard,black,0,-.103-gap*.5,.127,.136,.078+gap,.063,-.07);
-  add(head,shard,skin,side*.012,-.144-gap,.116,.146,.062,.084,side*.16);
+  const jaw=add(head,shard,skin,side*.012,-.144-gap,.116,.146,.062,.084,side*.16);
   for(const i of [-2,-1,0,1,2]){
     if(i===variant%5-2) continue;
     add(head,strip,bone,i*.019,-.074+Math.abs(i)*.002,.157,.016,.016+(i+2)*.003,.014,i*.09);
   }
-  add(head,strip,bone,.024,-.126-gap,.15,.049,.015,.012,.12);
+  const teeth=add(head,strip,bone,.024,-.126-gap,.15,.049,.015,.012,.12);
   if(helmet){
     add(head,muscle,0x41483f,0,.122,-.018,.395,.192,.42);
     add(head,shard,boot,0,.064,.07,.466,.064,.367);
@@ -246,7 +251,7 @@ export function buildCorpse(kind:string,variant:number){
     add(g,muscle,boot,0,-.703,.065,.207*bulk,.143,.343);
     return g;
   }
-  return {root,torso,head,armL:arm(-1),armR:arm(1),legL:leg(-1),legR:leg(1),variant};
+  return {root,torso,head,jaw,teeth,gap,armL:arm(-1),armR:arm(1),legL:leg(-1),legR:leg(1),variant};
 }
 export type PartRefs=ReturnType<typeof buildCorpse>;
 
@@ -269,6 +274,10 @@ export function poseCorpse(parts:PartRefs,kind:string,phase:number,speed:number)
   legL.rotation.x=-lean+swing*(sign<0?1-limp:1);
   legR.rotation.x=-lean-swing*(sign>0?1-limp:1);
   head.rotation.set(-lean*.68+.055*Math.sin(beat-.4),.085*Math.sin(phase*.5),sign*limp*.7-.063*step);
+  const slack=(.5+.5*Math.sin(beat*1.4+variant))*(run?.021:.012);
+  parts.jaw.position.y=-.144-parts.gap-slack;
+  parts.jaw.rotation.x=-slack*7;
+  parts.teeth.position.y=-.126-parts.gap-slack;
   const reach=Math.floor(variant/2)%3;
   const lead=sign===1?armR:armL, drag=sign===1?armL:armR;
   lead.rotation.set(-1.18+reach*.21+.15*step,0,-sign*(.13+.07*step));

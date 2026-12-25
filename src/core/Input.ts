@@ -28,7 +28,7 @@ export class InputState {
       this.keys.clear();
       this.mouse.left = false;
       this.mouse.right = false;
-      this.mouse.dx = this.mouse.dy = 0;
+      this.endFrame();
     }
   }
 
@@ -54,6 +54,7 @@ export class InputState {
   };
 
   private onBlur = (): void => {
+    this.endFrame();
     this.keys.clear();
     this.mouse.left = false;
     this.mouse.right = false;

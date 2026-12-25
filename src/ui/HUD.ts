@@ -53,6 +53,22 @@ export class HUD {
   private healthFill = $('hud-health-fill');
   private healthText = $('hud-health-text');
   private healthWrap = $('hud-health-wrap');
+  private soundText=$('sound-caption');
+  private captionTime=0;
+  private captionPriority=0;
+  private captionDistance=0;
+  clearCaption(){
+    this.captionTime=this.captionPriority=0;
+    write(this.soundText,'');
+  }
+  caption(text:string,priority:number,distanceSquared:number){
+    if(this.captionTime>0 && (priority<this.captionPriority ||
+      (priority===this.captionPriority && this.captionTime>.45 && distanceSquared>=this.captionDistance)))return;
+    this.captionTime=1.1;
+    this.captionPriority=priority;
+    this.captionDistance=distanceSquared;
+    write(this.soundText,text);
+  }
   private crosshair = $('crosshair');
   private weaponName = $('hud-weapon-name');
   private ammoMag = $('hud-ammo-mag');
@@ -258,7 +274,7 @@ export class HUD {
   updateDebug(info: DebugInfo): void {
     const p=info.profile, a=p.average;
     this.debugOverlay.textContent = [
-      `V4.3  SEED ${info.seed}  |  ${info.raster}  |  FPS ${p.fps.toFixed(0)}  |  ${p.frames} frames`,
+      `V4.6  SEED ${info.seed}  |  ${info.raster}  |  FPS ${p.fps.toFixed(0)}  |  ${p.frames} frames`,
       `Frame ms  avg ${p.frameMs.toFixed(1)}  p95 ${p.p95.toFixed(1)}  p99 ${p.p99.toFixed(1)}  |  >33ms ${p.slow}`,
       `CPU ms  sim ${a.sim.toFixed(2)}  visuals ${a.visuals.toFixed(2)}  render ${a.render.toFixed(2)}  |  sim skipped ${p.droppedMs.toFixed(0)}ms total`,
       `Sim ms  player ${a.player.toFixed(2)}  weapons ${a.weapons.toFixed(2)}  zombies ${a.zombies.toFixed(2)}  flow ${a.flow.toFixed(2)}  waves ${a.waves.toFixed(2)}`,
@@ -272,6 +288,7 @@ export class HUD {
 
   /** Per-frame timers for transient effects. */
   update(dt: number): void {
+    if(this.captionTime>0 && (this.captionTime-=dt)<=0)this.clearCaption();
     if (this.hitmarkerTimer > 0) {
       this.hitmarkerTimer -= dt;
       if (this.hitmarkerTimer <= 0) this.hitmarker.classList.remove('show');

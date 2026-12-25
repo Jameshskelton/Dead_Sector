@@ -15,7 +15,6 @@ interface Particle {
   r: number; g: number; b: number;
   gravity: number;
   additive: boolean;
-  active: boolean;
 }
 
 interface Tracer {
@@ -66,6 +65,8 @@ export class ParticleSystem {
   private additiveGeo: THREE.BufferGeometry;
   private normalGeo: THREE.BufferGeometry;
   private particles: Particle[] = [];
+  private live=0;
+  private limit:number;
   private tracerMesh: THREE.LineSegments;
   private tracerGeo: THREE.BufferGeometry;
   private tracerPositions: Float32Array;
@@ -79,6 +80,7 @@ export class ParticleSystem {
   private scene: THREE.Scene;
 
   constructor(scene: THREE.Scene, maxParticles = MAX_PARTICLES) {
+    this.limit=maxParticles;
     this.scene = scene;
     this.decalTex = bloodDecalTexture();
 
@@ -91,7 +93,7 @@ export class ParticleSystem {
 
     // Pre-allocate particle slots
     for (let i = 0; i < maxParticles; i++) {
-      this.particles.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, size: 0, r: 1, g: 1, b: 1, gravity: 0, additive: false, active: false });
+      this.particles.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, size: 0, r: 1, g: 1, b: 1, gravity: 0, additive: false });
     }
 
     // Tracers
@@ -129,7 +131,7 @@ export class ParticleSystem {
   }
 
   reset():void {
-    for(const p of this.particles)p.active=false;
+    this.live=0;
     for(const t of this.tracers)t.active=false;
     for(const slot of this.lightPool)slot.life=slot.light.intensity=0;
     for(const d of this.decals)d.mesh.visible=false;
@@ -138,25 +140,20 @@ export class ParticleSystem {
   }
 
   setDecalCap(cap: number): void {
-    this.decalCap = cap;
+    this.decalCap = Math.max(0,Math.min(MAX_DECALS,cap));
+    while(this.decals.length>this.decalCap)this.decals.shift()!.mesh.visible=false;
   }
 
-  get activeParticleCount(): number {
-    let n = 0;
-    for (const p of this.particles) if (p.active) n++;
-    return n;
-  }
+  get activeParticleCount(){return this.live;}
 
-  private freeParticle(): Particle | null {
-    for (let i = 0; i < this.particles.length; i++) {
-      if (!this.particles[i].active) return this.particles[i];
-    }
-    return null;
+  setLimit(limit:number){
+    this.limit=Math.min(this.particles.length,Math.max(0,Math.floor(limit)));
+    if(this.live>this.limit){this.live=this.limit;this.update(0);}
   }
 
   private spawn(type: 'add' | 'normal', x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, r: number, g: number, b: number, gravity = 0): void {
-    const p = this.freeParticle();
-    if (!p) return;
+    if(this.live>=this.limit)return;
+    const p=this.particles[this.live++];
     p.x = x; p.y = y; p.z = z;
     p.vx = vx; p.vy = vy; p.vz = vz;
     p.life = life; p.maxLife = life;
@@ -164,7 +161,7 @@ export class ParticleSystem {
     p.r = r; p.g = g; p.b = b;
     p.gravity = gravity;
     p.additive = type === 'add';
-    p.active = true;
+
   }
 
   // --- Public effects ---------------------------------------------------------
@@ -304,11 +301,13 @@ export class ParticleSystem {
     // Particles
     let aCount = 0;
     let nCount = 0;
-    for (const p of this.particles) {
-      if (!p.active) continue;
+    // The dense prefix holds only live particles. Revisit the swapped-in slot.
+    for(let i=0;i<this.live;i++){
+      const p=this.particles[i];
       p.life -= dt;
       if (p.life <= 0) {
-        p.active = false;
+        this.particles[i--]=this.particles[--this.live];
+        this.particles[this.live]=p;
         continue;
       }
       p.vy -= p.gravity * dt;
@@ -393,6 +392,10 @@ export class ParticleSystem {
       (d.material as THREE.MeshBasicMaterial).dispose();
       (d.geometry as THREE.PlaneGeometry).dispose();
     }
-    for (const slot of this.lightPool) slot.light.dispose();
+    this.scene.remove(...this.decalPool);
+    for (const slot of this.lightPool){
+      this.scene.remove(slot.light);
+      slot.light.dispose();
+    }
   }
 }

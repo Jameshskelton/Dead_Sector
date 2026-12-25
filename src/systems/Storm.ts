@@ -95,6 +95,7 @@ export class Storm {
   toggle() { this.enabled = !this.enabled; }
 
   update(dt: number, wave: number) {
+    this.lamp.shadow.autoUpdate=this.enabled||this.lamp.shadow.map===null;
     if(this.indoors){
       const fog=this.scene.fog as THREE.FogExp2;
       fog.color.setHex(0xffecd2);
@@ -125,7 +126,7 @@ export class Storm {
     this.fill.intensity = 1.85 - 0.42 * t;
     this.lamp.intensity = THREE.MathUtils.damp(this.lamp.intensity, this.enabled ? 90 : 0, 32, dt);
     if (!this.enabled && this.lamp.intensity < 0.01) this.lamp.intensity = 0;
-    this.lamp.shadow.autoUpdate = this.enabled || this.lamp.shadow.map === null;
+
 
     // Wrap the volume around the viewer without dragging falling drops along with them.
     const eye = this.camera.position;

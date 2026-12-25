@@ -194,6 +194,8 @@ async function boot(): Promise<void> {
   const ads = $<HTMLInputElement>('set-ads');
   const sens = $<HTMLInputElement>('set-sensitivity');
   const fov = $<HTMLInputElement>('set-fov');
+  const brightness=$<HTMLInputElement>('brightness');
+  brightness.oninput=()=>{game!.settingsStoreSet('brightness',Number(brightness.value));game!.applySettings();};
   const gfx = $<HTMLSelectElement>('set-graphics');
   const volMaster = $<HTMLInputElement>('set-vol-master');
   const volMusic = $<HTMLInputElement>('set-vol-music');
@@ -206,6 +208,7 @@ async function boot(): Promise<void> {
     ads.value = String(s.adsSensitivity);
     sens.value = String(s.sensitivity);
     fov.value = String(s.fov);
+    brightness.value=String(s.brightness);
     gfx.value = s.graphics;
     volMaster.value = String(s.masterVolume);
     volMusic.value = String(s.musicVolume);
@@ -224,7 +227,7 @@ async function boot(): Promise<void> {
   volSfx.addEventListener('input', () => { game!.settingsStoreSet('sfxVolume', parseFloat(volSfx.value)); game!.applySettings(); });
   grain.addEventListener('change', () => { game!.settingsStoreSet('filmGrain', grain.checked); game!.applySettings(); });
 
-  for(const key of ['nightMix','reducedMotion','reducedFlashes','largeReticle','dismemberment','distortion'] as const){
+  for(const key of ['captions','contrastHUD','nightMix','reducedMotion','reducedFlashes','largeReticle','dismemberment','distortion'] as const){
     const box=$<HTMLInputElement>(key);
     box.checked=game!.settings[key];
     box.onchange=()=>{

@@ -59,3 +59,18 @@ it('clears particles, ground splatter, tracers and flash lights on reset',()=>{
   fx.update(.016);
   expect(counts()).toEqual([0,0,0]);
 });
+
+it('shrinks a live effect pool immediately and reuses it after changing presets',()=>{
+  const {fx,counts}=effects(700);
+  for(let i=0;i<60;i++)fx.bloodBurst(0,1,0,true);
+  fx.update(.001);
+  expect(fx.activeParticleCount).toBe(700);
+  fx.setLimit(120);
+  expect(counts()).toEqual([120,0,0]);
+  fx.update(1);
+  expect(fx.activeParticleCount).toBe(0);
+  fx.setLimit(450);
+  for(let i=0;i<60;i++)fx.bloodBurst(0,1,0,true);
+  fx.update(.001);
+  expect(counts()).toEqual([450,0,0]);
+});

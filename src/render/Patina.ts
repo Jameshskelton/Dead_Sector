@@ -26,12 +26,17 @@ export function patina(kind:Finish){
     }else if(kind==='gunmetal'){
       v=edge===0?255:165+n*53;
       if((y===3||y===27)&&x>5&&x<23) v=246;
+      // Worn edges, brushed steel and angled machining marks.
+      v+=Math.sin(y*13)*9;
+      if((x+2*y)%31===0 && n>.37)v=244;
+      if(edge===1)v*=.79;
       if(n<.05){v=135;g=.67;b=.45;}
     }else if(kind==='shell'){
       v=195+50*n;
       if(y<3||x%12===0) v-=42;
       if(y>18 && x>4 && x<27){g=.46;b=.31;}
     }else v=185+25*((x+y)%4)+n*12;
+    v=Math.min(255,Math.max(0,v));
     data.set([v,v*g,v*b,255],i);
   }
   const tex=new THREE.DataTexture(data,32,32);

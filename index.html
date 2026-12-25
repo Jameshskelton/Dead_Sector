@@ -21,6 +21,7 @@
           <div id="boss-hint"></div>
         </div>
         <div id="crosshair"><span class="ch-dot"></span></div>
+        <div id="sound-caption" role="status"></div>
         <div id="hitmarker"></div>
 
         <div id="wave-banner"><span id="wave-banner-text"></span><div id="wave-briefing"></div></div>
@@ -88,7 +89,7 @@
           <button id="btn-controls" class="menu-btn">CONTROLS</button>
           <button id="btn-scores" class="menu-btn">HIGH SCORES</button>
         </div>
-        <div class="menu-version"><b>● REC</b> &nbsp; CAM 03 &nbsp; / &nbsp; V4.3</div>
+        <div class="menu-version"><b>● REC</b> &nbsp; CAM 03 &nbsp; / &nbsp; V4.6</div>
       </div>
 
       <!-- Settings panel -->
@@ -97,6 +98,7 @@
         <div class="setting-row"><label for="set-ads">ADS Sensitivity</label><input type="range" id="set-ads" min="0.25" max="2" step="0.05" /></div>
         <div class="setting-row"><label for="set-sensitivity">Mouse Sensitivity</label><input type="range" id="set-sensitivity" min="0.1" max="3" step="0.05" /></div>
         <div class="setting-row"><label for="set-fov">Field of View</label><input type="range" id="set-fov" min="60" max="110" step="1" /></div>
+        <div class="setting-row"><label for="brightness">World brightness</label><input type="range" id="brightness" min="0.7" max="1.6" step="0.05" /></div>
         <div class="setting-row"><label for="set-graphics">Graphics Preset</label>
           <select id="set-graphics"><option value="low">Low</option><option value="medium">Medium</option><option value="high" selected>High</option><option value="ultra">Ultra</option></select>
         </div>
@@ -110,6 +112,8 @@
         <div class="setting-row"><label for="reducedMotion">Reduce camera bob and weapon sway</label><input type="checkbox" id="reducedMotion" /></div>
         <div class="setting-row"><label for="reducedFlashes">Reduce flashes and flicker</label><input type="checkbox" id="reducedFlashes" /></div>
         <div class="setting-row"><label for="dismemberment">Zombie dismemberment</label><input type="checkbox" id="dismemberment" /></div>
+        <div class="setting-row"><label for="captions">Directional sound captions</label><input type="checkbox" id="captions" /></div>
+        <div class="setting-row"><label for="contrastHUD">High contrast HUD</label><input type="checkbox" id="contrastHUD" /></div>
         <div class="setting-row"><label for="largeReticle">Large high-contrast crosshair</label><input type="checkbox" id="largeReticle" /></div>
         <div class="panel-buttons"><button class="menu-btn" id="btn-settings-back">BACK</button></div>
       </div>

@@ -2,6 +2,8 @@ import {FieldSites} from './world/FieldSites';
 import {supplies,type Supply} from './systems/FieldPack';
 import {ImpactMarks} from './combat/Ballistics';
 import { rollStations,rollCover } from './world/RunLayout';
+import {LooseForms} from './world/LooseForms';
+import {ContactShadows} from './render/ContactShadows';
 import { LightBudget } from './render/LightBudget';
 import { TitleShot } from './render/TitleShot';
 import { Horde } from './render/Horde';
@@ -108,6 +110,7 @@ function handlingRate(id:string){
 
 export class Game {
   private impacts=new ImpactMarks();
+  private contacts=new ContactShadows();
   private lights=new LightBudget();
   private titleShot=new TitleShot();
   private horde=new Horde();
@@ -117,6 +120,14 @@ export class Game {
   input = new InputState();
   audio = new AudioSystem();
   private stepDistance=0;
+  private caption(label:string,pos:THREE.Vector3,priority:number){
+    const {x,z,yaw}=this.player;
+    const dx=pos.x-x,dz=pos.z-z;
+    const right=dx*Math.cos(yaw)-dz*Math.sin(yaw);
+    const forward=-dx*Math.sin(yaw)-dz*Math.cos(yaw);
+    const direction=Math.abs(right)>Math.abs(forward)?(right>0?'RIGHT':'LEFT'):(forward>0?'AHEAD':'BEHIND');
+    this.hud.caption(label+' · '+direction,priority,dx*dx+dz*dz);
+  }
   private soundOccluded(pos:THREE.Vector3){
     const p=this.player.camera.position;
     return !this.collision.clearSegment(p.x,p.y,p.z,pos.x-p.x,pos.y+1-p.y,pos.z-p.z);
@@ -153,6 +164,8 @@ export class Game {
   private fieldMap = new FieldMap();
   private storm!: Storm;
   private beam=new THREE.Vector3();
+  private impactOrigin=new THREE.Vector3();
+  private forms:LooseForms;
   private brass: Brass;
   private moon: THREE.DirectionalLight | null = null;
   collision: CollisionWorld;
@@ -225,9 +238,11 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
-    this.scene.add(this.markers,this.defenses,this.horde,this.titleShot);
+    this.scene.add(this.contacts,this.markers,this.defenses,this.horde,this.titleShot);
     this.hud = new HUD();
     this.collision = new CollisionWorld();
+    this.forms=new LooseForms(this.collision);
+    this.scene.add(this.forms);
     const bounds=(this.officeFX?office:OUTPOST_13).perimeter;
     this.nav=new NavigationGrid(bounds.minX-10,bounds.minZ-10,bounds.maxX+10,bounds.maxZ+10);
     this.player = new Player(window.innerWidth / window.innerHeight, this.settings.fov);
@@ -236,7 +251,7 @@ export class Game {
     this.player.sensitivity = BASE_SENSITIVITY * this.settings.sensitivity;
     this.scene.add(this.player.camera);
     this.brass = new Brass(this.scene);
-    this.particles = new ParticleSystem(this.scene, profile.maxParticles);
+    this.particles = new ParticleSystem(this.scene, graphicsProfileFor('ultra').maxParticles);
     this.powerups = new PowerUpManager(this.scene,this.nav,this.collision,()=>this.session.random.drops());
 
     this.weapons = new WeaponSystem({
@@ -262,6 +277,11 @@ export class Game {
       },
       onWallImpact: (point, normal, permanent, material, deflected) => {
         if(permanent)this.impacts.addMark(point,normal);
+        if(!this.settings.reducedMotion){
+          // Offset into open space so the struck wall does not block its own impulse.
+          this.impactOrigin.set(normal.x,normal.y,normal.z).multiplyScalar(.035).add(point);
+          this.forms.disturb(this.impactOrigin,1.12,2.3);
+        }
         this.particles.impactSparks(point.x, point.y, point.z, normal.x, normal.y, normal.z);
         const cue=deflected?'ricochet':material==='metal'?'metal_hit':material==='glass'?'glass_hit':
           material==='wood'?'wood_hit':'stone_hit';
@@ -300,6 +320,7 @@ export class Game {
       onSpit: (from, to) => this.spawnSpit(from, to),
       onGroan: (pos,type) => {
         if(pos.distanceToSquared(this.player.position)>34*34)return;
+        if(this.settings.captions)this.caption(type==='grab'?'GRAB':type==='wake'?'INFECTED WAKING':'INFECTED',pos,type==='grab'?3:1);
         const heavy=type==='brute'||type==='boss';
         this.audio.play(type==='shambler'?'groan':type,{
           pos,volume:heavy||type==='grab'?1.05:.79,blocked:this.soundOccluded(pos)
@@ -309,11 +330,13 @@ export class Game {
         const dx=pos.x-this.player.x,dz=pos.z-this.player.z;
         if(dx*dx+dz*dz>22*22) return;
         const behind=dx*Math.sin(this.player.yaw)+dz*Math.cos(this.player.yaw)>0;
+        if(this.settings.captions&&dx*dx+dz*dz<100)this.caption(sprint?'RUNNING':'FOOTSTEPS',pos,1);
         this.audio.play('zombie_footstep',{pos,volume:(sprint ? 0.93:.72)*(behind?1.36:1),
           rate:sprint?1.12:.83,blocked:this.soundOccluded(pos)});
       },
       onBurn: pos => this.particles.impactSparks(pos.x,pos.y+1,pos.z,0,1,0),
       onScream: (pos) => {
+        if(this.settings.captions)this.caption('SCREAM',pos,3);
         this.audio.play('scream', { pos });
         this.hud.showKillfeed('SCREAMER!', '#ff8844');
       },
@@ -361,11 +384,13 @@ export class Game {
     moon.shadow.bias = -0.0008;
     this.scene.add(moon);
     this.storm = new Storm(this.scene, this.player.camera, moon, hemi, this.builtMap.roofs,!!this.officeFX);
+    moon.shadow.normalBias=.024;
     this.moon = moon;
 
     this.destruction = new Destruction(this.scene,this.collision,(p,id)=>{
       if(this.officeFX && id.startsWith('glass_')){
         this.officeFX.shatter(p.x,p.z);
+        if(this.settings.captions)this.caption('GLASS',p,2);
         this.audio.play('glass',{pos:p});
         this.zombies.noise(p,'heavy',this.collision);
         return;
@@ -456,6 +481,10 @@ export class Game {
   }
 
   private blastCover(pos:THREE.Vector3,radius:number,damage:number) {
+    if(!this.settings.reducedMotion){
+      this.forms.disturb(pos,radius+1,6.8);
+      this.brass.scatter(pos,radius);
+    }
     this.destruction.blast(pos,radius,damage);
     for (const [id,b] of this.barricades) {
       if (b.alive && distanceToBox(pos,aabbFromBarricade(b.def))<=radius) this.handleBarricadeBreak(id,damage);
@@ -479,6 +508,7 @@ export class Game {
       this.moon.shadow.map?.dispose();
       this.moon.shadow.map = null as unknown as THREE.WebGLRenderTarget;
     }
+    this.particles.setLimit(p.maxParticles);
     this.particles.setDecalCap(p.bloodDecalCap);
     this.zombies.setAnimDistance(p.zombieAnimDistance);
     this.hud.setDebugVisible(this.debugEnabled);
@@ -489,6 +519,8 @@ export class Game {
   private appliedGraphics?:Settings['graphics'];
   private applyComfort(){
     const {reducedMotion,reducedFlashes,largeReticle,filmGrain}=this.settings;
+    document.body.classList.toggle('contrast-hud',this.settings.contrastHUD);
+    if(!this.settings.captions)this.hud.clearCaption();
     this.player.reducedMotion=reducedMotion;
     this.particles.reducedFlashes=reducedFlashes;
     this.zombies.dismemberment=this.settings.dismemberment;
@@ -502,16 +534,18 @@ export class Game {
 
   private setupInput(): void {
     this.input.attachCanvas(this.canvas);
-    document.addEventListener('pointerlockchange', () => {
+    document.addEventListener('pointerlockchange',this.onPointerLock);
+  }
+
+  private onPointerLock=()=>{
       if (this.phase === 'playing' && document.pointerLockElement !== this.canvas) {
         this.pause();
       }
-    });
-  }
+  };
 
   private resize = (): void => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const w = Math.max(1,window.innerWidth);
+    const h = Math.max(1,window.innerHeight);
     this.renderer.setSize(w, h);
     this.signal.resize(w,h,this.settings.graphics);
     this.player.camera.aspect = w / h;
@@ -709,7 +743,9 @@ export class Game {
       }
     }
     this.rollLayout();
+    this.forms.reset(this.runSeed,!!this.officeFX);
 
+    this.hud.clearCaption();
     this.hud.setPerks([]);
     this.hud.setPowerUps([]);
     this.hud.setWave(0);
@@ -907,11 +943,12 @@ export class Game {
       this.titleShot.visible=menu;
       this.player.camera.visible=!menu;
       const camera=menu?this.titleShot.frame(this.player.camera.aspect,this.settings.reducedMotion?0:frameDt):this.player.camera;
+      this.contacts.refresh(this.zombies.actors,camera,!!this.officeFX);
       this.horde.prepare(this.zombies.actors,camera);
       try {
         this.lights.prepare(this.scene,camera,this.settings.graphics);
         this.signal.draw(this.renderer,this.scene,camera,this.settings,
-          this.phase==='playing'||menu?frameDt:0,menu?1:this.player.health/this.player.maxHealth);
+          this.phase==='playing'||menu?frameDt:0,menu?1:this.player.health/this.player.maxHealth,!!this.officeFX,menu?0:this.player.aim);
       } finally {
         this.lights.restore();
         this.horde.restore();
@@ -944,13 +981,14 @@ export class Game {
     const pickup=this.operation?.extraction;
     beacon.intensity=pickup==='approach'||pickup==='assault'?
       (this.settings.reducedFlashes?14:14+4*Math.sin(this.time*2)):0;
-    if (this.moon) this.moon.intensity *= 1 - blackout * 0.76;
-    if (this.director.encounter === 'Whiteout' && this.scene.fog instanceof THREE.FogExp2)
+    if (this.moon && !this.officeFX) this.moon.intensity *= 1 - blackout * 0.76;
+    if (!this.officeFX && this.director.encounter === 'Whiteout' && this.scene.fog instanceof THREE.FogExp2)
       this.scene.fog.density += weather * 0.044;
     this.fieldMap.update(this.player.x,this.player.z,this.player.yaw,this.grid,
       this.phase === 'playing' && this.input.isDown('KeyM'), id => this.collision.dynamicBox(id)?.active ?? false,this.operation?.target(this.wave),this.stations,this.powerups.pickups,this.sites.cases,!!this.officeFX);
     this.destruction.update(activeDt);
     this.brass.update(activeDt);
+    this.forms.update(activeDt);
     this.time += activeDt;
     // Flicker lights
     for (const fl of this.builtMap!.flickerLights) {
@@ -1070,6 +1108,9 @@ export class Game {
         this.zombies.noise(this.player.position,sound,this.collision);
         this.audio.play('footstep',{volume:!ground?1.33:this.player.isCrouching ? 0.23:this.player.isSprinting ? 0.95:.62,
           rate:!ground ? 0.72:this.player.isSprinting?1.08:1});
+        if(!this.settings.reducedMotion && this.forms.disturb(this.player.position,
+          this.player.isSprinting?1.28:.82,!ground?2.6:this.player.isSprinting?1.8:.85))
+          this.audio.play('paper',{volume:.42,rate:1.6});
         this.stepDistance=ground?this.stepDistance%stride:0;
       }
     }
@@ -2126,10 +2167,14 @@ export class Game {
   dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.resize);
+    document.removeEventListener('pointerlockchange',this.onPointerLock);
     this.panel.close();
     this.input.dispose();
     this.audio.stop();
     this.particles.dispose();
+    this.forms.dispose();
+    this.brass.dispose();
+    this.contacts.dispose();
     this.horde.dispose();
     this.signal.dispose();
     this.renderer.dispose();

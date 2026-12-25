@@ -1012,3 +1012,38 @@ it('rocks the AK magazine into place and only charges an empty rifle',()=>{
     expect(rig.handle.position.z).toBe(0);
   }
 });
+
+it('prioritizes directional grab captions and clears stale input on focus loss',()=>{
+  const {game,element}=setupGame();
+  game.settingsStoreSet('captions',true);
+  game.applySettings();
+  game.player.yaw=0;
+  const pos=game.player.position.clone();
+  game['caption']('GRAB',pos.clone().add(new Vector3(0,0,2)),3);
+  game['caption']('FOOTSTEPS',pos.clone().add(new Vector3(1,0,0)),1);
+  expect(element('sound-caption').textContent).toBe('GRAB · BEHIND');
+  game.hud.update(1.2);
+  expect(element('sound-caption').textContent).toBe('');
+  game.input.justPressed.add('KeyG');
+  game.input.wheel.delta=1;
+  game.input.mouse.dx=27;
+  window.dispatchEvent(new Event('blur'));
+  expect(game.input.pressed('KeyG')).toBe(false);
+  expect(game.input.mouse.dx).toBe(0);
+  expect(game.input.wheel.delta).toBe(0);
+});
+
+it('grounds infected while leaving hidden and submerged actors unshadowed',()=>{
+  const {game}=setupGame('office');
+  const actor=game.zombies.spawn('shambler',0,-4)!;
+  const shadow=game['contacts'];
+  actor.spawnY=-1;
+  shadow.refresh([actor],game.player.camera,true);
+  expect(shadow.count).toBe(0);
+  actor.spawnY=0;
+  shadow.refresh([actor],game.player.camera,true);
+  expect(shadow.count).toBe(1);
+  actor.parts.root.visible=false;
+  shadow.refresh([actor],game.player.camera,true);
+  expect(shadow.count).toBe(0);
+});

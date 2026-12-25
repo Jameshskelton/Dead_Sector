@@ -1,8 +1,14 @@
-# Dead Sector v4.3 — Signal Lost
+# Dead Sector v4.6 — Signal Lost
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
 A single-player survival FPS built with Three.js, TypeScript and Vite. Fight through a military research facility or a brightly lit 1960s office. Play in a desktop browser with a keyboard and mouse.
+
+## Changes in v4.4–4.6
+
+- **V4.4** adds sloped contact shadows under the infected, animated jaws, weathered steel and fabric, and softer pools of light beneath the office ceiling panels. The outpost has cooler shadows while Orbit retains its cream and orange palette. High and Ultra sharpen edges in the existing post-processing pass.
+- **V4.5** adds loose forms that flutter underfoot and scatter with nearby shots and blasts. Explosions can throw spent casings back into the air. Reduce motion disables these secondary impulses.
+- **V4.6** adds world brightness, high contrast HUD and directional sound captions in Settings. Captions indicate where footsteps, infected calls and breaking glass came from when they sounded. The director eases reinforcements when you are trapped and nearly out of ammo. Switching graphics presets now updates particle limits during play.
 
 ## Quick start
 

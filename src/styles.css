@@ -406,3 +406,21 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #05070a; }
 .office #btn-start { background:#ff6716; color:#24150d; }
 
 body:not(.large-reticle) #crosshair.aimed { opacity: 0; }
+
+#panel-settings { justify-content:flex-start; padding:clamp(16px,5vh,56px) 12px; }
+#panel-settings > * { flex-shrink:0; }
+#panel-settings .setting-row { width:min(100%,510px); }
+#panel-settings input[type=range] { min-width:0; }
+#panel-settings :focus-visible { outline:2px solid #ffca66; outline-offset:4px; }
+#sound-caption {
+  position:absolute; left:50%; top:68%; transform:translateX(-50%);
+  background:#0a0b0bed; color:#fff6cd; border-left:3px solid #ffbc5d;
+  font:bold 15px monospace; letter-spacing:.09em; padding:7px 14px;
+}
+#sound-caption:empty { display:none; }
+.contrast-hud #hud { --text-dim:#fff; --amber:#ffde71; --panel-bg:#080909f5; text-shadow:0 1px 3px #000; }
+.contrast-hud :is(#hud-bottom-left,#hud-bottom-right,#hud-prompt:not(:empty)) {
+  padding:10px; background:#050709ed; border:1px solid #eee; color:white;
+}
+.contrast-hud #hud-health-fill { background:#71f0d3; }
+.contrast-hud #hud-health-wrap.critical #hud-health-fill { background:#ffae46; }
