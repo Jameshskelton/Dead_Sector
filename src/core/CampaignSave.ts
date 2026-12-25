@@ -1,5 +1,7 @@
 import type {Game} from '../Game';
 import {endings,type Ending} from '../systems/Operation';
+import {SaveStore} from './SaveStore';
+const store = new SaveStore();
 
 export type Checkpoint=ReturnType<Game['checkpointData']>;
 const slot='dead-sector.checkpoint.v4', archive='dead-sector.endings.v4';
@@ -32,7 +34,11 @@ export class CampaignSave {
   write(save:Checkpoint){
     const body=JSON.stringify(save);
     this.data=JSON.stringify({version:1,body,sum:checksum(body)});
-    try{localStorage.setItem(slot,this.data);return true;}catch{return false;}
+    let ok = false;
+    try{localStorage.setItem(slot,this.data); ok = true;}catch{ /* memory only */ }
+    // Durable IndexedDB slot 0 (async, best-effort); localStorage remains the sync fallback.
+    void store.write(0,save);
+    return ok;
   }
   finish(ending:Ending,attempt:string,paid:number){
     this.seen.add(ending);

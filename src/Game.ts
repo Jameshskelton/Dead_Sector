@@ -12,6 +12,7 @@ export type {GameMode} from './core/GameSession';
 import { freshSeed } from './core/SeededRandom';
 import { FrameProfiler } from './core/FrameProfiler';
 import {Transmission} from './systems/Transmission';
+import {safeRoomAt} from './systems/SafeRooms';
 import {CampaignSave} from './core/CampaignSave';
 import { Operation,pad,chapters,chapter,objectives,recordings } from './systems/Operation';
 import { MissionMarkers } from './world/MissionMarkers';
@@ -1147,7 +1148,16 @@ export class Game {
     return hold;
   }
 
+  private safeRoomFlag = false;
   private updateWaves(dt: number): void {
+    // Safe rooms: no spawning, no wave start, checkpoint on entry.
+    const room = safeRoomAt(this.player.x, this.player.z);
+    if (room && !this.waveActive) {
+      if (!this.safeRoomFlag) { this.safeRoomFlag = true; this.saveCheckpoint(); }
+      this.hud.showKillfeed('SAFE ROOM · '+room.name.toUpperCase()+'','#95e4ce');
+      return;
+    }
+    this.safeRoomFlag = false;
     if (this.operation && this.updateOperation(this.operation,dt)) return;
     if (!this.waveActive) {
       if(this.wave>0 && this.input.pressed('KeyN')) this.waveTimer=0;

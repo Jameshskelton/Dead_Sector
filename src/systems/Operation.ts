@@ -58,14 +58,27 @@ export class Operation {
 }
 
 export const chapters=[
-  ['Downlink','Rescue 13, mark the wreck. Somebody just keyed your dead pilot’s mic.'],
-  ['Second voice','Get the generator online. I need a clean carrier from the relay tower.'],
-  ['Admitting','Medical logged a patient under your flight number. Pull the chart.'],
-  ['Below grade','Follow the east tunnel. If you hear me down there, keep walking.'],
-  ['Chain of custody','Cut both feeds. Copy the evidence before containment closes.'],
-  ['Last transmission','The pilot’s beacon is moving. Silence it, then get to the roof.']
+  ['Signal Lost','Crash site and courtyard. Find a weapon, establish contact, reach the entrance.'],
+  ['Abandoned Positions','Barracks, security offices and armory. Recover credentials and evidence.'],
+  ['Emergency Power','Maintenance annex. Diagnose the failure, restore power, defend the generator.'],
+  ['No Visitors','Hospital and morgue. Darkened wards, dormant infected, the Matron.'],
+  ['Below Ground','Service tunnels and sewers. Noise, ammunition, damaged infrastructure.'],
+  ['Containment','Research facility. The true purpose of Outpost 13; Abomination.'],
+  ['Patient Zero','Isolation complex and underground transmitter. The source of the signal.'],
+  ['Last Flight','The installation in altered states. Lockdowns, damage, extraction.']
 ] as const;
-export function chapter(wave:number){return Math.min(5,Math.max(0,Math.floor((wave-1)/5)));}
+export function chapter(wave:number){return Math.min(7,Math.max(0,Math.floor((wave-1)/4)));}
+// Objective metadata: optional tasks never block progression; prerequisite
+// tasks require their predecessor's completion (enforced by step order).
+export const objectiveMeta: Record<number,{chapter:number,optional:boolean,trigger:'location'|'item'|'environment'|'boss'}> = {
+  0:{chapter:0,optional:false,trigger:'location'},1:{chapter:1,optional:false,trigger:'location'},
+  2:{chapter:2,optional:false,trigger:'environment'},3:{chapter:2,optional:false,trigger:'location'},
+  4:{chapter:3,optional:false,trigger:'location'},5:{chapter:3,optional:false,trigger:'item'},
+  6:{chapter:4,optional:false,trigger:'environment'},7:{chapter:5,optional:false,trigger:'location'},
+  8:{chapter:5,optional:false,trigger:'environment'},9:{chapter:5,optional:false,trigger:'environment'},
+  10:{chapter:5,optional:false,trigger:'item'},11:{chapter:6,optional:false,trigger:'environment'},
+  12:{chapter:7,optional:false,trigger:'location'},
+};
 
 export const recordings=[
   {x:-6,z:-17,log:'Barracks • They had us read the crew roster into a microphone. The tape kept talking when we stopped.'},
