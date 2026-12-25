@@ -4,6 +4,7 @@ export interface HUDWeaponSnapshot {
   mag: number;
   reserve: number;
   magMax: number;
+  reloading?:boolean;
 }
 
 export interface HUDPerk {
@@ -29,7 +30,17 @@ export interface DebugInfo {
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
+function write(el:HTMLElement,value:string){
+  if(el.textContent!==value) el.textContent=value;
+}
+
 export class HUD {
+  private countLabel=$('hud-count-label');
+  private lastPowerups='';
+  private lastPrompt:string|null|undefined;
+  private lastHealth=-1;
+  private lastMax=-1;
+  private ammoStatus=$('ammo-status');
   private hud = $('hud');
   private waveNum = $('hud-wave-num');
   private zombiesNum = $('hud-zombies-num');
@@ -67,13 +78,13 @@ export class HUD {
   private bossHint = $('boss-hint');
 
   setBoss(info:BossFight['status']) {
-    this.boss.hidden = !info;
+    if(this.boss.hidden!==!info) this.boss.hidden = !info;
     if (!info) return;
     const tint = '#'+info.color.toString(16).padStart(6,'0');
     this.boss.style.setProperty('--boss-color',tint);
-    const label=info.name.toUpperCase()+(info.name==='Abomination' ? '  /  PHASE '+info.phase : '');
+    const label=info.name.toUpperCase()+((info.name==='Abomination'||info.name==='Patient Zero') ? '  /  PHASE '+info.phase : '');
     if(this.bossLabel.textContent!==label) this.bossLabel.textContent=label;
-    this.bossHp.textContent=Math.ceil(info.health)+' / '+info.max;
+    write(this.bossHp,Math.ceil(info.health)+' / '+info.max);
     this.bossFill.style.transform='scaleX('+Math.max(0,info.health/info.max)+')';
     this.bossHint.classList.toggle('urgent',info.action!=='hunt');
     if(this.bossHint.textContent!==info.hint) this.bossHint.textContent=info.hint;
@@ -83,14 +94,15 @@ export class HUD {
     this.waveNum.textContent = String(n);
   }
 
-  setZombiesRemaining(n: number): void {
-    this.zombiesNum.textContent = String(n);
+  setZombiesRemaining(n: number,label='REMAINING'): void {
+    write(this.countLabel,label);
+    write(this.zombiesNum,String(n));
   }
 
   setPoints(points: number, delta = 0): void {
     this.displayedPoints += (points - this.displayedPoints) * 0.3;
     if (Math.abs(points - this.displayedPoints) < 1) this.displayedPoints = points;
-    this.pointsNum.textContent = String(Math.round(this.displayedPoints));
+    write(this.pointsNum,String(Math.round(this.displayedPoints)));
     if (delta > 0) {
       const pop = document.createElement('span');
       pop.className = 'points-pop';
@@ -101,6 +113,9 @@ export class HUD {
   }
 
   setHealth(hp: number, max: number): void {
+    if(this.lastHealth===hp && this.lastMax===max) return;
+    this.lastHealth=hp;
+    this.lastMax=max;
     const frac = Math.max(0, Math.min(1, hp / max));
     this.healthFill.style.width = `${frac * 100}%`;
     this.healthText.textContent = String(Math.ceil(hp));
@@ -110,20 +125,17 @@ export class HUD {
   }
 
   setWeapon(snap: HUDWeaponSnapshot | null): void {
-    if (!snap) {
-      this.weaponName.textContent = '—';
-      this.ammoMag.textContent = '0';
-      this.ammoRes.textContent = '0';
-      return;
-    }
-    this.weaponName.textContent = snap.name;
-    this.ammoMag.textContent = String(snap.mag);
-    this.ammoRes.textContent = String(snap.reserve);
-    this.ammoEl.classList.toggle('low', snap.mag === 0);
+    write(this.weaponName,snap?.name ?? '—');
+    write(this.ammoMag,String(snap?.mag ?? 0));
+    write(this.ammoRes,String(snap?.reserve ?? 0));
+    const low=!!snap && snap.magMax>0 && snap.mag<=Math.ceil(snap.magMax*0.2);
+    this.ammoEl.classList.toggle('low',low);
+    write(this.ammoStatus,snap?.reloading?'RELOADING':low ?
+      (snap.reserve?'[R] RELOAD':snap.mag?'LAST ROUNDS':'EMPTY · SWITCH WEAPON'):'');
   }
 
   setGrenades(n: number): void {
-    this.grenadeCount.textContent = String(n);
+    write(this.grenadeCount,String(n));
   }
 
   setPerks(perks: HUDPerk[]): void {
@@ -138,6 +150,10 @@ export class HUD {
   }
 
   setPowerUps(powerups: HUDPowerUp[]): void {
+    let key='';
+    for(const pu of powerups) key+=pu.name+pu.color+Math.ceil(pu.remaining);
+    if(this.lastPowerups===key) return;
+    this.lastPowerups=key;
     this.powerupList.replaceChildren();
     for (const pu of powerups) {
       const el = document.createElement('div');
@@ -155,6 +171,8 @@ export class HUD {
   }
 
   setPrompt(text: string | null): void {
+    if(this.lastPrompt===text) return;
+    this.lastPrompt=text;
     if (text) {
       this.promptEl.textContent = text;
       this.promptEl.classList.add('visible');
@@ -165,8 +183,6 @@ export class HUD {
 
   showHitmarker(isHead: boolean): void {
     this.hitmarker.classList.toggle('headshot', isHead);
-    this.hitmarker.classList.remove('show');
-    void this.hitmarker.offsetWidth; // restart animation
     this.hitmarker.classList.add('show');
     this.hitmarkerTimer = 0.15;
   }

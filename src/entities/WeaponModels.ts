@@ -41,7 +41,7 @@ function tube(parent: THREE.Object3D, material: THREE.Material, x: number, y: nu
  * Builds a first-person weapon rig. Weapon points down -Z (forward from camera).
  * Animated parts: slide (fires back), mag (drops on reload), handle (charges on reload).
  */
-export function buildWeaponModel(kind: WeaponModelKind): WeaponRig {
+export function buildWeaponModel(kind: WeaponModelKind,id?:string): WeaponRig {
   const group = new THREE.Group();
   const glowParts: THREE.Mesh[] = [];
   const metal = mat(0x33362f);
@@ -52,6 +52,13 @@ export function buildWeaponModel(kind: WeaponModelKind): WeaponRig {
   let mag: THREE.Object3D;
   let handle: THREE.Object3D;
 
+  if(id==='hammer'){
+    part(group,mat(0x966344),0,0.025,-0.19,0.092,0.084,0.16,'compensator');
+    for(const side of [-1,1]) part(group,dark,side*0.047,0.045,-0.19,0.006,0.015,0.1,'vent');
+  }
+  if(id==='viper'){
+    for(let i=0;i<5;i++) part(group,mat(0x289c89),0,0.02,-0.19-i*0.034,0.105,0.09,0.013,'cooling-fin');
+  }
   switch (kind) {
     case 'pistol': {
       // Frame + grip

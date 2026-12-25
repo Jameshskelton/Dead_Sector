@@ -263,3 +263,24 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #05070a; }
 }
 #mission::first-line { color:#85ffdc; font-weight:bold; }
 @media(max-width:960px){#mission:not(:empty){top:136px;left:12px;font-size:11px;}}
+
+.panel { justify-content:safe center; padding:20px 0; }
+.setting-row { width:min(480px,90vw); }
+.setting-row input[type=checkbox] { accent-color:var(--amber); width:20px; height:20px; }
+:focus-visible { outline:3px solid #98ffdf; outline-offset:4px; }
+#ammo-status { color:#ffda86; font:bold 13px monospace; letter-spacing:1px; min-height:16px; }
+.large-reticle #crosshair .ch-dot {
+  background:#ffef50; transform:scale(2.25); box-shadow:0 0 0 1px #000,0 0 0 2px #fff;
+}
+.steady #hud *, .steady .upgrade-card { animation:none!important; transition:none!important; }
+.steady .points-pop { display:none; }
+.dim-flashes #low-health-vignette, .dim-flashes #hud-health-fill { animation:none!important; }
+.dim-flashes #damage-vignette.active { opacity:0.32; }
+.dim-flashes #low-health-vignette { opacity:0.45; }
+@media(max-width:760px){
+  #hud-top { gap:4px; }
+  .hud-panel { padding:6px 10px; }
+  .hud-label { letter-spacing:1px; }
+  #wave-banner { font-size:24px; letter-spacing:4px; }
+  #hud-prompt { max-width:90vw; white-space:normal; }
+}

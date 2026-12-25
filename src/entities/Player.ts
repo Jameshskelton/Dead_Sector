@@ -42,6 +42,7 @@ export class Player {
   private sprinting = false;
   private stamina = 100;
   private maxStamina = 100;
+  reducedMotion=false;
   private bobPhase = 0;
   private bobAmp = 0;
   health = 100;
@@ -212,6 +213,7 @@ export class Player {
     const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
     const targetAmp = this.grounded && horizSpeed > 0.5 ? Math.min(1, horizSpeed / SPRINT_SPEED) : 0;
     this.bobAmp += (targetAmp - this.bobAmp) * Math.min(1, dt * 8);
+    if(this.reducedMotion) this.bobAmp=0;
     this.bobPhase += dt * (6 + horizSpeed * 1.1);
     const bobY = Math.sin(this.bobPhase * 2) * 0.035 * this.bobAmp;
     const bobX = Math.cos(this.bobPhase) * 0.02 * this.bobAmp;

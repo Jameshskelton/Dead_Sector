@@ -1,6 +1,26 @@
-# DEAD SECTOR 2.5 — Operation Dead Sector
+# DEAD SECTOR 2.8 — Hold the Line
 
 A complete, playable 3D first-person zombie-survival shooter (Call of Duty Zombies feel) built with **Three.js + TypeScript + Vite**. Blocky/low-poly military aesthetic, 100% procedural assets (no downloads, no backend).
+
+## V2.8 settings and combat cues
+
+Settings now include reduced motion, reduced flashes and a larger outlined crosshair. Reduced motion defaults to the browser preference and disables camera bob and idle weapon sway. Reduced flashes suppresses muzzle flashes, temporary blast lighting and lamp flicker. Combat effects and damage indicators remain visible.
+
+The top counter displays seconds until the next wave during breaks. The ammo readout gives a text warning at 20% or below. Mines deal full damage within their 1.6 m trigger radius. Calling pickup on the helipad refills weapon ammunition once.
+
+## Field construction and new modes
+
+Press **B** facing clear level ground. Choose with **1–3** or click a card, or press **Esc** to cancel. Each device deploys 1.8 m ahead. Six may be active. They allow movement through the placement area and expire when spent or on restart.
+
+| Build | Cost | Effect |
+| --- | --- | --- |
+| Razor wire | 350 | Cuts and slows one nearby non-boss enemy at a time for up to 40 hits |
+| Proximity mine | 500 | One grenade blast, including damage to nearby cover |
+| Sentry | 1,250 | Fires 60 rounds at visible enemies within 14 m |
+
+**Siege** starts with 2,000 points. Survive ten waves with 40% more enemies and stronger attacks on barricades for 250 bonus XP. **Nightmare** is endless with 65 starting HP, 25% faster enemies, blackouts and five-second intermissions. Wave XP increases by 50%, rounded down.
+
+The mystery crate can award the Hammer .50 or Viper-45 immediately. Unlock their permanent starting kits at 1,250 XP (Gunslinger) and 2,000 XP (Raider).
 
 ## Operation Dead Sector
 
@@ -103,7 +123,8 @@ Reach the hospital through the north lab exit. The northwest motor pool has a 1,
 | F | Interact (buy door/perk/wall weapon, repair, reforge, crate) |
 | V | Attack with the equipped knife |
 | G | Throw grenade |
-| 1-9 / mouse wheel | Switch weapon |
+| B | Field construction |
+| 1–9, 0, minus / mouse wheel | Switch weapon |
 | Esc | Pause and inspect upgrades, or cancel a reforge choice |
 | 1–3 / R in draft | Pick a card / reroll once for 500 points |
 | F1-F6 | Debug overlay / invulnerability / spawn / advance wave / grant points |
@@ -111,7 +132,7 @@ Reach the hospital through the north lab exit. The northwest motor pool has a 1,
 ## Content
 
 - **Map "Outpost 13"**: courtyard, barracks, armory, damaged lab, underground bunker, generator annex, corridors, rooftops, barricaded windows, vehicles, sandbags, explosive barrels, emergency lighting, lockable doors.
-- **9 weapons**: M9, combat knife, MP5, M4, AK-47, SPAS-12 shotgun, M249 SAW, BAR-12 marksman, XPL-9 plasma (mystery crate).
+- **11 weapons**: M9, Hammer .50, Viper-45, combat knife, MP5, M4, AK-47, SPAS-12 shotgun, M249 SAW, BAR-12 marksman, XPL-9 plasma (mystery crate).
 - **Wave mix**: At least 85% Shamblers. Five slots cover Runner, Armored, Brute, Screamer and a rotating boss. Crawlers are excluded from normal waves.
 - **Weather**: Dusk turns to night by wave 9 or seven minutes of active play, whichever comes first. Rain and fog intensify outside. Take cover indoors.
 - **Endless wave survival** with a 1→30 progression table that continues scaling past wave 30.

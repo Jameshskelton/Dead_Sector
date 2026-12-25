@@ -76,6 +76,16 @@ export const WEAPONS: Record<string, WeaponDef> = {
     reloadTime: 2.6, reserveMax: 60, fireMode: 'hitscan', soundId: 'marksman', price: 3000,
     tracerColor: 0xfff0a0,
   },
+  viper: {
+    id:'viper', name:'VIPER-45', model:'smg', damage:23, pellets:1, magSize:48, rpm:1100,
+    headshotMult:2, recoilKick:0.67, recoilSide:0.011, spreadHip:0.032, spreadAds:0.022,
+    reloadTime:2.1, reserveMax:288, fireMode:'hitscan', soundId:'smg', price:0, tracerColor:0x82ffdb,
+  },
+  hammer: {
+    id:'hammer', name:'HAMMER .50', model:'pistol', damage:145, pellets:1, magSize:6, rpm:165,
+    headshotMult:3.1, recoilKick:5.1, recoilSide:0.024, spreadHip:0.045, spreadAds:0.005,
+    reloadTime:2.3, reserveMax:60, fireMode:'hitscan', soundId:'marksman', price:0, tracerColor:0xff8456,
+  },
   plasma: {
     id: 'plasma', name: 'XPL-9 PLASMA', model: 'plasma', damage: 150, pellets: 1, magSize: 25, rpm: 450,
     headshotMult: 2.0, recoilKick: 2.2, recoilSide: 0.015, spreadHip: 0.03, spreadAds: 0.01,

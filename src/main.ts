@@ -54,7 +54,7 @@ function boot(): void {
   };
 
   const onGameOver = (stats: { wave: number; kills: number; headshots: number; points: number; duration: number; escaped:boolean; banked:number; lost:number }): void => {
-    $('outcome').textContent=stats.escaped ? (game!.operation?.zeroDead?'MISSION COMPLETE':'EXTRACTED') : 'SECTOR OVERRUN';
+    $('outcome').textContent=game!.mode==='siege' && stats.escaped ? 'SIEGE BROKEN' : stats.escaped ? (game!.operation?.zeroDead?'MISSION COMPLETE':'EXTRACTED') : 'SECTOR OVERRUN';
     $('outcome').classList.toggle('danger',!stats.escaped);
     const mm = Math.floor(stats.duration / 60);
     const ss = Math.floor(stats.duration % 60).toString().padStart(2, '0');
@@ -86,8 +86,15 @@ function boot(): void {
 
   // --- Menu wiring ---
   const mode=$<HTMLSelectElement>('mode');
-  mode.onchange=()=>{ $('brief').hidden=mode.value==='endless'; };
-  $('btn-start').addEventListener('click', () => game!.start(mode.value==='operation'));
+  const operationBrief=$('brief').textContent!;
+  mode.onchange=()=>{
+    $('brief').textContent=({
+      siege:'Hold for 10 waves of reinforced assaults. Start with 2,000 points. Press B to build. Earn 250 bonus XP for victory.',
+      nightmare:'65 starting HP. Faster infected, rolling blackouts and five seconds between waves. Earn 1.5× wave XP.',
+      endless:'Survive as long as possible. Press B to build defenses anywhere on clear level ground.',
+    } as Record<string,string>)[mode.value] ?? operationBrief;
+  };
+  $('btn-start').addEventListener('click', () => game!.start(mode.value as Game['mode']));
   $('btn-settings').addEventListener('click', () => setPanels('settings'));
   $('btn-controls').addEventListener('click', () => setPanels('controls'));
   $('btn-scores').addEventListener('click', () => {
@@ -140,6 +147,14 @@ function boot(): void {
   volSfx.addEventListener('input', () => { game!.settingsStoreSet('sfxVolume', parseFloat(volSfx.value)); game!.applySettings(); });
   grain.addEventListener('change', () => { game!.settingsStoreSet('filmGrain', grain.checked); game!.applySettings(); });
 
+  for(const key of ['reducedMotion','reducedFlashes','largeReticle'] as const){
+    const box=$<HTMLInputElement>(key);
+    box.checked=game!.settings[key];
+    box.onchange=()=>{
+      game!.settingsStoreSet(key,box.checked);
+      game!.applySettings();
+    };
+  }
   syncSettingsUI();
 
   $('btn-settings-back').addEventListener('click', () => {

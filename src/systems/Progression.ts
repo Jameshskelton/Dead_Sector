@@ -72,6 +72,8 @@ export const kits = [
   {name:'Patrol', weapon:'m9', xp:0, detail:'M9 · 60 reserve · 2 grenades'},
   {name:'Recon', weapon:'mp5', xp:250, detail:'MP5 · 30 reserve · 1 grenade'},
   {name:'Breacher', weapon:'shotgun', xp:750, detail:'SPAS-12 · 16 reserve · 1 grenade'},
+  {name:'Gunslinger',weapon:'hammer',xp:1250,detail:'Hammer .50 · 18 reserve · 1 grenade'},
+  {name:'Raider',weapon:'viper',xp:2000,detail:'Viper-45 · 96 reserve · 1 grenade'},
 ];
 
 export class Career {

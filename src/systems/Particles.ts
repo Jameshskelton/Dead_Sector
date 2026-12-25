@@ -276,7 +276,9 @@ export class ParticleSystem {
     this.flashLight(x, 1.5, z, 0x66aaff, 0.3, 20);
   }
 
+  reducedFlashes=false;
   private flashLight(x: number, y: number, z: number, color: number, life: number, peak: number): void {
+    if(this.reducedFlashes) return;
     const slot = this.lightPool.find((l) => l.life <= 0) ?? this.lightPool[0];
     slot.light.position.set(x, y, z);
     slot.light.color.setHex(color);

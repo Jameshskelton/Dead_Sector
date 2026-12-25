@@ -27,6 +27,11 @@ export class NavigationGrid {
   readonly dirX: Float32Array;
   readonly dirZ: Float32Array;
   private dirty = true;
+  private source = -1;
+  private settled:Uint8Array;
+  // Reuse parallel heap storage instead of allocating a tuple per relaxation.
+  private heapCost:number[]=[];
+  private heapCell:number[]=[];
 
   constructor(minX: number, minZ: number, maxX: number, maxZ: number) {
     this.minX = minX;
@@ -34,6 +39,7 @@ export class NavigationGrid {
     this.cols = Math.ceil((maxX - minX) / CELL_SIZE);
     this.rows = Math.ceil((maxZ - minZ) / CELL_SIZE);
     const n = this.cols * this.rows;
+    this.settled = new Uint8Array(n);
     this.blocked = new Uint8Array(n);
     this.cost = new Float32Array(n).fill(1);
     this.dist = new Float64Array(n).fill(IMPASSABLE);
@@ -127,7 +133,8 @@ export class NavigationGrid {
   /** Dijkstra from the cell nearest (px, pz). O(cells log cells), called sparingly. */
   computeFlow(px: number, pz: number): void {
     const start = this.nearestFreeCell(px, pz);
-    if (start < 0) return;
+    if (start < 0 || (!this.dirty && this.source===start)) return;
+    this.source=start;
     const { dist, cost, cols, rows, blocked } = this;
     dist.fill(IMPASSABLE);
     this.dirX.fill(0);
@@ -137,47 +144,44 @@ export class NavigationGrid {
     // Settled cells are final: once popped, dist is optimal. Skipping stale
     // entries by settled-flag avoids the Float32 rounding cascade that
     // previously made every relaxation "improve" and push duplicates.
-    const settled = new Uint8Array(cols * rows);
-
-    // Binary min-heap of (cost, index)
-    const heap: Array<[number, number]> = [[0, start]];
-    const push = (c: number, i: number): void => {
-      heap.push([c, i]);
-      let j = heap.length - 1;
-      while (j > 0) {
-        const p = (j - 1) >> 1;
-        if (heap[p][0] <= heap[j][0]) break;
-        [heap[p], heap[j]] = [heap[j], heap[p]];
-        j = p;
+    const {settled, heapCost, heapCell}=this;
+    settled.fill(0);
+    let size=1;
+    heapCost[0]=0;
+    heapCell[0]=start;
+    const push=(value:number,cell:number)=>{
+      let child=size++;
+      while(child>0){
+        const parent=(child-1)>>1;
+        if(heapCost[parent]<=value) break;
+        heapCost[child]=heapCost[parent];
+        heapCell[child]=heapCell[parent];
+        child=parent;
       }
-    };
-    const pop = (): [number, number] => {
-      const top = heap[0];
-      const last = heap.pop()!;
-      if (heap.length > 0) {
-        heap[0] = last;
-        let j = 0;
-        for (;;) {
-          const l = 2 * j + 1;
-          const r = l + 1;
-          let m = j;
-          if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
-          if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
-          if (m === j) break;
-          [heap[m], heap[j]] = [heap[j], heap[m]];
-          j = m;
-        }
-      }
-      return top;
+      heapCost[child]=value;
+      heapCell[child]=cell;
     };
 
-    while (heap.length > 0) {
-      const [d, i] = pop();
+    while(size>0){
+      const d=heapCost[0],i=heapCell[0];
+      const lastCost=heapCost[--size],lastCell=heapCell[size];
+      let parent=0;
+      while(parent*2+1<size){
+        let child=parent*2+1;
+        if(child+1<size && heapCost[child+1]<heapCost[child]) child++;
+        if(heapCost[child]>=lastCost) break;
+        heapCost[parent]=heapCost[child];
+        heapCell[parent]=heapCell[child];
+        parent=child;
+      }
+      heapCost[parent]=lastCost;
+      heapCell[parent]=lastCell;
       if (settled[i] || d !== dist[i]) continue;
       settled[i] = 1;
       const cx = i % cols;
       const cz = (i - cx) / cols;
-      for (const [dx, dz, w] of NEIGHBORS) {
+      for (let k=0;k<NEIGHBORS.length;k++) {
+        const step=NEIGHBORS[k], dx=step[0], dz=step[1], w=step[2];
         const nx = cx + dx;
         const nz = cz + dz;
         if (nx < 0 || nx >= cols || nz < 0 || nz >= rows) continue;
@@ -204,7 +208,8 @@ export class NavigationGrid {
       let bestW = Infinity;
       let bx = 0;
       let bz = 0;
-      for (const [ddx, ddz] of NEIGHBORS) {
+      for (let k=0;k<NEIGHBORS.length;k++) {
+        const step=NEIGHBORS[k], ddx=step[0], ddz=step[1];
         const mx = cx + ddx;
         const mz = cz + ddz;
         if (mx < 0 || mx >= cols || mz < 0 || mz >= rows) continue;
@@ -216,7 +221,7 @@ export class NavigationGrid {
         bz = ddz;
       }
       if (bx !== 0 || bz !== 0) {
-        const len = Math.hypot(bx, bz);
+        const len = bx && bz ? Math.SQRT2 : 1;
         this.dirX[i] = bx / len;
         this.dirZ[i] = bz / len;
       }
@@ -299,7 +304,8 @@ export class NavigationGrid {
     const cx = i % this.cols;
     const cz = (i - cx) / this.cols;
     let nextAtBarricade = false;
-    for (const [ddx, ddz] of NEIGHBORS) {
+    for (let k=0;k<NEIGHBORS.length;k++) {
+        const step=NEIGHBORS[k], ddx=step[0], ddz=step[1];
       const mx = cx + ddx;
       const mz = cz + ddz;
       if (mx >= 0 && mx < this.cols && mz >= 0 && mz < this.rows && this.cost[mz * this.cols + mx] >= BARRICADE_COST * 0.9) {

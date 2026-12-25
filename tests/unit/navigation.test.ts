@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { NavigationGrid } from '../../src/systems/Navigation';
+import { describe, it, expect, vi } from 'vitest';
+import { IMPASSABLE, NavigationGrid } from '../../src/systems/Navigation';
 
 describe('NavigationGrid flow field', () => {
   it('routes toward the player in open space', () => {
@@ -36,4 +36,25 @@ describe('NavigationGrid flow field', () => {
     const s = nav.sample(0, -5);
     expect(s).not.toBeNull();
   });
+});
+it('reuses a stationary flow field and invalidates it for geometry, cost and movement',()=>{
+  const nav=new NavigationGrid(-6,-6,6,6);
+  const box={minX:1,maxX:2,minY:0,maxY:1,minZ:0,maxZ:1};
+  const index=nav.cellIndex(1.5,0.3);
+  nav.computeFlow(0.1,0.1);
+  const base=nav.dist[index];
+  const fill=vi.spyOn(nav.dist,'fill');
+  nav.computeFlow(0.2,0.2);
+  expect(fill).not.toHaveBeenCalled();
+  nav.markCost(box,8);
+  nav.computeFlow(0.2,0.2);
+  expect(nav.dist[index]).toBeGreaterThan(base);
+  nav.markBlocked(box);
+  nav.computeFlow(0.2,0.2);
+  expect(nav.dist[index]).toBe(IMPASSABLE);
+  nav.markBlocked(box,false);
+  nav.computeFlow(0.2,0.2);
+  expect(nav.dist[index]).toBe(base);
+  nav.computeFlow(1.5,0.3);
+  expect(nav.dist[index]).toBe(0);
 });

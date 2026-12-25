@@ -136,7 +136,7 @@ export class WeaponSystem {
     this.recoilMult = 1;
     const initial = WEAPONS[start];
     this.owned = [
-      { def: initial, mag: initial.magSize, reserve: start === 'mp5' ? 30 : start === 'shotgun' ? 16 : 60, tier: 0 },
+      { def: initial, mag: initial.magSize, reserve: start==='hammer'?18:start==='viper'?96:start === 'mp5' ? 30 : start === 'shotgun' ? 16 : 60, tier: 0 },
       { def: WEAPONS.knife, mag: 0, reserve: 0, tier: 0 },
     ];
     this.currentIndex = 0;
@@ -163,7 +163,7 @@ export class WeaponSystem {
     }
     let rig = this.rigs.get(weaponId);
     if (!rig) {
-      rig = buildWeaponModel(WEAPONS[weaponId].model);
+      rig = buildWeaponModel(WEAPONS[weaponId].model,weaponId);
       this.rigs.set(weaponId, rig);
     }
 
@@ -255,6 +255,7 @@ export class WeaponSystem {
       mag: w.mag,
       reserve: w.reserve,
       magMax: this.scaledMagSize(w),
+      reloading:this.reloadTimer>0,
       ads: this.adsT > 0.5,
       weaponId: w.def.id,
       tier: w.tier,
@@ -266,7 +267,7 @@ export class WeaponSystem {
     this.collisionRef = collision;
     if (input.wheel?.delta) this.cycleWeapon(Math.sign(input.wheel.delta));
     for (let i=0;i<this.owned.length;i++) {
-      if (input.pressed('Digit'+(i+1))) this.switchTo(i);
+      if (input.pressed(i===10?'Minus':'Digit'+((i+1)%10))) this.switchTo(i);
     }
     const w = this.current;
     if (!w) return;
@@ -609,7 +610,8 @@ export class WeaponSystem {
 
     // Bob from movement
     const speed = Math.hypot(player.vel.x, player.vel.z);
-    const bob = player.grounded ? Math.sin(performance.now() * 0.012 * (1 + speed * 0.3)) * 0.004 * Math.min(1, speed / 5) : 0;
+    if(player.reducedMotion) this.swayX=this.swayY=0;
+    const bob = player.grounded && !player.reducedMotion ? Math.sin(performance.now() * 0.012 * (1 + speed * 0.3)) * 0.004 * Math.min(1, speed / 5) : 0;
 
     // Position: hip vs ADS
     const hipPos = new THREE.Vector3(0.16, -0.19, -0.32);

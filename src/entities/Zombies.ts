@@ -185,7 +185,8 @@ export class ZombieSystem {
   private callbacks: ZombieCallbacks;
   private scene: THREE.Scene;
   private animDistance = 60;
-  private sepGrid = new Map<string, number[]>();
+  private buckets:Zombie[][]=[];
+  private sepGrid = new Map<number, Zombie[]>();
 
   constructor(callbacks: ZombieCallbacks, scene: THREE.Scene) {
     this.callbacks = callbacks;
@@ -395,6 +396,18 @@ export class ZombieSystem {
     this.sepGrid.clear();
   }
 
+  nearestVisible(p:THREE.Vector3,range:number,world:CollisionWorld,skipBoss:boolean) {
+    let best:Zombie | undefined;
+    for(const z of this.zombies) {
+      if(!z.active || z.state==='dying' || (skipBoss && z.def.isBoss)) continue;
+      const d=z.pos.distanceTo(p);
+      if(d>=range || !world.clearSegment(p.x,p.y+0.85,p.z,z.pos.x-p.x,z.pos.y-p.y,z.pos.z-p.z)) continue;
+      best=z;
+      range=d;
+    }
+    return best;
+  }
+
   getHitboxes(): HitboxEntry[] {
     const out: HitboxEntry[] = [];
     for (const z of this.zombies) {
@@ -419,14 +432,20 @@ export class ZombieSystem {
     barricadeBoxes: Array<{ id: string; box: AABB; alive: boolean }>;
     time: number;
   }): void {
-    // Build separation grid
+    // Arena spans fewer than 1024 cells per axis. Pool occupied buckets
+    // and store references so neighbor lookup never scans the entire horde.
     this.sepGrid.clear();
-    for (const z of this.zombies) {
-      if (!z.active || z.state === 'dying') continue;
-      const key = `${Math.floor(z.pos.x / SEP_CELL)},${Math.floor(z.pos.z / SEP_CELL)}`;
-      const arr = this.sepGrid.get(key);
-      if (arr) arr.push(z.id);
-      else this.sepGrid.set(key, [z.id]);
+    let used=0;
+    for(const z of this.zombies){
+      if(!z.active || z.state==='dying') continue;
+      const key=Math.floor(z.pos.x/SEP_CELL)+1024*Math.floor(z.pos.z/SEP_CELL);
+      let bucket=this.sepGrid.get(key);
+      if(!bucket){
+        bucket=this.buckets[used++] ??= [];
+        bucket.length=0;
+        this.sepGrid.set(key,bucket);
+      }
+      bucket.push(z);
     }
 
     for (const z of this.zombies) {
@@ -639,12 +658,10 @@ export class ZombieSystem {
     const cz = Math.floor(z.pos.z / SEP_CELL);
     for (let ox = -1; ox <= 1; ox++) {
       for (let oz = -1; oz <= 1; oz++) {
-        const arr = this.sepGrid.get(`${cx + ox},${cz + oz}`);
+        const arr = this.sepGrid.get(cx+ox+1024*(cz+oz));
         if (!arr) continue;
-        for (const otherId of arr) {
-          if (otherId === z.id) continue;
-          const other = this.zombies.find((zz) => zz.id === otherId);
-          if (!other || !other.active || other.state === 'dying') continue;
+        for (const other of arr) {
+          if (other===z || !other.active || other.state==='dying') continue;
           const sx = z.pos.x - other.pos.x;
           const sz = z.pos.z - other.pos.z;
           const d2 = sx * sx + sz * sz;

@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { WEAPONS, STARTING_WEAPONS, REFORGE_TIERS, reforgeStats } from '../../src/entities/weapons';
 
 describe('weapons definitions', () => {
-  it('has exactly 9 weapons', () => {
-    expect(Object.keys(WEAPONS)).toHaveLength(9);
+  it('has exactly 11 weapons', () => {
+    expect(Object.keys(WEAPONS)).toHaveLength(11);
   });
 
   it('every weapon has required fields', () => {

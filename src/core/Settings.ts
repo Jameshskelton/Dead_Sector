@@ -8,6 +8,9 @@ export interface Settings {
   musicVolume: number;
   sfxVolume: number;
   filmGrain: boolean;
+  reducedMotion:boolean;
+  reducedFlashes:boolean;
+  largeReticle:boolean;
 }
 
 export interface ScoreEntry {
@@ -30,6 +33,9 @@ export const DEFAULT_SETTINGS: Settings = {
   musicVolume: 0.5,
   sfxVolume: 0.9,
   filmGrain: true,
+  reducedMotion:false,
+  reducedFlashes:false,
+  largeReticle:false,
 };
 
 export interface GraphicsProfile {
@@ -83,11 +89,13 @@ export class SettingsStore {
 
   private loadSettings(): Settings {
     try {
+      const defaults={...DEFAULT_SETTINGS,reducedMotion:globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false};
       const raw = localStorage.getItem(SETTINGS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<Settings>;
-        return { ...DEFAULT_SETTINGS, ...parsed };
+        return { ...defaults, ...parsed };
       }
+      return defaults;
     } catch {
       /* corrupted storage — fall through to defaults */
     }
