@@ -1,6 +1,8 @@
 export type GraphicsPreset = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface Settings {
+  difficulty: 'story' | 'normal' | 'hard' | 'nightmare';
+  modifiers: string[];
   sensitivity: number;
   fov: number;
   graphics: GraphicsPreset;
@@ -30,6 +32,7 @@ const SETTINGS_KEY = 'deadsector.settings.v1';
 const SCORES_KEY = 'deadsector.scores.v1';
 
 export const DEFAULT_SETTINGS: Settings = {
+  difficulty: 'normal', modifiers: [],
   sensitivity: 1.0,
   fov: 80,
   graphics: 'high',

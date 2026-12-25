@@ -15,6 +15,7 @@ import {Transmission} from './systems/Transmission';
 import {safeRoomAt} from './systems/SafeRooms';
 import {Radio, CHAPTER_LINES, type Speaker} from './systems/Radio';
 import {HorrorDirector} from './systems/HorrorEvents';
+import {rankScore} from './systems/Stats';
 import {CampaignSave} from './core/CampaignSave';
 import { Operation,pad,chapters,chapter,objectives,recordings } from './systems/Operation';
 import { MissionMarkers } from './world/MissionMarkers';
@@ -519,7 +520,10 @@ export class Game {
   start(mode:GameMode='operation',seed=freshSeed(this.runSeed),plus=false): void {
     this.attempt=Date.now()+'-'+Math.random();
     this.paid=0;
-    this.session=new GameSession(mode,seed,plus&&mode==='operation'&&this.campaign.unlocked);
+    this.session=new GameSession(mode,seed,plus&&mode==='operation'&&this.campaign.unlocked,this.settings.difficulty,this.settings.modifiers as import('./systems/Modifiers').ModifierId[]);
+    if (this.session.modifiers.includes('blackout')) this.audio.setVolumes(this.settings.masterVolume,this.settings.musicVolume,this.settings.sfxVolume,this.settings.ambienceVolume,true);
+    if (this.session.modifiers.includes('realism')) this.missionHud.style.display='none'; else this.missionHud.style.display='';
+    this.horror.reset();
     this.transmission.reset();
     this.sites.reset(!!this.session.pack,this.session.random.loot);
     this.packStatus.textContent='';
@@ -814,6 +818,7 @@ export class Game {
       headshots: this.headshots,
       points: this.points,
       duration: this.session.elapsed,
+      rank: rankScore({ kills: this.kills, headshots: this.headshots, duration: this.session.elapsed, tapes: this.operation?.tapes.length ?? 0 }),
     };
     saveScore({
       wave: stats.wave, kills: stats.kills, headshots: stats.headshots,
@@ -1404,7 +1409,7 @@ export class Game {
   private handlePlayerDeath(): void {
     this.zombies.grab.release();
     this.hud.showGrab(null);
-    if (this.perksOwned.has('last_stand') && !this.reviveUsed) {
+    if (this.perksOwned.has('last_stand') && !this.reviveUsed && !this.session.modifiers.includes('one-life')) {
       this.reviveUsed = true;
       this.player.setMaxHealth(this.player.maxHealth);
       this.player.health = 50;

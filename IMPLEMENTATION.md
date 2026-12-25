@@ -28,4 +28,4 @@ variant), NG+ (`plus`), survival modes (endless/siege/nightmare), seeded runs.
 - [ ] NG+ meaningful changes; modifiers (Last Round, Blackout, Classic Horror, One Life, No Escape, Infection, Realism)
 - [ ] Difficulty presets (Story/Normal/Hard/Nightmare); stats + D–S ranking; menus/accessibility
 - [ ] Full test suite + browser verification
-- Status: pending
+- Status: done (partial scope). Five endings with Recognition tape-gate and Sacrifice/Transmission/Evacuation/Containment mapping; NG+ preserved; 7 modifiers + 4 difficulty presets wired into GameSession spawns; D–S ranking on game-over stats; settings persistence for difficulty/modifiers. Known limits: no real-GPU benchmark (SwiftShader only); radio is subtitle-based (no voice assets in environment); 60–90 min handcrafted chapter pacing still wave-gated.

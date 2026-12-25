@@ -7,6 +7,7 @@ import {Approaches} from '../systems/Approaches';
 import {RunSkills} from '../systems/Progression';
 import {composeWave} from '../systems/Waves';
 import {bossFor,patientZero} from '../systems/Bosses';
+import {hpScale,speedScale,filterClassic,type Difficulty,type ModifierId} from '../systems/Modifiers';
 
 export type GameMode='operation'|'endless'|'siege'|'nightmare';
 
@@ -27,7 +28,10 @@ export class GameSession {
   elapsed=0;
   queue:string[]=[];
 
-  constructor(readonly mode:GameMode,readonly seed:number,readonly plus=false){
+  readonly difficulty: Difficulty = 'normal';
+  readonly modifiers: ModifierId[] = [];
+  constructor(readonly mode:GameMode,readonly seed:number,readonly plus=false,difficulty: Difficulty = 'normal',modifiers: ModifierId[] = []){
+    this.difficulty = difficulty; this.modifiers = modifiers;
     this.random=runStreams(seed);
     this.director=new Director(this.random.director);
     this.approaches=new Approaches(this.random.approaches);
@@ -51,14 +55,14 @@ export class GameSession {
     const density=this.operation && this.wave>10 ? (this.boss?.name ? .72 : .9) : 1;
     const count=Math.ceil(base*density*(this.mode==='siege'?1.4:this.plus?1.12:1));
     this.queue=composeWave(this.wave,count,this.director.encounter,this.random.waves);
+    if (this.modifiers.includes('classic-horror')) this.queue = filterClassic(this.queue);
   }
 
   nextSpawn(){
     const id=this.queue[this.queue.length-1];
     if(!id) return;
     const rush=this.director.encounter==='Stampede' && id==='shambler';
-    const hp=Math.min(2,1+this.wave*.025);
-    const speed=Math.min(1.32,1+this.wave*.01)*(rush?1.28:1)*(this.mode==='nightmare'?1.25:1);
-    return {id,hp:hp*(this.plus?1.18:1),speed:speed*(this.plus?1.08:1),spec:this.boss};
+    const difficulty=this.mode==='nightmare' ? 'nightmare' : this.difficulty;
+    return {id,hp:hpScale(difficulty,this.wave,this.plus),speed:speedScale(difficulty,this.wave,rush,this.plus),spec:this.boss};
   }
 }

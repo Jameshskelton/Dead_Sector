@@ -20,7 +20,10 @@ export class Operation {
   tapes:number[]=[];
   choice:'carrier'|'ashes'|'silence'='carrier';
   ending(escaped:boolean):Ending{
-    return !escaped?'lost':!this.zeroDead?'retreat':this.choice;
+    if (!escaped) return 'lost';
+    if (!this.zeroDead) return 'retreat';
+    if (this.choice === 'silence') return this.tapes.length === 3 ? 'silence' : 'carrier';
+    return this.choice;
   }
   step=0;
   bonus=0;
@@ -87,10 +90,10 @@ export const recordings=[
 ];
 
 export const endings={
-  lost:['Signal lost','The outpost goes quiet. At 18:42 tomorrow, dispatch will receive your distress call.'],
-  retreat:['Last seat','You clear the fence. A second rescue crew answers a call from the abandoned ward.'],
-  carrier:['Carrier','The sample is sealed in the cargo hold. From inside the case, your pilot asks for landing clearance.'],
-  ashes:['Scorched earth','The last copy burns on the roof. Command denies the outpost ever existed. No one comes looking for the missing.'],
-  silence:['Dead air','Three voices cancel the carrier. For the first time all night, the pilot answers in his own voice. “You can let go now.”']
+  lost:['Containment','The outpost goes quiet. At 18:42 tomorrow, dispatch will receive your distress call.'],
+  retreat:['Evacuation','You clear the fence. A second rescue crew answers a call from the abandoned ward.'],
+  carrier:['Transmission','The sample is sealed in the cargo hold. From inside the case, your pilot asks for landing clearance.'],
+  ashes:['Sacrifice','The last copy burns on the roof. Command denies the outpost ever existed. No one comes looking for the missing.'],
+  silence:['Recognition','Three voices cancel the carrier. For the first time all night, the pilot answers in his own voice. “You can let go now.”']
 };
 export type Ending=keyof typeof endings;
