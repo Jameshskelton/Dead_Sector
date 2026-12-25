@@ -60,7 +60,7 @@ function outfit(z:Zombie,spec:BossSpec) {
   return plates;
 }
 
-type Action = 'hunt'|'aim'|'charge'|'stunned'|'slam'|'volley'|'seed';
+type Action = 'hunt'|'aim'|'charge'|'stunned'|'slam'|'volley'|'seed'|'manifest';
 export class BossFight {
   private plates?:THREE.Group;
   private line = new THREE.Mesh(cube,new THREE.MeshBasicMaterial({color:0xff6139,transparent:true,opacity:0.48,depthWrite:false}));
@@ -80,6 +80,7 @@ export class BossFight {
   private cooldown = 0;
   private nestLife = 0;
   private phase = 1;
+  private manifestCd = 0;
   private actor?:Zombie;
   private spec:BossSpec = bosses[0];
   private action:Action = 'hunt';
@@ -113,7 +114,7 @@ export class BossFight {
     if (!z) return null;
     const warning:Record<Action,string>={
       aim:'CHARGE  /  SIDESTEP',charge:'CHARGING',stunned:'STUNNED  /  SHOOT THE BACK',
-      slam:'SLAM  /  LEAVE THE RING',volley:'ACID  /  MOVE',seed:'NESTS FORMING',
+      slam:'SLAM  /  LEAVE THE RING',volley:'ACID  /  MOVE',seed:'NESTS FORMING',manifest:'MANIFESTATION  /  RADIO DISTORTION',
       hunt:this.nests.some(n=>n.hp>0) ? 'DESTROY VIOLET NESTS' :
         this.phase===3 ? 'ENRAGED  /  TRIPLE VOLLEY' : this.phase===2 ? 'ARMOR SHATTERED' : this.spec.hint,
     };
@@ -180,6 +181,7 @@ export class BossFight {
       }
     }
     this.cooldown-=dt;
+    this.manifestCd-=dt;
     this.timer-=dt;
     const delta=player.clone().sub(z.pos);
     const distance=delta.length();
@@ -198,6 +200,9 @@ export class BossFight {
         this.line.position.copy(z.pos).addScaledVector(this.heading,8);
         this.line.position.y+=0.06;
         this.line.rotation.y=z.yaw;
+      } else if (this.spec===patientZero && this.phase===3 && this.manifestCd<=0) {
+        this.action='manifest';
+        this.ring.visible=true; this.ring.position.copy(z.pos); this.ring.position.y+=0.06;
       } else if (this.spec===bosses[1] && this.nestLife<=0) {
         this.action='seed';
       } else if ((this.spec===bosses[2] || this.spec===patientZero) && distance<5.8) {
@@ -232,7 +237,15 @@ export class BossFight {
         this.timer=16/13;
         return true;
       }
-      if(this.action==='slam') {
+      if(this.action==='manifest') {
+        this.manifestCd=6;
+        const from=z.pos.clone().setY(z.pos.y+1.8);
+        for(let i=0;i<5;i++) {
+          const offset=i-2;
+          events.onSpit(from,new THREE.Vector3(this.target.x+this.heading.z*offset*1.6,
+            this.target.y+1,this.target.z-this.heading.x*offset*1.6));
+        }
+      } else if(this.action==='slam') {
         events.onSmash?.(z.pos,5,300);
         if(distance<=5 && world.clearSegment(z.pos.x,z.pos.y+1,z.pos.z,delta.x,delta.y,delta.z))
           events.onAttackPlayer(z.id,42,z.pos.x,z.pos.z);

@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { bossFor, bosses, type BossSpec } from '../../src/systems/Bosses';
+import { bossFor, bosses, patientZero, type BossSpec } from '../../src/systems/Bosses';
 import { composeWave } from '../../src/systems/Waves';
 import { waveSize } from '../../src/systems/Director';
 import { NavigationGrid } from '../../src/systems/Navigation';
@@ -114,4 +114,11 @@ it('allows a player to escape a slam while nearby cover is destroyed',()=>{
   step(75);
   expect(smash).toHaveBeenCalledOnce();
   expect(attack).not.toHaveBeenCalled();
+});
+
+it('Patient Zero is a distinct encounter, not a recolored Abomination', () => {
+  expect(patientZero.name).toBe('Patient Zero');
+  expect(patientZero.hp).toBeGreaterThan(bosses[2].hp);
+  expect(patientZero.color).not.toBe(bosses[2].color);
+  expect(patientZero.speed).not.toBe(bosses[2].speed);
 });
