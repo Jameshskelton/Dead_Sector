@@ -13,6 +13,8 @@ import { freshSeed } from './core/SeededRandom';
 import { FrameProfiler } from './core/FrameProfiler';
 import {Transmission} from './systems/Transmission';
 import {safeRoomAt} from './systems/SafeRooms';
+import {Radio, CHAPTER_LINES, type Speaker} from './systems/Radio';
+import {HorrorDirector} from './systems/HorrorEvents';
 import {CampaignSave} from './core/CampaignSave';
 import { Operation,pad,chapters,chapter,objectives,recordings } from './systems/Operation';
 import { MissionMarkers } from './world/MissionMarkers';
@@ -907,6 +909,13 @@ export class Game {
       fl.light.intensity *= 1 - 0.96 * blackout;
       fl.light.userData.lens.color.copy(fl.light.color).multiplyScalar(fl.light.intensity / base);
     }
+    this.radio.update(dt);
+    this.horrorTimer -= dt;
+    if (this.phase === 'playing' && this.horrorTimer <= 0) {
+      this.horrorTimer = 4;
+      const ev = this.horror.tryFire({ chapter: chapter(this.wave), inSafeRoom: !!safeRoomAt(this.player.x, this.player.z) }, () => Math.random());
+      if (ev) { this.audio.play(ev.cue); this.hud.showKillfeed(ev.message, '#e8d7ff'); }
+    }
     this.particles.update(dt);
     this.hud.update(dt);
     if(activeDt>0)this.audio.update(activeDt,this.player.health,{
@@ -1100,6 +1109,9 @@ export class Game {
     if(!this.operation)return;
     this.operation.message=message;
     this.operation.messageTime=8;
+    const prefix = message.split(' / ')[0];
+    const speaker: Speaker = prefix==='COMMAND' ? 'command' : prefix==='MERCER' ? 'mercer' : 'echo';
+    this.radio.say(speaker, message, prefix==='COMMAND' ? 2 : 1);
     this.audio.play('radio');
   }
 
@@ -1149,6 +1161,9 @@ export class Game {
   }
 
   private safeRoomFlag = false;
+  private radio = new Radio();
+  private horror = new HorrorDirector();
+  private horrorTimer = 0;
   private updateWaves(dt: number): void {
     // Safe rooms: no spawning, no wave start, checkpoint on entry.
     const room = safeRoomAt(this.player.x, this.player.z);
@@ -1217,7 +1232,12 @@ export class Game {
     this.session.beginWave(this.situation());
     if(this.operation){
       this.transmission.schedule(this.wave,this.session.random.events);
-      if(this.wave%5===1)this.broadcast('CONTROL / '+chapters[chapter(this.wave)][1]);
+      if(this.wave%5===1){
+        this.broadcast('CONTROL / '+chapters[chapter(this.wave)][1]);
+        const lines = CHAPTER_LINES[chapter(this.wave)];
+        if (lines?.mercer) this.radio.say('mercer', lines.mercer, 1);
+        if (lines?.echo) this.radio.say('echo', lines.echo, 1);
+      }
     }
     if (this.operation && this.wave===6) {
       // Keep the mandatory generator accessible even after spending all credits.
