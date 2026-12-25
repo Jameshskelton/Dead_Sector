@@ -8,6 +8,17 @@ export const firearms:Record<string,[number,number,number,number]>={
   rifle:[136,7400,.162,.052],ak:[108,4500,.195,.069],lmg:[98,5600,.215,.058],
   shotgun:[84,3300,.32,.31],marksman:[91,6800,.38,.235],hammer:[112,4900,.275,.133]
 };
+export const shotIds = [...Object.keys(firearms),'plasma'];
+export const shotDuration = .85;
+export const vocalProfiles:Record<string,[number,number,number,number,number]>={
+  // fundamental, length, first and second formants, aspiration
+  groan:[85,.96,428,1010,.11], runner:[145,.49,678,1580,.33],
+  crawler:[112,.76,555,1850,.46], armored:[76,1.08,334,810,.19],
+  brute:[56,1.34,320,783,.15], boss:[48,1.74,297,686,.21],
+  screamer:[184,.89,616,1670,.24], scream:[265,1.41,733,1560,.15],
+  zombie_attack:[142,.396,467,1230,.36], wake:[71,1.23,364,1070,.28],
+  grab:[101,.62,520,1300,.42], pain:[159,.34,759,1340,.32],
+};
 const floors={wood:[163,495],tile:[402,2100],metal:[315,1060],concrete:[123,770]};
 export type Surface=keyof typeof floors;
 
@@ -48,23 +59,33 @@ export function renderCue(id:string,variant=0){
   const gun=firearms[id];
   if(gun){
     const [base,cut,tail,action]=gun;
-    burst(0,.045,9800,.87);
-    burst(.003,tail,cut,1.06);
-    burst(.011,tail*1.74,940,.87);
-    tone(0,tail*1.14,base*2.4,base*.58,.59);
-    if(id==='shotgun'||id==='marksman'){
-      burst(.022,.23,3300,.63);
-      tone(.026,.29,95,46,.35);
+    // The first pressure wave is bipolar. Follow it with a turbulent low end
+    // and short, uneven reflections, leaving the room tail to the live bus.
+    const weight=145/base;
+    layer(0,.052,t=>{
+      const x=t*base*5;
+      return 1.65*(1-x)*exp(-x*.77);
+    });
+    burst(0,.029,9800,.96);
+    burst(.002,tail,cut,1.05);
+    burst(.006,tail*1.92,870,1.27);
+    tone(.001,tail*1.1,base*1.78,base*.59,.55);
+    tone(.009,tail*1.28,base*.78,base*.42,.23*weight);
+    for(let j=0;j<6;j++){
+      const delay=.017+j*.016+Math.abs(noise())*.012;
+      burst(delay,tail*.86,2600-j*305,.34/(1+j*.35));
     }
-    latch(action,.24);
-    if(id==='shotgun')latch(action+.163,.29);
-    // A scattered return from the far wall and a lighter casing bounce.
-    burst(.074+variant*.009,tail*1.34,1580,.168);
-    if(id!=='viper'&&id!=='smg'){
-      const at=.27+variant*.049;
-      metal(at,2740+317*variant,.038);
-      metal(at+.08+variant*.015,3310,.016);
+    if(id==='shotgun'||id==='marksman'||id==='hammer'){
+      burst(.015,.26,3200,.67);
+      tone(.021,.3,97,43,.35);
     }
+    if(id==='lmg'){metal(.032,481,.22);metal(.079,1270,.12);}
+    if(id==='ak')metal(.023,751,.16);
+    latch(action,.25);
+    if(id==='shotgun')latch(action+.144,.34);
+    const at=.275+variant*.043;
+    metal(at,2740+317*variant,.073);
+    metal(at+.08+variant*.015,3310,.033);
   }else if(id.startsWith('step_')){
     const surface=id.slice(5) as Surface;
     const [a,b]=floors[surface];
@@ -75,24 +96,25 @@ export function renderCue(id:string,variant=0){
     else tone(.016,.095,b,b*.74,.042);
     if(surface==='wood')tone(.058,.168,292,225,.052);
     if(surface==='concrete')for(let j=0;j<7;j++)burst(.07+j*.013,.021,4600,.051);
-  }else if(['groan','scream','zombie_attack'].includes(id)){
-    const scream=id==='scream',attack=id==='zombie_attack';
-    const duration=scream?1.41:attack ? 0.396:.89+variant*.175;
+  }else if(vocalProfiles[id]){
+    const scream=id==='scream',attack=['zombie_attack','grab','pain'].includes(id);
+    const [fundamental,length,first,second,air]=vocalProfiles[id];
+    const duration=length*(.92+variant*.08);
     let phase=0,breath=0,cycle=0;
     // Irregular glottal pulses excite three resonances in the vocal tract.
-    const bands=(scream?[733,1560,2830]:[426+variant*62,1010,2130]).map(f=>{
+    const bands=[first+variant*33,second,second*1.88].map(f=>{
       const r=exp(-Math.PI*112/sampleRate);
       return {a:2*r*Math.cos(tau*f/sampleRate),b:r*r,x:0,y:0};
     });
     layer(0,duration,(t,u)=>{
-      const pitch=(scream?265:attack?142:85+variant*9)*(1.19-.53*u+.26*sin(u*4)+.047*sin(t*36));
+      const pitch=(fundamental+variant*5)*(1.19-.53*u+.26*sin(u*4)+.047*sin(t*36));
       phase+=pitch/sampleRate;
       const pulse=phase>=1;
       if(pulse){phase-=1;cycle++;}
       breath+=.45*(noise()-breath);
       const stress=.65+.3*sin(t*18+variant)+.17*sin(7*t);
       const fold=cycle%2===0?1:.43;
-      const input=(pulse?fold*(stress+noise()*.33):0)+breath*(attack ? 0.36:.105);
+      const input=(pulse?fold*(stress+noise()*.33):0)+breath*air;
       let v=0;
       for(const band of bands){
         const next=input+band.a*band.x-band.b*band.y;
@@ -103,8 +125,55 @@ export function renderCue(id:string,variant=0){
       const rasp=Math.tanh(v*.104)+.27*sin(phase*Math.PI*2)*stress;
       return rasp*envelope*(scream ? 0.47:attack ? 0.37:.29);
     });
+    if(id==='armored')latch(.18,.105);
+    if(id==='boss'||id==='brute')tone(.078,duration*.92,98,39,.24);
+    if(id==='runner'||id==='crawler')burst(.24,.39,2400,.22);
+    if(id==='wake')burst(0,.52,1850,.26);
     if(attack)burst(.021,.212,3700,.31);
   }else switch(id){
+    case 'draw':burst(0,.17,1150,.26);metal(.105,980,.12);break;
+    case 'shoulder':burst(0,.135,1840,.14);tone(.052,.085,176,83,.105);break;
+    case 'release':metal(0,1620,.18);burst(.026,.157,2400,.18);metal(.113,650,.1);break;
+    case 'cell':tone(0,.27,230,1520,.145);latch(.063,.16);break;
+    case 'belt':for(let j=0;j<5;j++)metal(.032*j,687+j*211,.135);break;
+    case 'wood_hit':
+      tone(0,.152,337,98,.31);burst(0,.083,2450,.54);
+      for(let j=0;j<5;j++)burst(.017*j,.032,5500,.22);
+      break;
+    case 'metal_hit':metal(0,817,.43);tone(.004,.36,1342,1339,.11);burst(.018,.12,3800,.3);break;
+    case 'glass_hit':burst(0,.064,7900,.44);for(let j=0;j<7;j++)metal(.016*j,1870+311*j,.09);break;
+    case 'stone_hit':
+      burst(0,.104,6400,.6);tone(.008,.106,243,92,.24);
+      for(let j=1;j<=7;j++)burst(.035*j,.035,3600,.22/j);
+      break;
+    case 'kill':burst(0,.071,3300,.24);tone(0,.103,408,97,.21);metal(.022,1290,.083);break;
+    case 'phone':
+      for(const at of [0,1.12])for(let j=0;j<11;j++){
+        const f=j%2?953:785;
+        tone(at+j*.042,.21,f,f,.16);tone(at+j*.042,.16,f*2.37,f*2.37,.077);
+      }
+      break;
+    case 'keys':
+      for(const at of [0,.102,.23,.274,.49,.61,.74,1.04]){
+        metal(at,610+noise()*200,.095);burst(at,.048,2400,.17);
+      }
+      tone(1.17,.41,1520,1520,.091);break;
+    case 'paper':
+      for(let j=0;j<12;j++)burst(j*.083,.19,4600,.057+.05*sin(j*.7));break;
+    case 'pounding':
+      for(const at of [0,.28,.51,1.39]){
+        burst(at,.22,760,.47);tone(at,.32,137,64,.28);metal(at+.032,331,.083);
+      }
+      break;
+    case 'vent':
+      burst(0,1.63,1250,.175);
+      for(let i=0;i<8;i++)metal(.05+i*.134,232+noise()*43,.081);
+      tone(.37,1.47,476,164,.064);break;
+    case 'curtain':burst(0,.92,3250,.11);for(let j=0;j<8;j++)metal(.064*j,1930,.039);break;
+    case 'elevator':tone(0,1.42,692,692,.19);tone(0,.74,1389,1389,.073);burst(.47,.94,420,.26);break;
+    case 'distant_steps':for(const at of [0,.55,1.04]){burst(at,.17,985,.24);tone(at,.15,163,68,.16);}break;
+    case 'wreck':metal(0,283,.19);tone(.041,1.36,178,91,.109);burst(.46,.74,930,.21);break;
+    case 'exhale':burst(0,.81,1650,.15);burst(.34,.61,2780,.093);break;
     case 'plasma':tone(0,.4,1970,134,.32);tone(.013,.29,876,62,.41);burst(0,.19,2800,.29);break;
     case 'reload':latch(0,.22);burst(.036,.176,2000,.12);break;
     case 'insert':burst(0,.12,1440,.31);metal(.03,682,.23);tone(.038,.13,184,82,.18);break;

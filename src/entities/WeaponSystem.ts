@@ -4,7 +4,7 @@ import { attachments, branches, branchColor, type Attachment, type Branch } from
 import { floorAt } from '../world/Elevation';
 import * as THREE from 'three';
 import type { InputState } from '../core/Input';
-import type { CollisionWorld } from '../world/Collision';
+import type { CollisionWorld, AABB } from '../world/Collision';
 import type { Player } from './Player';
 import { WEAPONS, reforgeStats, type WeaponDef } from './weapons';
 import { buildWeaponModel, applyReforgeGlow, type WeaponRig } from './WeaponModels';
@@ -24,7 +24,9 @@ export interface WeaponEvents {
   onTracer: (from: THREE.Vector3, to: THREE.Vector3, color: number) => void;
   onShell: (pos: THREE.Vector3, vel: THREE.Vector3) => void;
   onCoverHit?: (id:string,damage:number) => void;
-  onWallImpact: (point: THREE.Vector3, normal: { x: number; y: number; z: number },permanent?:boolean) => void;
+  onWallImpact: (point: THREE.Vector3, normal: { x: number; y: number; z: number },permanent?:boolean,
+    material?:AABB['material'], deflected?:boolean) => void;
+  onHandling?: (action:'shoulder'|'draw'|'release',id:string)=>void;
   onMeleeSwing: () => void;
   onMeleeHit: (zombieId: number, damage: number, shot:Shot) => void;
   onGrenade: (pos: THREE.Vector3, vel: THREE.Vector3) => void;
@@ -248,6 +250,7 @@ export class WeaponSystem {
     this.reloadTimer = 0;
     this.aimProgress = 0;
     this.attachRig(this.current!.def.id);
+    this.events.onHandling?.('draw',this.current!.def.id);
     return true;
   }
 
@@ -351,6 +354,7 @@ export class WeaponSystem {
       this.meleeTimer <= 0 && w.def.fireMode !== 'melee';
     const step = dt / profile.raise;
     this.aimProgress = THREE.MathUtils.clamp(this.aimProgress + (aiming ? step : -step*1.45),0,1);
+    if(this.adsT<.5 && this.aimProgress>=.5)this.events.onHandling?.('shoulder',w.def.id);
     player.aim = this.adsT = THREE.MathUtils.smoothstep(this.aimProgress,0,1);
 
     const baseFov = player.camera.userData.baseFov ?? 80;
@@ -375,6 +379,7 @@ export class WeaponSystem {
       this.reloadTimer -= dt;
       const t = Math.min(1, 1 - this.reloadTimer / this.reloadDuration);
       // Trigger on animation crossings so switching weapons cancels future sounds.
+      if(!tube && previous<.16 && t>=.16)this.events.onHandling?.('release',w.def.id);
       if(!tube && previous<.63 && t>=.63)this.events.onReloadAction?.('insert');
       if(!tube && w.mag===0 && previous<.83 && t>=.83)this.events.onReloadAction?.('bolt');
       const smooth = THREE.MathUtils.smoothstep;
@@ -524,7 +529,7 @@ export class WeaponSystem {
       // Prop collision boxes can extend well beyond their visible mesh.
       // Only structural walls have reliable surfaces for persistent decals.
       const wall=!wallHit.id && (wallHit.material==='metal'||wallHit.material==='masonry');
-      this.events.onWallImpact(end,normal,wall);
+      this.events.onWallImpact(end,normal,wall,wallHit.material,!!next && wallHit.material==='metal');
       if(next && bestT<199){
         const start=end.clone().addScaledVector(next.dir,.004);
         this.traceShot(start,next.dir,w,dmgMult*next.energy,end,bestT+.004,next.ignore);
@@ -594,7 +599,7 @@ export class WeaponSystem {
       if(hit){
         this.events.onHit(hit.id,impact.damage*(hit.isHead?impact.head:1),hit.isHead,proj.pos.clone(),{...impact.shot,point:proj.pos,surface:hit.surface});
       } else if(wall.id) this.events.onCoverHit?.(wall.id,impact.damage);
-      this.events.onWallImpact(proj.pos.clone(),hit?new THREE.Vector3(0,1,0):wall.normal!);
+      if(!hit)this.events.onWallImpact(proj.pos.clone(),wall.normal!,false,wall.material);
     }
   }
 

@@ -34,7 +34,7 @@ export function acoustics(x:number,z:number,office=false):Room{
   return rooms.yard;
 }
 
-const layers=['wind','rain','hiss','plant','rotor','fire','drone'] as const;
+const layers=['wind','rain','hiss','plant','rotor','fire','drone','lights','duct'] as const;
 type Layer=typeof layers[number];
 
 // Pre-render periodic beds with a short wraparound splice to avoid loop clicks.
@@ -54,6 +54,10 @@ export function texture(kind:Layer,length=4,rate=16000){
       case 'plant':v=low*.31+.12*wave(59*t)+.063*wave(118*t+.061*wave(3*t))+.04*wave(177*t);break;
       case 'rotor':v=(.51*low+.24*wave(47*t)+.092*wave(94*t))*(.62+.38*wave(12*t+.08*wave(.5*t)));break;
       case 'fire':v=.51*low+.18*fast+(n>.991 ? 0.59:0);break;
+      case 'lights':
+        v=(.077*wave(120*t)+.037*wave(240*t)+.018*wave(960*t)+.027*fast)
+          *(.83+.09*wave(.75*t)+.08*wave(7*t));break;
+      case 'duct':v=(.55*slow+.16*low+.054*wave(72*t+.13*wave(2*t)))*(.74+.26*wave(.5*t));break;
       case 'drone':v=.12*(wave(45*t)+wave(46.5*t))+.031*wave(91*t);break;
     }
     if(i<samples)out[i]=v;
@@ -107,7 +111,9 @@ export class Soundscape{
     this.next=t+.1;
     const duck=t<this.duckUntil ? 0.56:1;
     const levels:Record<Layer,number>={
-      wind:.215*room.wind,rain:weather*(.049+.184*room.wind),plant:room.plant*(powered ? 0.249:.041),
+      lights:room===rooms.office?.32:room.hiss*(powered?.19:0),
+      duct:room===rooms.office?.31:room.plant*(powered?.25:.08),
+      wind:.215*room.wind,rain:room===rooms.office?0:weather*(.049+.184*room.wind),plant:room.plant*(powered ? 0.249:.041),
       hiss:room.hiss*(powered ? 0.172:.086),fire:.156*fire,rotor:.38*rotor,drone:.127+.193*pressure,
     };
     for(const [kind,node] of this.levels)

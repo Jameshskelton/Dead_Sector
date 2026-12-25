@@ -1,4 +1,6 @@
-# Dead Sector v4.1 — Signal Lost
+# Dead Sector v4.3 — Signal Lost
+
+![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
 A single-player survival FPS built with Three.js, TypeScript and Vite. Fight through a military research facility or a brightly lit 1960s office. Play in a desktop browser with a keyboard and mouse.
 
@@ -160,11 +162,15 @@ At the final helipad, choose **P** to keep the sample, **Y** to burn it or **U**
 
 Wave XP banks immediately. Each objective earns 100 bonus XP during a wave or 50 between waves. Patient Zero adds 500. Evacuation banks the full multiplied bonus, death banks half rounded down, and quitting or restarting pays no additional bonus.
 
-### Outpost audio
+### Combat and environmental audio
+
+Each firearm cycles through three original synthesized WAV takes. Listen for the magazine release, the belt or cell seating, and the bolt closing on an empty reload. Wood, masonry, glass and steel have distinct impacts. A falling whistle follows a deflection, and a short centered thump confirms a kill.
+
+In Orbit Systems, listen for fluorescent buzz, air ducts, typewriter keys and phones. At Outpost 13, the wreck creaks, pipes rattle and voices carry down corridors. Infected have distinct calls for waking, grabbing and taking damage. Nearby threats get priority over background details.
 
 Headphones give the clearest directional cues. Master controls the entire mix. Music sets the low tension drone, SFX covers combat and the heartbeat, and Atmosphere controls weather, machinery, the wreck and the incoming helicopter. Night mix compresses peaks for quieter play.
 
-The game renders its effects locally in Web Audio. Edit cue synthesis in `src/systems/Foley.ts`, room profiles and looping textures in `src/systems/Acoustics.ts`, and routing, voice limits and priorities in `src/systems/Audio.ts`. Run `npm run audio:proof` to create a 15-second stereo effects reel in `artifacts/audio/outpost-13.wav`. It uses illustrative panning and echoes. Check camera tracking, occlusion and the live compressor in play.
+Run `npm run audio:bank` after editing firearm synthesis to rebuild `public/audio/weapons.wav`. The game uses Web Audio and can synthesize each take locally while the sample bank loads or if decoding fails. Edit cue synthesis in `src/systems/Foley.ts`, room profiles and looping textures in `src/systems/Acoustics.ts`, and routing, voice limits and priorities in `src/systems/Audio.ts`. Run `npm run audio:proof` to create a 15-second stereo effects reel in `artifacts/audio/outpost-13.wav`. It uses illustrative panning and echoes. Check camera tracking, occlusion and the live compressor in play.
 
 ## Boss encounters and destruction
 

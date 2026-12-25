@@ -311,7 +311,7 @@ export class ZombieSystem {
     if(z.state!=='dormant')return;
     z.state='rising';
     z.stateTimer=0;
-    this.callbacks.onGroan(z.pos.clone(),'shambler');
+    this.callbacks.onGroan(z.pos.clone(),'wake');
   }
 
   noise(source:THREE.Vector3,sound:Sound,world:CollisionWorld){
@@ -701,7 +701,7 @@ export class ZombieSystem {
       z.stateTimer = 0;
       if(ctx.allowGrab){
         this.grab.tryStart(z);
-        if(this.grab.actor===z)this.callbacks.onGroan(z.pos.clone(),z.def.id);
+        if(this.grab.actor===z)this.callbacks.onGroan(z.pos.clone(),'grab');
       }
     }
 

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import {acoustics,Soundscape} from './Acoustics';
-import {firearms,renderCue,sampleRate} from './Foley';
+import {firearms,renderCue,sampleRate,shotIds,shotDuration,vocalProfiles} from './Foley';
 
-type SoundOptions={pos?:THREE.Vector3;volume?:number;rate?:number;blocked?:boolean};
+type SoundOptions={pos?:THREE.Vector3;volume?:number;rate?:number;blocked?:boolean;ambient?:boolean};
 type Mix={weather:number;powered:boolean;pickup:number};
 type Voice={source:AudioBufferSourceNode;gain:GainNode;priority:number};
 
@@ -25,7 +25,24 @@ export class AudioSystem {
   private heartbeat=0;
   private detail=4;
   private thunder=12;
-  private variation=0;
+  private variations=new Map<string,number>();
+  private bank?:AudioBuffer;
+  private loading?:AbortController;
+  private lastDetail='';
+
+  // Decode in the background. A first shot or a failed download uses the same
+  // renderer as the offline bank, without blocking play on network access.
+  private async loadBank(ctx:AudioContext){
+    if(!ctx.decodeAudioData)return;
+    this.loading=new AbortController();
+    try {
+      const reply=await fetch('./audio/weapons.wav',{signal:this.loading.signal});
+      if(!reply.ok)return;
+      const bank=await ctx.decodeAudioData(await reply.arrayBuffer());
+      if(ctx===this.ctx && bank.numberOfChannels===1 &&
+         Math.abs(bank.duration-shotIds.length*3*shotDuration)<.002)this.bank=bank;
+    }catch{ /* fallback includes interrupted fetches on restart */ }
+  }
 
   get started(){return this.ctx!==null;}
 
@@ -45,6 +62,7 @@ export class AudioSystem {
     this.music=ctx.createGain();
     for(const bus of [this.effects,this.ambience,this.music])bus.connect(this.master);
     this.applyVolumes(true);
+    void this.loadBank(ctx);
     this.environment=new Soundscape(ctx,this.effects,this.master,this.ambience,this.music);
     this.pause(false);
   }
@@ -112,9 +130,20 @@ export class AudioSystem {
     }
     this.detail-=dt;
     if(this.detail<=0){
-      this.detail=5+Math.random()*12;
-      if(room.detail)this.play(room.detail,{volume:.46,rate:.82+Math.random()*.41,
-        pos:new THREE.Vector3(p.x+Math.random()*6-3,p.y+.91,p.z+Math.random()*6-3)});
+      this.detail=5+Math.random()*9;
+      // Leave breathing room for nearby threats during a rush.
+      if(this.pressure>.74)return;
+      const choices=this.office ? ['keys','paper','vent','phone'] :
+        room.detail ? [room.detail,'vent','pounding','exhale'] :
+        fire>.1 ? ['wreck','pipe'] : ['distant_steps','wreck'];
+      const pool=choices.filter(id=>id!==this.lastDetail);
+      const id=this.lastDetail=pool[Math.floor(Math.random()*pool.length)];
+      const angle=Math.random()*Math.PI*2;
+      const pos=new THREE.Vector3(p.x+Math.cos(angle)*5,p.y+.6,p.z+Math.sin(angle)*5);
+      if(this.office && (id==='keys'||id==='phone'))
+        pos.set(Math.round(p.x/20)*20,1.1,p.z>0?10:-10);
+      if(id==='wreck')pos.set(6.1,1,-5.1);
+      this.play(id,{ambient:true,volume:.76,rate:.91+Math.random()*.18,pos});
     }
   }
 
@@ -123,14 +152,17 @@ export class AudioSystem {
     if(!ctx||opts.volume===0)return;
     const t=ctx.currentTime,p=opts.pos;
     const distance=p?p.distanceTo(this.ear):0;
-    const walker=soundId==='zombie_footstep',groan=soundId==='groan';
+    const walker=soundId==='zombie_footstep';
+    const vocal=!!vocalProfiles[soundId];
+    const groan=vocal&&!['scream','grab','zombie_attack','wake'].includes(soundId);
     const gun=!!firearms[soundId]||soundId==='plasma';
-    const background=['drip','pipe','thunder'].includes(soundId);
-    const incidental=['impact','flesh','headshot'].includes(soundId);
+    const background=opts.ambient||['drip','pipe','thunder'].includes(soundId);
+    const incidental=soundId.endsWith('_hit')||['impact','ricochet','flesh','headshot','kill'].includes(soundId);
     if(distance>55||(walker&&distance>22)||(groan&&distance>34))return;
-    const priority=walker||groan?(distance<6?2:0):background?0:incidental?1:3;
+    const priority=background?0:walker||groan?(distance<6?2:0):
+      soundId==='kill'||soundId==='headshot'?2:incidental?1:3;
     const gap=walker?(distance<6 ? 0.049:.112):groan ? 0.18:incidental ? 0.043:soundId==='empty' ? 0.11:0;
-    const channel=soundId+priority;
+    const channel=(groan?'voice':soundId.endsWith('_hit')?'surface':soundId)+priority;
     if(gap&&t<(this.cooldown.get(channel)??0))return;
     if(priority<2&&this.voices.size>=20)return;
     if(this.voices.size>=28){
@@ -145,10 +177,12 @@ export class AudioSystem {
     const room=acoustics(p?.x??this.ear.x,p?.z??this.ear.z,this.office);
     let id=soundId;
     if(walker||soundId==='footstep')id='step_'+room.floor;
-    if(soundId==='impact'&&room.floor==='metal')id='ricochet';
-    const variant=(gun||groan||walker||soundId==='footstep')?this.variation++%3:0;
+    if(soundId==='impact'&&room.floor==='metal')id='metal_hit';
+    const variant=this.variations.get(id)??0;
+    if(gun||vocal||walker||incidental||soundId==='footstep')this.variations.set(id,(variant+1)%3);
+    const bank=gun?this.bank:undefined;
     const key=id+':'+variant;
-    let buffer=this.buffers.get(key);
+    let buffer=bank??this.buffers.get(key);
     if(!buffer){
       const samples=renderCue(id,variant);
       if(!samples.length)return;
@@ -181,13 +215,22 @@ export class AudioSystem {
     const voice={source,gain,priority};
     this.voices.add(voice);
     source.onended=()=>{this.voices.delete(voice);source.disconnect();output.disconnect();};
-    source.start();
+    if(bank){
+      const offset=(shotIds.indexOf(id)*3+variant)*shotDuration;
+      // Release silent padding early so sustained fire leaves room for impacts.
+      source.start(0,offset,id==='plasma'?.41:id==='shotgun'||id==='marksman'?.77:.6);
+    }
+    else source.start();
   }
 
   stop(){
     const ctx=this.ctx;
     if(!ctx)return;
     this.ctx=null;
+    this.loading?.abort();
+    this.bank=undefined;
+    this.variations.clear();
+    this.lastDetail='';
     this.voices.clear();
     this.buffers.clear();
     this.cooldown.clear();

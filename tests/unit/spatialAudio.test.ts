@@ -107,3 +107,66 @@ it('reserves combat voices, respects separate mutes and resets cleanly',()=>{
     expect(audio.started).toBe(false);
   }finally{vi.unstubAllGlobals();}
 });
+
+import {readFileSync} from 'node:fs';
+import {shotIds,shotDuration,sampleRate,vocalProfiles} from '../../src/systems/Foley';
+import {HORROR_EVENTS} from '../../src/systems/HorrorEvents';
+
+it('ships three fully separated dry takes per firearm matching the fallback',()=>{
+  const file=readFileSync('public/audio/weapons.wav');
+  const stride=Math.round(shotDuration*sampleRate);
+  expect(file.readUInt32LE(24)).toBe(sampleRate);
+  expect(file.length).toBe(44+shotIds.length*3*stride*2);
+  const takes=new Set<number>();
+  for(const [index,id] of shotIds.entries())for(let i=0;i<3;i++){
+    const data=renderCue(id,i);
+    const start=44+(index*3+i)*stride*2;
+    let energy=0;
+    for(let j=0;j<stride;j++){
+      const value=file.readInt16LE(start+j*2);
+      energy+=value*value;
+      if(value!==Math.round((data[j]??0)*32767))throw Error(id+' sample mismatch at '+j);
+    }
+    expect(energy).toBeGreaterThan(0);
+    takes.add(energy);
+  }
+  expect(takes.size).toBe(shotIds.length*3);
+});
+
+it('plays the decoded takes in weapon order independently of footsteps and falls back on restart',async()=>{
+  const start=vi.spyOn(NodeStub.prototype,'start');
+  class BankGraph extends Graph{
+    async decodeAudioData(){return {numberOfChannels:1,duration:shotIds.length*3*shotDuration};}
+  }
+  vi.stubGlobal('AudioContext',BankGraph);
+  vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(0)})));
+  const audio=new AudioSystem();
+  try{
+    audio.init();
+    await vi.waitFor(()=>expect(audio['bank']).toBeDefined());
+    for(let i=0;i<4;i++){
+      audio.play('footstep');
+      audio.play('rifle');
+      expect(start).toHaveBeenLastCalledWith(0,(shotIds.indexOf('rifle')*3+i%3)*shotDuration,.6);
+    }
+    audio.stop();
+    expect(audio['bank']).toBeUndefined();
+    vi.stubGlobal('fetch',vi.fn(async()=>({ok:false})));
+    audio.init();
+    audio.play('pistol');
+    expect(audio['buffers'].has('pistol:0')).toBe(true);
+  }finally{audio.stop();start.mockRestore();vi.unstubAllGlobals();}
+});
+
+it('renders every horror event, infected voice and material response without clipping',()=>{
+  for(const id of new Set([...HORROR_EVENTS.flatMap(event=>event.cue==='footstep'?
+      ['step_wood','step_metal','step_concrete','step_tile']:[event.cue]),...Object.keys(vocalProfiles),
+    'wood_hit','glass_hit','metal_hit','stone_hit','ricochet','kill','shoulder','draw','release','belt','cell',
+    'keys','paper','wreck','exhale'])){
+    const data=renderCue(id,1);
+    expect(data.some(v=>Math.abs(v)>.03),id).toBe(true);
+    expect(data.every(v=>Number.isFinite(v)&&Math.abs(v)<1),id).toBe(true);
+    expect(Math.abs(data.at(-1)!),id).toBeLessThan(.01);
+  }
+  for(const id of ['lights','duct'] as const)expect(texture(id).some(x=>x>.02)).toBe(true);
+});

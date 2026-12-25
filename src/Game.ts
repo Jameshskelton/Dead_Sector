@@ -102,6 +102,10 @@ export interface GameCallbacks {
   onGameOver: (stats: { wave: number; kills: number; headshots: number; points: number; duration: number; escaped:boolean; banked:number; lost:number }) => void;
 }
 
+function handlingRate(id:string){
+  return id==='lmg'?.72:id==='marksman'||id==='ak47'?.85:id==='m9'||id==='viper'?1.19:1;
+}
+
 export class Game {
   private impacts=new ImpactMarks();
   private lights=new LightBudget();
@@ -256,10 +260,12 @@ export class Game {
         if(this.barricades.has(id))this.handleBarricadeBreak(id,dmg);
         else this.destruction.hit(id,dmg);
       },
-      onWallImpact: (point, normal, permanent) => {
+      onWallImpact: (point, normal, permanent, material, deflected) => {
         if(permanent)this.impacts.addMark(point,normal);
         this.particles.impactSparks(point.x, point.y, point.z, normal.x, normal.y, normal.z);
-        this.audio.play('impact', { pos: point, volume: 0.35 });
+        const cue=deflected?'ricochet':material==='metal'?'metal_hit':material==='glass'?'glass_hit':
+          material==='wood'?'wood_hit':'stone_hit';
+        this.audio.play(cue,{pos:point,volume:.76});
       },
       onMeleeSwing: () => {
         this.zombies.noise(this.player.position,'knife',this.collision);
@@ -269,7 +275,13 @@ export class Game {
       onGrenade: (pos) => this.explodeGrenade(pos),
       onEmptyClick: () => this.audio.play('empty'),
       onReloadStart: () => this.audio.play('reload', { volume: 0.8 }),
-      onReloadAction: action=>this.audio.play(action),
+      onHandling: (cue,id) => this.audio.play(cue,{rate:handlingRate(id),volume:.83}),
+      onReloadAction: action=>{
+        const id=this.weapons.current?.def.id;
+        if(!id)return;
+        const cue=action==='insert' && id==='plasma'?'cell':action==='insert' && id==='lmg'?'belt':action;
+        this.audio.play(cue,{rate:handlingRate(id)});
+      },
       onShotgunEmpty: () => this.audio.play('empty', { volume: 0.5 }),
     },()=>this.session.random.weapons());
 
@@ -289,7 +301,9 @@ export class Game {
       onGroan: (pos,type) => {
         if(pos.distanceToSquared(this.player.position)>34*34)return;
         const heavy=type==='brute'||type==='boss';
-        this.audio.play('groan',{pos,volume:heavy ? 0.97:.64,rate:heavy ? 0.68:type==='runner'?1.32:1,blocked:this.soundOccluded(pos)});
+        this.audio.play(type==='shambler'?'groan':type,{
+          pos,volume:heavy||type==='grab'?1.05:.79,blocked:this.soundOccluded(pos)
+        });
       },
       onFootstep: (pos,sprint)=>{
         const dx=pos.x-this.player.x,dz=pos.z-this.player.z;
@@ -954,7 +968,14 @@ export class Game {
     if (this.phase === 'playing' && this.horrorTimer <= 0) {
       this.horrorTimer = 4;
       const ev = this.horror.tryFire({ chapter: chapter(this.wave), inSafeRoom: !!safeRoomAt(this.player.x, this.player.z) }, () => Math.random());
-      if (ev) { this.audio.play(ev.cue); this.hud.showKillfeed(ev.message, '#e8d7ff'); }
+      if (ev) {
+        if(ev.effect==='sound'){
+          const angle=Math.random()*Math.PI*2;
+          const pos=this.player.camera.position.clone().add(new THREE.Vector3(Math.cos(angle)*6,0,Math.sin(angle)*6));
+          this.audio.play(ev.cue,{pos,ambient:true,blocked:this.soundOccluded(pos)});
+        }else this.audio.play(ev.cue);
+        this.hud.showKillfeed(ev.message, '#e8d7ff');
+      }
     }
     this.particles.update(dt);
     this.hud.update(dt);
@@ -1367,11 +1388,13 @@ export class Game {
       spreadImpact(shot,id,point,dmg,this.zombies,this.collision,this.particles);
     this.particles.bloodBurst(point.x,point.y,point.z,isHead,shot?.dir);
     this.hud.showHitmarker(isHead);
-    if(!isHead)this.audio.play('flesh',{pos:point,volume:.73});
+    if(!isHead)this.audio.play('flesh',{pos:point,volume:.91});
+    if(wasKilled)this.audio.play('kill',{volume:.62});
+    else if(!isHead)this.audio.play('pain',{pos:point,volume:.47});
     if (!wasKilled) {
       this.addPoints(10, 10);
 
-      if (isHead) this.audio.play('headshot', { pos: point, volume: 0.4 });
+      if (isHead) this.audio.play('headshot', { pos: point, volume: .86 });
     }
   }
 
@@ -1413,7 +1436,7 @@ export class Game {
     }
     this.addPoints(reward, reward);
     this.hud.showKillfeed(label, color);
-    if (wasHead) this.audio.play('headshot', { pos: pos, volume: 0.4 });
+    if (wasHead) this.audio.play('headshot', { pos: pos, volume: .86 });
 
     this.powerups.onKill(pos.x,pos.z);
   }
