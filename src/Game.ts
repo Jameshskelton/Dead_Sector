@@ -1098,6 +1098,8 @@ export class Game {
       this.audio.play('melee');
       this.hud.showKillfeed('SHOVED FREE','#98e7c7');
     }
+    const equipped=this.weapons.current?.def;
+    this.input.updateAim(equipped?.fireMode==='melee'?undefined:equipped?.id);
     this.player.update(dt,this.input,this.collision,grab.held);
     this.audio.follow(this.player.camera);
     if(this.player.grounded){

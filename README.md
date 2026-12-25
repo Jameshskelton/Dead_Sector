@@ -73,7 +73,7 @@ Every third damaging attack causes bleeding, draining 2 HP every two seconds dow
 
 ## Weapon handling
 
-Hold **right mouse** to align the sights. Use the top of the front post on the M9, Hammer, AK-47, MP5 and SPAS-12. The M4A1, Viper, M249 and plasma gun have reflex dots. The BAR-12 uses a magnified scope. Settings includes a separate ADS sensitivity multiplier. Enable the large reticle to keep the HUD crosshair while aiming.
+Tap **Z** to toggle aim or hold **right mouse** to align the sights. Tap **Z** again to lower the weapon. Starting a sprint, inspecting, switching weapons, pausing or leaving the window clears the toggle. Reloading temporarily lowers the gun and restores aim afterward. Use the top of the front post on the M9, Hammer, AK-47, MP5 and SPAS-12. The M4A1, Viper, M249 and plasma gun have reflex dots. The BAR-12 uses a magnified scope. Settings includes a separate ADS sensitivity multiplier. Enable the large reticle to keep the HUD crosshair while aiming.
 
 Each weapon has its own raise time, recoil pattern and recovery speed. Release the trigger between bursts to reset the pattern. Reload with rounds remaining for a faster magazine change that skips chambering.
 
@@ -235,7 +235,7 @@ Reach the hospital through the north lab exit. Both the garage and southeast dep
 | WASD | Move |
 | Mouse | Aim |
 | Left click | Fire |
-| Right click (hold) | Aim down sights |
+| Z (toggle) / Right click (hold) | Aim down sights |
 | Shift | Sprint (stamina) |
 | Space | Jump |
 | Ctrl / C | Crouch |
@@ -246,7 +246,7 @@ Reach the hospital through the north lab exit. Both the garage and southeast dep
 | H | Inspect weapon |
 | I | Field pack in Operation |
 | V | Gun bash or knife slash |
-| Right click with knife | Heavy strike |
+| Z / Right click with knife | Heavy strike |
 | E | Shove free from a grab for 20 stamina |
 | G | Throw grenade |
 | B | Field construction |

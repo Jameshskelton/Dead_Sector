@@ -1047,3 +1047,55 @@ it('grounds infected while leaving hidden and submerged actors unshadowed',()=>{
   shadow.refresh([actor],game.player.camera,true);
   expect(shadow.count).toBe(0);
 });
+
+it('toggles aim with a Z tap, ignores repeat, and restores aim after a reload',()=>{
+  const {game,tick}=setupGame();
+  const key=(repeat=false)=>window.dispatchEvent(Object.assign(new Event('keydown'),{code:'KeyZ',repeat}));
+  const frames=(n:number)=>{for(let i=0;i<n;i++)tick();};
+  game.input.keys.add('ShiftLeft');
+  game.input.keys.add('KeyW');
+  tick();
+  expect(game.player.isSprinting).toBe(true);
+  key();
+  tick();
+  expect(game.player.isSprinting).toBe(false);
+  key(true);
+  frames(18);
+  expect(game.player.aim).toBe(1);
+  game.input.mouse.left=true;
+  tick();
+  game.input.mouse.left=false;
+  game.input.justPressed.add('KeyR');
+  frames(15);
+  expect(game.player.aim).toBe(0);
+  frames(85);
+  expect(game.player.aim).toBe(1);
+  key();
+  frames(15);
+  expect(game.player.aim).toBe(0);
+});
+
+it('drops keyboard aim on pause, blur, sprint or a switch and allows Z for a heavy strike',()=>{
+  const {game,tick}=setupGame();
+  const tap=()=>{game.input.justPressed.add('KeyZ');tick();};
+  tap();
+  expect(game.input.aiming).toBe(true);
+  game.pause();
+  expect(game.input.aiming).toBe(false);
+  game.resume();
+  tap();
+  window.dispatchEvent(new Event('blur'));
+  expect(game.input.aiming).toBe(false);
+  tap();
+  game.input.justPressed.add('ShiftLeft');
+  tick();
+  expect(game.input.aiming).toBe(false);
+  tap();
+  game.input.justPressed.add('Digit2');
+  for(let i=0;i<30;i++)tick();
+  expect(game.input.aiming).toBe(false);
+  const stamina=game.player.staminaPoints;
+  tap();
+  expect(game.player.staminaPoints).toBeCloseTo(stamina-28);
+  expect(game.input.aiming).toBe(false);
+});

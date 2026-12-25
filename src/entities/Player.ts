@@ -169,7 +169,7 @@ export class Player {
     const eyeTarget=this.crouching?EYE_CROUCH:EYE_STAND;
     this.eye=this.reducedMotion?eyeTarget:THREE.MathUtils.damp(this.eye,eyeTarget,18,dt);
     if(this.stamina>=25) this.exhausted=false;
-    const wantSprint = !restrained && input.isDown('ShiftLeft') && !this.crouching && !input.mouse.right && !input.mouse.left && !this.exhausted;
+    const wantSprint = !restrained && input.isDown('ShiftLeft') && !this.crouching && !input.aiming && !input.mouse.left && !this.exhausted;
     this.sprinting = wantSprint && this.stamina > 0 && this.isMovingForward(input);
     if (this.sprinting) {
       this.stamina = Math.max(0, this.stamina - SPRINT_DRAIN * dt * this.staminaMult);

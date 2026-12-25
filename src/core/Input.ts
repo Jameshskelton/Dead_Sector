@@ -6,6 +6,15 @@ export class InputState {
   private canvas: HTMLCanvasElement | null = null;
   private enabled = true;
   private disposed = false;
+  private aimedWeapon?:string;
+
+  get aiming(){return this.mouse.right || this.aimedWeapon!==undefined;}
+
+  // Resolve before movement so a tap can interrupt sprint on the same tick.
+  updateAim(weapon:string|undefined){
+    if(this.aimedWeapon!==weapon||this.pressed('ShiftLeft')||this.pressed('KeyH'))this.aimedWeapon=undefined;
+    if(this.pressed('KeyZ')&&weapon)this.aimedWeapon=this.aimedWeapon?undefined:weapon;
+  }
 
   constructor() {
     window.addEventListener('keydown', this.onKeyDown);
@@ -25,6 +34,7 @@ export class InputState {
   setEnabled(v: boolean): void {
     this.enabled = v;
     if (!v) {
+      this.aimedWeapon=undefined;
       this.keys.clear();
       this.mouse.left = false;
       this.mouse.right = false;
@@ -42,7 +52,8 @@ export class InputState {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     if (!this.enabled || (e.target as HTMLElement | null)?.tagName==='INPUT') return;
-    if (['Space', 'KeyR', 'KeyF', 'KeyV', 'KeyG', 'KeyC', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'].includes(e.code)) {
+    if(e.code==='KeyZ' && (e.metaKey||e.ctrlKey))return;
+    if (['KeyZ', 'Space', 'KeyR', 'KeyF', 'KeyV', 'KeyG', 'KeyC', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'].includes(e.code)) {
       e.preventDefault();
     }
     if (!e.repeat) this.justPressed.add(e.code);
@@ -54,6 +65,7 @@ export class InputState {
   };
 
   private onBlur = (): void => {
+    this.aimedWeapon=undefined;
     this.endFrame();
     this.keys.clear();
     this.mouse.left = false;
@@ -69,7 +81,10 @@ export class InputState {
   private onMouseDown = (e: MouseEvent): void => {
     if (!this.enabled) return;
     if (e.button === 0) this.mouse.left = true;
-    if (e.button === 2) this.mouse.right = true;
+    if (e.button === 2) {
+      this.aimedWeapon=undefined;
+      this.mouse.right=true;
+    }
   };
 
   private onMouseUp = (e: MouseEvent): void => {

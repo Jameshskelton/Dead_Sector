@@ -347,10 +347,10 @@ export class WeaponSystem {
 
     this.inspect=Math.max(0,this.inspect-dt);
     if(input.pressed('KeyH') && this.reloadTimer<=0 && this.switchTimer<=0)this.inspect=1.55;
-    if(input.mouse.left||input.mouse.right||input.pressed('KeyR')||input.pressed('KeyV')||player.isSprinting)this.inspect=0;
+    if(input.mouse.left||input.aiming||input.pressed('KeyR')||input.pressed('KeyV')||player.isSprinting)this.inspect=0;
     // --- ADS ---
     const profile = handling(w.def.model,w.def.id);
-    const aiming = input.mouse.right && this.reloadTimer <= 0 && this.switchTimer <= 0 &&
+    const aiming = input.aiming && this.reloadTimer <= 0 && this.switchTimer <= 0 &&
       this.meleeTimer <= 0 && w.def.fireMode !== 'melee';
     const step = dt / profile.raise;
     this.aimProgress = THREE.MathUtils.clamp(this.aimProgress + (aiming ? step : -step*1.45),0,1);
@@ -402,9 +402,9 @@ export class WeaponSystem {
 
     // --- Input: melee ---
     const knife=w.def.fireMode==='melee';
-    const melee=input.pressed('KeyV') || (knife && (input.mouse.left || input.mouse.right));
+    const heavy=knife && (input.mouse.right || input.pressed('KeyZ'));
+    const melee=input.pressed('KeyV') || (knife && input.mouse.left) || heavy;
     if(melee && this.fireTimer<=0 && this.meleeTimer<=0 && this.switchTimer<=0 && this.reloadTimer<=0){
-      const heavy=knife && input.mouse.right;
       const cost=heavy?28:knife?0:16;
       if(!cost||player.spendStamina(cost))this.performMelee(heavy);
       else {this.fireTimer=.25;this.events.onEmptyClick();}
