@@ -1,3 +1,4 @@
+import { lanes, floorAt } from './Elevation';
 /**
  * Outpost 13 — handcrafted military research facility layout.
  * Units: meters. Ground plane y=0. x east, z south.
@@ -8,6 +9,7 @@
  */
 
 export interface WallDef {
+  breach?: string;
   x: number; z: number; w: number; d: number; h: number;
   mat: 'concrete' | 'brick' | 'metal' | 'bunker';
   y?: number;
@@ -110,7 +112,9 @@ walls.push(wall(-12.5, 10, -1.4, 10, H, 'concrete'));
 walls.push(wall(1.4, 10, 12.5, 10, H, 'concrete'));
 // West wall (x=-12.5): gap z -1.4..1.4 (armory door)
 walls.push(wall(-12.5, -10, -12.5, -1.4, H, 'concrete'));
-walls.push(wall(-12.5, 1.4, -12.5, 10, H, 'concrete'));
+walls.push(wall(-12.5,1.4,-12.5,4,H,'concrete'),
+  {...wall(-12.5,4,-12.5,7,H,'metal'),breach:'breach_court'},
+  wall(-12.5,7,-12.5,10,H,'concrete'));
 // East wall (x=12.5): gap z -1.4..1.4 (lab door)
 walls.push(wall(12.5, -10, 12.5, -1.4, H, 'concrete'));
 walls.push(wall(12.5, 1.4, 12.5, 10, H, 'concrete'));
@@ -133,7 +137,8 @@ walls.push(wall(1.9, 10, 1.9, 12.5, H, 'concrete'));
 const BW = 1.7;
 
 // === Barracks (x -14..14, z -30..-12), brick ================================
-walls.push(wall(-14, -30, 14, -30, H, 'brick'));                     // north
+walls.push(wall(-14, -30, -2, -30, H, 'brick'));
+walls.push(wall(2, -30, 14, -30, H, 'brick'));
 // South wall z=-12: door gap x -1.4..1.4; windows x=-6.25 and x=6.25
 walls.push(wall(-14, -12, -6.25 - BW, -12, H, 'brick'));
 walls.push(wall(-6.25 + BW, -12, -1.4, -12, H, 'brick'));
@@ -142,11 +147,13 @@ walls.push(wall(6.25 + BW, -12, 14, -12, H, 'brick'));
 // West wall x=-14: window gap z -22.7..-19.3
 walls.push(wall(-14, -30, -14, -21 - BW, H, 'brick'));
 walls.push(wall(-14, -21 + BW, -14, -12, H, 'brick'));
-walls.push(wall(14, -30, 14, -12, H, 'brick'));                       // east
+walls.push(wall(14,-30,14,-27,H,'brick'),
+  {...wall(14,-27,14,-23,H,'metal'),breach:'breach_barracks'},
+  wall(14,-23,14,-12,H,'brick'));                       // east
 // Interior partition at z=-21 with door gap x -1.4..1.4
 walls.push(wall(-14, -21, -1.4, -21, H, 'brick'));
 walls.push(wall(1.4, -21, 14, -21, H, 'brick'));
-walls.push(wall(-1.4, -21.25, 1.4, -20.75, H, 'brick', 2.6)); // lintel above door
+walls.push(wall(-1.4, -21.25, 1.4, -20.75, 1, 'brick', 2.6)); // lintel above door
 
 // === Armory (x -38..-16, z -8..8), metal ===================================
 // North wall z=-8: window gap x -28.7..-25.3
@@ -155,7 +162,8 @@ walls.push(wall(-27 + BW, -8, -16, -8, H, 'metal'));
 // South wall z=8: window gap x -28.7..-25.3
 walls.push(wall(-38, 8, -27 - BW, 8, H, 'metal'));
 walls.push(wall(-27 + BW, 8, -16, 8, H, 'metal'));
-walls.push(wall(-38, -8, -38, 8, H, 'metal')); // west
+walls.push(wall(-38, -8, -38, -2, H, 'metal'));
+walls.push(wall(-38, 2, -38, 8, H, 'metal'));
 // East wall with door gap z -1.4..1.4
 walls.push(wall(-16, -8, -16, -1.4, H, 'metal'));
 walls.push(wall(-16, 1.4, -16, 8, H, 'metal'));
@@ -163,8 +171,10 @@ walls.push(wall(-16, 1.4, -16, 8, H, 'metal'));
 // === Laboratory (x 16..38, z -8..8), concrete w/ metal accents =============
 // North wall z=-8: window gap x 25.3..28.7
 walls.push(wall(16, -8, 27 - BW, -8, H, 'concrete'));
-walls.push(wall(27 + BW, -8, 38, -8, H, 'concrete'));
-walls.push(wall(16, 8, 38, 8, H, 'concrete')); // south full
+walls.push(wall(27 + BW, -8, 32, -8, H, 'concrete'));
+walls.push(wall(35, -8, 38, -8, H, 'concrete'));
+walls.push(wall(16, 8, 26, 8, H, 'concrete'));
+walls.push(wall(30, 8, 38, 8, H, 'concrete'));
 // East wall x=38: window gap z -1.7..1.7
 walls.push(wall(38, -8, 38, -BW, H, 'concrete'));
 walls.push(wall(38, BW, 38, 8, H, 'concrete'));
@@ -173,12 +183,14 @@ walls.push(wall(16, 1.4, 16, 8, H, 'concrete'));
 
 // === Bunker (x -14..14, z 12.5..30), raised concrete ========================
 walls.push(wall(-14, 30, 14, 30, BH, 'bunker'));
-walls.push(wall(-14, 12.5, -14, 30, BH, 'bunker'));
-walls.push(wall(14, 12.5, 14, 30, BH, 'bunker'));
+walls.push(wall(-14, 12.5, -14, 16.6, BH, 'bunker'));
+walls.push(wall(-14, 19.4, -14, 30, BH, 'bunker'));
+walls.push(wall(14, 12.5, 14, 21, BH, 'bunker'));
+walls.push(wall(14, 25, 14, 30, BH, 'bunker'));
 // North wall z=12.5 with door gap x -1.4..1.4 (the locked bunker door)
 walls.push(wall(-14, 12.5, -1.4, 12.5, BH, 'bunker'));
 walls.push(wall(1.4, 12.5, 14, 12.5, BH, 'bunker'));
-walls.push(wall(-1.4, 12.25, 1.4, 12.75, BH, 'bunker', 2.8)); // lintel
+walls.push(wall(-1.4, 12.25, 1.4, 12.75, 1.4, 'bunker', 2.8)); // lintel
 
 // === Generator annex (x -34..-20, z 14..22), bunker =========================
 walls.push(wall(-34, 14, -20, 14, 3.8, 'bunker'));
@@ -187,15 +199,41 @@ walls.push(wall(-34, 14, -34, 22, 3.8, 'bunker'));
 // East wall x=-20 with door gap z 16.6..19.4
 walls.push(wall(-20, 14, -20, 16.6, 3.8, 'bunker'));
 walls.push(wall(-20, 19.4, -20, 22, 3.8, 'bunker'));
-walls.push(wall(-20.25, 16.6, -19.75, 19.4, 3.8, 'bunker', 2.8)); // lintel
+walls.push(wall(-20.25, 16.6, -19.75, 19.4, 1, 'bunker', 2.8)); // lintel
 // Annex corridor x -20..-14, z 16.6..19.4
 walls.push(wall(-20, 16.6, -14, 16.6, 3.8, 'bunker'));
 walls.push(wall(-20, 19.4, -14, 19.4, 3.8, 'bunker'));
 
+// Hospital. Triage faces the lab, the second ward exits toward the barracks.
+walls.push(
+  wall(18,-34,37,-34,H,'brick'), wall(37,-34,37,-26,H,'brick'),
+  {...wall(37,-26,37,-22,H,'metal'),breach:'breach_ward'},
+  wall(37,-22,37,-13,H,'brick'),
+  wall(18,-34,18,-29,H,'brick'), wall(18,-25,18,-13,H,'brick'),
+  wall(18,-13,25,-13,H,'brick'), wall(29,-13,37,-13,H,'brick'),
+  wall(18,-22,23,-22,H,'concrete'), wall(27,-22,32,-22,H,'concrete'),
+  wall(32,-30,32,-26,H,'concrete'),
+  wall(-39,-24,-39,-16,H,'metal'), wall(-39,-13,-32,-13,H,'metal'),
+  wall(-27,-13,-18,-13,H,'metal'), wall(-18,-24,-18,-20,H,'metal'),
+  wall(-26,14.8,-23,14.8,2.2,'metal')
+);
+// Continuous retaining walls prevent sideways entry into a slope. The central
+// parapets are low enough to shoot over from the upper decks.
+for (const lane of lanes) {
+  for (const z of [lane.north,lane.south]) {
+    for (let x = lane.left; x < lane.right; x++) {
+      const y = floorAt(x+0.5,z);
+      const base = Math.min(0,y)-0.3;
+      walls.push(wall(x,z,x+1,z,Math.max(0,y)+1.42-base,'bunker',base));
+    }
+  }
+}
+
 // === Doors (locked, player-only) ============================================
 const doors: DoorDef[] = [
-  { id: 'bunker_door', x: 0, z: 12.5, w: 2.8, d: 0.4, h: 2.8, cost: 1200, label: 'BUNKER' },
-  { id: 'annex_door', x: -20, z: 18, w: 2.8, d: 0.4, h: 2.8, cost: 900, label: 'GENERATOR' },
+  { id: 'east_gate', x: 14, z: 23, w: 0.6, d: 4, h: 4.2, cost: 0, label: 'EAST SHUTTER' },
+  { id: 'bunker_door', x: 0, z: 12.5, w: 2.8, d: 0.6, h: 2.8, cost: 1200, label: 'BUNKER' },
+  { id: 'annex_door', x: -20, z: 18, w: 0.6, d: 2.8, h: 2.8, cost: 900, label: 'GENERATOR' },
 ];
 
 // === Barricaded windows (zombie entry points through buildings) =============
@@ -219,6 +257,15 @@ const spawns: SpawnDef[] = [
 
 // === Props ==================================================================
 const props: PropDef[] = [
+  // Field hospital
+  ...[20, 30, 35].flatMap(x => [-17, -31].map(z => ({ type: 'bed' as const, x, z }))),
+  { type:'terminal', x:35, z:-20 }, { type:'table', x:26, z:-27 },
+  { type:'locker', x:20, z:-24 }, { type:'tank', x:35, z:-28 },
+  // Vehicle bays
+  { type:'truck', x:-35, z:-20 }, { type:'jeep', x:-29, z:-18, rot:0.35 },
+  { type:'truck', x:-23, z:-22, rot:Math.PI/2 }, { type:'crate_stack', x:-21, z:-15 },
+  { type:'barrel', x:-31, z:-23 }, { type:'barrel', x:-24, z:-17 },
+  { type:'jeep', x:28, z:14 }, { type:'barrel', x:34, z:16 },
   // Courtyard vehicles
   { type: 'truck', x: -7, z: 5, rot: Math.PI / 2 },
   { type: 'truck', x: 8, z: -4, rot: 0 },
@@ -242,7 +289,7 @@ const props: PropDef[] = [
   { type: 'crate', x: -24, z: -6 },
   // Lab: tables + tanks + terminals
   { type: 'table', x: 22, z: -4 }, { type: 'table', x: 22, z: 4 }, { type: 'table', x: 30, z: 0 },
-  { type: 'tank', x: 34, z: -5 }, { type: 'tank', x: 34, z: 5 }, { type: 'tank', x: 26, z: 6 },
+  { type: 'tank', x: 34, z: -5 }, { type: 'tank', x: 34, z: 5 }, { type: 'tank', x: 24, z: 5 },
   { type: 'terminal', x: 18, z: -6 }, { type: 'terminal', x: 36, z: 6 },
   // Bunker: crates + generator debris
   { type: 'crate_stack', x: -10, z: 26 }, { type: 'crate_stack', x: 10, z: 26 },
@@ -259,12 +306,14 @@ const props: PropDef[] = [
   // Outside: dead trees + debris
   { type: 'tree', x: -30, z: -52 }, { type: 'tree', x: 20, z: -54 }, { type: 'tree', x: -58, z: -20 },
   { type: 'tree', x: 58, z: 10 }, { type: 'tree', x: 30, z: 52 }, { type: 'tree', x: -25, z: 54 },
-  { type: 'debris', x: -40, z: -30 }, { type: 'debris', x: 40, z: 30 }, { type: 'debris', x: -44, z: 25 },
+  { type: 'debris', x: -43, z: -24 }, { type: 'debris', x: 40, z: 30 }, { type: 'debris', x: -44, z: 25 },
   { type: 'debris', x: 44, z: -25 },
 ];
 
 // === Lights =================================================================
 const lights: LightDef[] = [
+  { x: 25, y: 3.2, z: -17, color: 0x9effdf, intensity: 20, range: 16, flicker: true },
+  { x: 29, y: 3.2, z: -29, color: 0xff4835, intensity: 18, range: 16, flicker: true },
   // Courtyard floodlights (amber, flickering)
   { x: -11, y: 4.6, z: -9, color: 0xffb02e, intensity: 28, range: 22, flicker: true },
   { x: 11, y: 4.6, z: -9, color: 0xffb02e, intensity: 24, range: 22, flicker: true },
@@ -286,6 +335,8 @@ const lights: LightDef[] = [
 
 // === Stations ===============================================================
 const stations: StationDef[] = [
+  { type:'wallbuy', id:'motor_m4', x:-38.6, z:-18, rot:Math.PI/2, weapon:'m4', cost:1500 },
+  { type:'ammo', id:'hospital_ammo', x:28, z:-33.6, rot:0, cost:500 },
   // Perk machines
   { type: 'perk', x: -9, z: -29.2, rot: 0, id: 'perk_ironblood', perk: 'iron_blood', cost: 2500 },
   { type: 'perk', x: 9, z: -29.2, rot: 0, id: 'perk_overdrive', perk: 'overdrive', cost: 3500 },

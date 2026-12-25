@@ -1,3 +1,4 @@
+import { kits } from './systems/Progression';
 import { Game, type GamePhase } from './Game';
 import { loadScores, type ScoreEntry } from './core/Settings';
 
@@ -31,11 +32,30 @@ function boot(): void {
     }
   };
 
+  const kit = $<HTMLSelectElement>('kit');
+  const syncCareer = () => {
+    if (!game) return;
+    const career = game.career;
+    $('kit-label').textContent = 'STARTING KIT   /   '+career.xp+' XP';
+    kit.replaceChildren(...kits.map((k,i)=>{
+      const locked = career.xp < k.xp;
+      const opt = new Option(k.name+(locked ? ' · '+k.xp+' XP' : ''),String(i));
+      opt.disabled = locked;
+      return opt;
+    }));
+    kit.value = String(career.kit);
+    $('kit-detail').textContent = kits[career.kit].detail;
+  };
+  kit.onchange = () => { game?.career.select(Number(kit.value)); syncCareer(); };
+
   const onPhaseChange = (phase: GamePhase): void => {
+    if (phase === 'menu') syncCareer();
     setPanels(phase === 'menu' ? 'main' : phase === 'paused' ? 'pause' : phase === 'gameover' ? 'gameover' : 'none');
   };
 
-  const onGameOver = (stats: { wave: number; kills: number; headshots: number; points: number; duration: number }): void => {
+  const onGameOver = (stats: { wave: number; kills: number; headshots: number; points: number; duration: number; escaped:boolean; banked:number; lost:number }): void => {
+    $('outcome').textContent=stats.escaped ? (game!.operation?.zeroDead?'MISSION COMPLETE':'EXTRACTED') : 'SECTOR OVERRUN';
+    $('outcome').classList.toggle('danger',!stats.escaped);
     const mm = Math.floor(stats.duration / 60);
     const ss = Math.floor(stats.duration % 60).toString().padStart(2, '0');
     const best = loadScores()[0];
@@ -44,8 +64,10 @@ function boot(): void {
       ['KILLS', String(stats.kills)],
       ['HEADSHOTS', String(stats.headshots)],
       ['CREDITS', String(stats.points)],
+      ['CAREER XP',String(game!.career.xp)],
       ['TIME SURVIVED', `${mm}:${ss}`],
     ];
+    if (game!.operation) rows.push(['MISSION XP BANKED',String(stats.banked)],['MISSION XP LOST',String(stats.lost)]);
     gameoverStats.innerHTML =
       rows.map(([l, v]) => `<div class="go-label">${l}</div><div class="go-value">${v}</div>`).join('') +
       (best && best.wave >= stats.wave
@@ -55,6 +77,7 @@ function boot(): void {
 
   try {
     game = new Game(canvas, { onPhaseChange, onGameOver });
+    syncCareer();
     game.run();
   } catch (err) {
     showFatal(`Failed to start game: ${err instanceof Error ? err.message : String(err)}`);
@@ -62,7 +85,9 @@ function boot(): void {
   }
 
   // --- Menu wiring ---
-  $('btn-start').addEventListener('click', () => game!.start());
+  const mode=$<HTMLSelectElement>('mode');
+  mode.onchange=()=>{ $('brief').hidden=mode.value==='endless'; };
+  $('btn-start').addEventListener('click', () => game!.start(mode.value==='operation'));
   $('btn-settings').addEventListener('click', () => setPanels('settings'));
   $('btn-controls').addEventListener('click', () => setPanels('controls'));
   $('btn-scores').addEventListener('click', () => {

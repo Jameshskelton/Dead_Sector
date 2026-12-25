@@ -1,3 +1,19 @@
+import { Operation } from './systems/Operation';
+import { MissionMarkers } from './world/MissionMarkers';
+import { bossFor, patientZero } from './systems/Bosses';
+import { Destruction, distanceToBox } from './world/Destruction';
+import { UpgradePanel, type Choice } from './ui/UpgradePanel';
+import { Career, kits, RunSkills, skills, attachments, branches, type Skill, type Attachment, type Branch } from './systems/Progression';
+import { spreadImpact } from './systems/BranchEffects';
+import type { Shot } from './entities/WeaponSystem';
+import { Director, waveSize, briefing, type Situation } from './systems/Director';
+import { Approaches } from './systems/Approaches';
+import { PowerGrid, hospital, generator } from './systems/PowerGrid';
+import { FieldMap } from './ui/FieldMap';
+import { floorAt } from './world/Elevation';
+import { Storm } from './systems/Storm';
+import { Brass } from './systems/Brass';
+import { composeWave } from './systems/Waves';
 import * as THREE from 'three';
 import type { Settings } from './core/Settings';
 import { SettingsStore, graphicsProfileFor } from './core/Settings';
@@ -16,7 +32,7 @@ import { WeaponSystem, type HitboxEntry } from './entities/WeaponSystem';
 import { ZombieSystem, ARCHETYPES } from './entities/Zombies';
 import { WEAPONS, REFORGE_TIERS } from './entities/weapons';
 
-export type GamePhase = 'menu' | 'playing' | 'paused' | 'gameover';
+export type GamePhase = 'choosing' | 'menu' | 'playing' | 'paused' | 'gameover';
 
 const SIM_DT = 1 / 60;
 const INTERMISSION = 12;
@@ -36,6 +52,7 @@ interface DoorState {
 }
 
 interface BarrelState {
+  mesh: THREE.Group;
   pos: THREE.Vector3;
   alive: boolean;
   id: number;
@@ -59,7 +76,7 @@ const PERKS: Record<string, PerkDef> = {
 
 export interface GameCallbacks {
   onPhaseChange: (phase: GamePhase) => void;
-  onGameOver: (stats: { wave: number; kills: number; headshots: number; points: number; duration: number }) => void;
+  onGameOver: (stats: { wave: number; kills: number; headshots: number; points: number; duration: number; escaped:boolean; banked:number; lost:number }) => void;
 }
 
 export class Game {
@@ -74,6 +91,13 @@ export class Game {
   phase: GamePhase = 'menu';
   private canvas: HTMLCanvasElement;
   private builtMap: BuiltMap | null = null;
+  private grid = new PowerGrid();
+  operation?:Operation;
+  private markers = new MissionMarkers();
+  private missionHud = document.getElementById('mission')!;
+  private fieldMap = new FieldMap();
+  private storm!: Storm;
+  private brass: Brass;
   private moon: THREE.DirectionalLight | null = null;
   collision: CollisionWorld;
   nav: NavigationGrid;
@@ -92,13 +116,16 @@ export class Game {
   private reviveUsed = false;
   private doubleCreditsTimer = 0;
   private adrenalineTimer = 0;
-  private runStartTime = 0;
+  private survivalSeconds = 0;
 
   private barricades = new Map<string, BarricadeState>();
   private doors = new Map<string, DoorState>();
   private barrels: BarrelState[] = [];
   private waveTimer = 0;
   private waveActive = false;
+  private director = new Director();
+  private approaches = new Approaches();
+  private exits = 4;
   private spawnBudget = 0;
   private spawnTimer = 0;
   private spawnQueue: string[] = [];
@@ -111,10 +138,16 @@ export class Game {
   private debugEnabled = false;
   private debugInvuln = false;
   private perf = { sim: 0, visuals: 0, render: 0, simSteps: 0, player: 0, weapons: 0, zombies: 0, flow: 0, waves: 0, other: 0 };
-  private spitProjectiles: Array<{ pos: THREE.Vector3; vel: THREE.Vector3; active: boolean }> = [];
+  private destruction!: Destruction;
+  private fixedCells!: Uint8Array;
+  private spitProjectiles: Array<{ mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; active: boolean }> = [];
   private callbacks: GameCallbacks;
   private flickerBase = new Map<string, number>();
-  private crateSpinning = false;
+  readonly career = new Career();
+  private panel = new UpgradePanel();
+  private build = new RunSkills();
+  private waveKills = 0;
+  private crateTimer = 0;
 
   constructor(canvas: HTMLCanvasElement, callbacks: GameCallbacks) {
     this.canvas = canvas;
@@ -132,27 +165,31 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
+    this.scene.add(this.markers);
     this.hud = new HUD();
     this.collision = new CollisionWorld();
     this.nav = new NavigationGrid(OUTPOST_13.perimeter.minX - 10, OUTPOST_13.perimeter.minZ - 10, OUTPOST_13.perimeter.maxX + 10, OUTPOST_13.perimeter.maxZ + 10);
     this.player = new Player(window.innerWidth / window.innerHeight, this.settings.fov);
     this.player.camera.userData.baseFov = this.settings.fov;
     this.player.sensitivity = BASE_SENSITIVITY * this.settings.sensitivity;
+    this.scene.add(this.player.camera);
+    this.brass = new Brass(this.scene);
     this.particles = new ParticleSystem(this.scene, profile.maxParticles);
     this.powerups = new PowerUpManager(this.scene);
 
     this.weapons = new WeaponSystem({
-      onHit: (id, dmg, isHead, point) => this.handleHit(id, dmg, isHead, point),
-      onFire: (soundId, origin) => this.audio.play(soundId, { pos: origin }),
+      onHit: (id, dmg, isHead, point, shot) => this.handleHit(id, dmg, isHead, point, false, shot),
+      onFire: (soundId, origin) => { this.director.shot(); this.audio.play(soundId, { pos: origin }); },
       onMuzzleFlash: (origin, _dir, color) => {
         const fwd = this.player.camera.getWorldDirection(new THREE.Vector3());
         this.particles.muzzleFlash(
-          origin.x + fwd.x * 0.3, origin.y + fwd.y * 0.3, origin.z + fwd.z * 0.3,
+          origin.x, origin.y, origin.z,
           fwd.x, fwd.y, fwd.z, color,
         );
       },
       onTracer: (from, to, color) => this.particles.tracer(from.x, from.y, from.z, to.x, to.y, to.z, color),
-      onShell: () => { /* casings handled as sparks on impact; skip explicit shell mesh */ },
+      onShell: (pos, vel) => this.brass.eject(pos, vel),
+      onCoverHit: (id,dmg) => this.destruction.hit(id,dmg),
       onWallImpact: (point, normal) => {
         this.particles.impactSparks(point.x, point.y, point.z, normal.x, normal.y, normal.z);
         this.audio.play('impact', { pos: point, volume: 0.35 });
@@ -167,11 +204,20 @@ export class Game {
 
     this.zombies = new ZombieSystem({
       onAttackPlayer: (_zid, dmg, fx, fz) => this.handleZombieAttack(dmg, fx, fz),
-      onZombieKilled: (id, wasHead, isMelee, pos) => this.handleZombieKilled(id, wasHead, isMelee, pos),
+      onZombieKilled: (_id, wasHead, isMelee, pos, type) => this.handleZombieKilled(type, wasHead, isMelee, pos),
       onBreakBarricade: (bid, dmg) => this.handleBarricadeBreak(bid, dmg),
+      onLink: (p,z) => this.particles.tracer(p.x,p.y+0.8,p.z,z.x,z.y+1.4,z.z,0xdf75ff),
+      onSmash: (pos,radius,damage) => {
+        this.blastCover(pos,radius,damage);
+        if (radius>2) {
+          this.particles.explosion(pos.x,pos.y+0.25,pos.z);
+          this.audio.play('explosion',{pos});
+        }
+      },
       onSpit: (from, to) => this.spawnSpit(from, to),
       onGroan: (pos) => this.audio.play('groan', { pos, volume: 0.45 }),
       onFootstep: (pos, sprint) => this.audio.play('zombie_footstep', { pos, volume: sprint ? 0.28 : 0.14 }),
+      onBurn: pos => this.particles.impactSparks(pos.x,pos.y+1,pos.z,0,1,0),
       onScream: (pos) => {
         this.audio.play('scream', { pos });
         this.hud.showKillfeed('SCREAMER!', '#ff8844');
@@ -207,21 +253,30 @@ export class Game {
     moon.shadow.camera.far = 160;
     moon.shadow.bias = -0.0008;
     this.scene.add(moon);
+    this.storm = new Storm(this.scene, this.player.camera, moon, hemi, this.builtMap.roofs);
     this.moon = moon;
 
+    this.destruction = new Destruction(this.scene,this.collision,(p,id)=>{
+      this.particles.impactSparks(p.x,p.y,p.z,0,1,0);
+      this.audio.play('barricade_break',{pos:p});
+      if (id.startsWith('breach_')) this.hud.showKillfeed('WALL BREACHED — ROUTE OPEN','#ffc369');
+    });
     for (const w of map.walls) {
+      if (w.breach) {
+        this.destruction.add(w.breach,aabbFromWall(w),this.builtMap.panels.get(w.breach)!,280);
+        continue;
+      }
       this.collision.addStatic(aabbFromWall(w));
-      this.nav.markBlocked(aabbFromWall(w));
+      if ((w.y ?? 0) < 2) this.nav.markSolid(aabbFromWall(w));
     }
     for (const d of map.doors) {
       const box = aabbFromDoor(d);
       this.collision.addDynamic({ ...box, id: d.id, active: true });
       this.doors.set(d.id, { def: d, unlocked: false });
-      this.nav.markBlocked(box);
     }
     for (const b of map.barricades) {
       const box = aabbFromBarricade(b);
-      this.collision.addDynamic({ ...box, id: b.id, active: true });
+      this.collision.addDynamic({ ...box, id: b.id, active: true, breakable:true });
       this.nav.markCost(box, BARRICADE_COST);
       this.barricades.set(b.id, { def: b, hp: b.maxHp, maxHp: b.maxHp, alive: true });
     }
@@ -232,22 +287,55 @@ export class Game {
       const s = Math.abs(Math.sin(p.rot));
       const hx = c * p.hx + s * p.hz;
       const hz = s * p.hx + c * p.hz;
-      const box = { minX: p.x - hx, maxX: p.x + hx, minZ: p.z - hz, maxZ: p.z + hz, minY: 0, maxY: 3 };
-      this.collision.addStatic(box);
-      this.nav.markBlocked(box);
-    }
-    this.barrels = [];
-    let barrelId = 0;
-    for (const p of map.props) {
-      if (p.type === 'barrel') {
-        this.barrels.push({ pos: new THREE.Vector3(p.x, 0.5, p.z), alive: true, id: BARREL_ID_BASE + barrelId++ });
+      const box = { minX: p.x - hx, maxX: p.x + hx, minZ: p.z - hz, maxZ: p.z + hz, minY: 0, maxY: p.top ?? 3 };
+      if (p.cover) {
+        this.destruction.add('cover_'+p.x+'_'+p.z,box,p.cover,p.hx<1 ? 100 : 180);
+        continue;
+      }
+      if (p.barrel) {
+        const id = BARREL_ID_BASE + this.barrels.length;
+        this.barrels.push({id, mesh:p.barrel, pos:new THREE.Vector3(p.x,0.5,p.z), alive:true});
+        this.collision.addDynamic({...box, id:String(id), active:true, separateHitbox:true});
+      } else {
+        this.collision.addStatic(box);
+        this.nav.markSolid(box);
       }
     }
+    this.fixedCells = this.nav.blocked.slice();
+    this.refreshGeometry();
     for (const fl of this.builtMap.flickerLights) {
       this.flickerBase.set(fl.light.uuid, fl.baseIntensity);
     }
-    for (let i = 0; i < 4; i++) {
-      this.spitProjectiles.push({ pos: new THREE.Vector3(), vel: new THREE.Vector3(), active: false });
+    const orb = new THREE.IcosahedronGeometry(0.19,1);
+    const acid = new THREE.MeshBasicMaterial({color:0xc6ff42});
+    for(let i=0;i<4;i++) {
+      const mesh=new THREE.Mesh(orb,acid);
+      mesh.visible=false;
+      this.scene.add(mesh);
+      this.spitProjectiles.push({mesh,pos:mesh.position,vel:new THREE.Vector3(),active:false});
+    }
+  }
+
+  private refreshGeometry() {
+    // Reapply live objects over fixed scenery. Removing one prop must never
+    // erase overlapping wall clearance or unlock an adjacent gate.
+    this.nav.blocked.set(this.fixedCells);
+    this.nav.cost.fill(1);
+    for (const d of this.doors.values()) if(!d.unlocked) this.nav.markBlocked(aabbFromDoor(d.def));
+    for (const b of this.barrels) if(b.alive) this.nav.markSolid(this.collision.dynamicBox(String(b.id))!);
+    this.destruction.mark(this.nav);
+    for (const b of this.barricades.values()) if(b.alive) this.nav.markCost(aabbFromBarricade(b.def),BARRICADE_COST);
+    this.nav.computeFlow(this.player.x,this.player.z);
+  }
+
+  private blastCover(pos:THREE.Vector3,radius:number,damage:number) {
+    this.destruction.blast(pos,radius,damage);
+    for (const [id,b] of this.barricades) {
+      if (b.alive && distanceToBox(pos,aabbFromBarricade(b.def))<=radius) this.handleBarricadeBreak(id,damage);
+    }
+    for(const nest of this.zombies.fight.hitboxes()) {
+      const n = nest.body[0];
+      if (Math.hypot(pos.x-n.x,pos.y-n.y,pos.z-n.z)<=radius) this.zombies.fight.damageNest(nest.id,damage);
     }
   }
 
@@ -255,6 +343,7 @@ export class Game {
     const p = graphicsProfileFor(this.settings.graphics);
     this.renderer.shadowMap.enabled = p.shadowsEnabled;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, p.pixelRatio));
+    this.storm.configure(p.fogDensity, p.shadowsEnabled);
     this.scene.fog = new THREE.FogExp2(0x0a0d12, p.fogDensity);
     if (this.moon) {
       const size = p.shadowsEnabled ? p.shadowMapSize : 512;
@@ -320,7 +409,11 @@ export class Game {
 
   // --- Lifecycle ---------------------------------------------------------------
 
-  start(): void {
+  start(campaign = true): void {
+    this.operation = campaign ? new Operation() : undefined;
+    this.markers.visible = campaign;
+    this.markers.track();
+    this.missionHud.textContent='';
     this.audio.init();
     this.resetRun();
     this.phase = 'playing';
@@ -336,10 +429,21 @@ export class Game {
     this.hud.setHudVisible(true);
     this.waveTimer = 3;
     this.waveActive = false;
-    this.runStartTime = performance.now();
+    this.survivalSeconds = 0;
   }
 
   private resetRun(): void {
+    this.panel.close();
+    this.input.setEnabled(true);
+    this.input.endFrame();
+    this.build = new RunSkills();
+    this.waveKills = 0;
+    this.director = new Director();
+    this.exits = 4;
+    this.grid.reset();
+    this.setGridLighting();
+    this.storm.reset();
+    this.brass.reset();
     this.points = 0;
     this.wave = 0;
     this.kills = 0;
@@ -353,21 +457,26 @@ export class Game {
     this.spawnBudget = 0;
     this.spawnQueue = [];
     this.spawnTimer = 0;
-    this.crateSpinning = false;
+    this.crateTimer = 0;
 
     this.player.reset(OUTPOST_13.playerStart.x, OUTPOST_13.playerStart.z, OUTPOST_13.playerStart.yaw);
     this.player.setMaxHealth(100);
     this.player.invulnerable = false;
     this.player.speedMult = 1;
     this.player.staminaMult = 1;
-    this.weapons.reset(this.player, this.collision, () => this.getHitboxes());
+    const kit = kits[this.career.kit];
+    this.weapons.reset(this.player, this.collision, () => this.getHitboxes(),kit.weapon);
+    if (kit.weapon !== 'm9') this.player.grenades = 1;
     this.weapons.reloadSpeedMult = 1;
     this.weapons.fireRateMult = 1;
     this.weapons.damageMult = 1;
     this.zombies.clearAll();
     this.powerups.clear();
-    for (const sp of this.spitProjectiles) sp.active = false;
+    for (const sp of this.spitProjectiles) sp.active = sp.mesh.visible = false;
+    this.destruction.reset();
+    this.hud.setBoss(null);
 
+    for (const b of this.barrels) this.setBarrelActive(b,true);
     // Reset barricades
     for (const [id, b] of this.barricades) {
       b.hp = b.maxHp;
@@ -388,14 +497,14 @@ export class Game {
       this.nav.markBlocked(aabbFromDoor(d.def));
       const mesh = this.builtMap!.doorMeshes.get(id);
       if (mesh) {
+        mesh.visible = true;
         mesh.position.x = d.def.x;
         mesh.rotation.set(0, 0, 0);
       }
     }
-    this.nav.markDirty();
-    this.nav.computeFlow(this.player.x, this.player.z);
+    this.refreshGeometry();
 
-    for (const b of this.barrels) b.alive = true;
+
 
     this.hud.setPerks([]);
     this.hud.setPowerUps([]);
@@ -411,6 +520,13 @@ export class Game {
 
   pause(): void {
     if (this.phase !== 'playing') return;
+    this.input.setEnabled(false);
+    this.input.endFrame();
+    const gun = this.weapons.current;
+    const summary = this.build.entries().map(([id,n])=>skills[id].name+' '+n+' — '+skills[id].detail);
+    if (gun?.attachment) summary.unshift(gun.def.name+' · '+attachments[gun.attachment].name+' — '+attachments[gun.attachment].detail);
+    if (gun?.branch) summary.unshift(branches[gun.branch].name+' — '+branches[gun.branch].detail);
+    document.getElementById('build-summary')!.textContent = summary.join('\n');
     this.phase = 'paused';
     this.callbacks.onPhaseChange(this.phase);
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
@@ -418,6 +534,7 @@ export class Game {
 
   resume(): void {
     if (this.phase !== 'paused') return;
+    this.input.setEnabled(true);
     this.phase = 'playing';
     this.callbacks.onPhaseChange(this.phase);
     try {
@@ -429,7 +546,7 @@ export class Game {
   }
 
   restart(): void {
-    this.start();
+    this.start(!!this.operation);
   }
 
   quitToMenu(): void {
@@ -441,18 +558,23 @@ export class Game {
     this.hud.setPrompt(null);
   }
 
-  private gameOver(): void {
+  private gameOver(escaped=false): void {
+    if (this.phase==='gameover') return;
+    const pool=this.operation?.payout ?? 0;
+    const banked=escaped ? pool : Math.floor(pool/2);
+    if (banked) this.career.bank(banked);
     this.phase = 'gameover';
     this.callbacks.onPhaseChange(this.phase);
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
     this.hud.setPrompt(null);
     this.hud.showRevive(null);
     const stats = {
+      escaped,banked,lost:pool-banked,
       wave: this.wave,
       kills: this.kills,
       headshots: this.headshots,
       points: this.points,
-      duration: (performance.now() - this.runStartTime) / 1000,
+      duration: this.survivalSeconds,
     };
     saveScore({
       wave: stats.wave, kills: stats.kills, headshots: stats.headshots,
@@ -477,7 +599,7 @@ export class Game {
       let steps = 0;
       if (this.phase === 'playing') {
         this.accumulator += frameDt;
-        while (this.accumulator >= SIM_DT && steps < 5) {
+        while (this.phase === 'playing' && this.accumulator >= SIM_DT && steps < 5) {
           this.update(SIM_DT);
           this.accumulator -= SIM_DT;
           steps++;
@@ -509,17 +631,34 @@ export class Game {
         drawCalls: info.render.calls,
         triangles: info.render.triangles,
         particles: this.particles.activeParticleCount,
+        director: this.waveActive ? this.director : undefined,
       });
     }
   }
 
   private updateVisuals(dt: number): void {
-    this.time += dt;
+    const activeDt = this.phase === 'playing' ? dt : 0;
+    const weather = this.waveActive ? this.director.weather : 0;
+    const blackout = this.director.encounter === 'Blackout' ? weather : 0;
+    this.storm.update(activeDt, this.wave);
+    if (this.moon) this.moon.intensity *= 1 - blackout * 0.76;
+    if (this.director.encounter === 'Whiteout' && this.scene.fog instanceof THREE.FogExp2)
+      this.scene.fog.density += weather * 0.044;
+    this.fieldMap.update(this.player.x,this.player.z,this.player.yaw,this.grid,
+      this.phase === 'playing' && this.input.isDown('KeyM'), id => this.collision.dynamicBox(id)?.active ?? false,this.operation?.target(this.wave));
+    this.destruction.update(activeDt);
+    this.brass.update(activeDt);
+    this.time += activeDt;
     // Flicker lights
     for (const fl of this.builtMap!.flickerLights) {
       const base = this.flickerBase.get(fl.light.uuid) ?? fl.baseIntensity;
       const flick = fl.min + (base - fl.min) * (0.75 + 0.25 * Math.sin(this.time * fl.speed + fl.phase));
-      fl.light.intensity = flick;
+      const fault = fl.speed > 0 && Math.sin(this.time * 0.91 + fl.phase) > 0.97;
+      const indoor = fl.light.position.y < 3.6;
+      fl.light.intensity = indoor && this.grid.online ? base * 1.9 :
+        (fault ? base * 0.12 : flick) * (indoor ? 0.42 : 1);
+      fl.light.intensity *= 1 - 0.96 * blackout;
+      fl.light.userData.lens.color.copy(fl.light.color).multiplyScalar(fl.light.intensity / base);
     }
     this.particles.update(dt);
     this.hud.update(dt);
@@ -529,14 +668,16 @@ export class Game {
   // --- Core update --------------------------------------------------------------
 
   private update(dt: number): void {
+    this.survivalSeconds += dt;
     this.flowTimer += dt;
-    if (this.doubleCreditsTimer > 0) this.doubleCreditsTimer -= dt;
-    if (this.adrenalineTimer > 0) {
-      this.adrenalineTimer -= dt;
-      if (this.adrenalineTimer <= 0 && this.perksOwned.has('marathon')) this.player.speedMult = 1.15;
-      else if (this.adrenalineTimer <= 0) this.player.speedMult = 1;
-    }
+    if (this.crateTimer>0 && (this.crateTimer-=dt)<=0) this.resolveMysteryCrate();
+    if (this.doubleCreditsTimer>0 && (this.doubleCreditsTimer-=dt)<=0) this.creditsMult=1;
+    this.adrenalineTimer = Math.max(0,this.adrenalineTimer-dt);
+    this.build.rush = Math.max(0,this.build.rush-dt);
+    this.player.speedMult = (this.adrenalineTimer>0 ? 1.4 : this.perksOwned.has('marathon') ? 1.15 : 1)
+      * (this.build.rush>0 ? 1+0.08*this.build.rank('adrenaline') : 1);
 
+    if (this.input.pressed('KeyT')) this.storm.toggle();
     this.handleDebugKeys();
 
     let t = performance.now();
@@ -552,8 +693,12 @@ export class Game {
     t = performance.now();
     // Interaction (F)
     this.handleInteraction();
+    if (this.phase !== 'playing') return;
     // Zombies
     this.zombies.update(dt, {
+      playerY: this.player.position.y,
+      velocity: this.player.vel,
+      siege: this.waveActive && this.director.encounter === 'Siege',
       playerX: this.player.x,
       playerZ: this.player.z,
       nav: this.nav,
@@ -563,17 +708,25 @@ export class Game {
         .filter((e): e is { id: string; box: DynamicBox; alive: boolean } => !!e.box),
       time: this.time,
     });
+    this.hud.setBoss(this.zombies.fight.status);
+    if (this.destruction.changed) this.refreshGeometry();
     this.perf.zombies = performance.now() - t;
     t = performance.now();
     // Flow field recompute
     if (this.flowTimer >= FLOW_RECOMPUTE_INTERVAL) {
       this.flowTimer = 0;
+      this.exits = 0;
+      for (const [x,z] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        if (!this.collision.raycast(this.player.camera.position,{x,y:0,z},4).normal) this.exits++;
+      }
       this.nav.computeFlow(this.player.x, this.player.z);
     }
     this.perf.flow = performance.now() - t;
     t = performance.now();
     // Waves
+    if (this.phase !== 'playing') return;
     this.updateWaves(dt);
+    if (this.phase !== 'playing') return;
     this.perf.waves = performance.now() - t;
     t = performance.now();
     // Power-ups
@@ -589,7 +742,7 @@ export class Game {
     // HUD stats
     this.hud.setPoints(this.points);
     this.hud.setWeapon(this.weapons.snapshot());
-    this.hud.setZombiesRemaining(this.waveActive ? this.spawnBudget + this.zombies.activeCount : 0);
+    this.hud.setZombiesRemaining(this.operation?.extraction==='assault' ? this.zombies.activeCount : this.waveActive ? this.spawnBudget + this.zombies.activeCount : 0);
     this.input.endFrame();
     this.audio.setMusicIntensity(Math.min(1, this.wave / 25));
     this.perf.other = performance.now() - t;
@@ -597,105 +750,141 @@ export class Game {
 
   // --- Waves --------------------------------------------------------------------
 
-  private waveCount(w: number): number {
-    if (w <= 30) return Math.round(6 + (w - 1) * ((350 - 6) / 29));
-    return Math.round(350 * (1 + (w - 30) * 0.08));
+  private situation(): Situation {
+    let ammo = 0;
+    for (const w of this.weapons.ownedWeapons)
+      if (w.def.magSize) ammo += (w.mag + w.reserve)/w.def.magSize;
+    return { x:this.player.x,z:this.player.z,health:this.player.health/this.player.maxHealth,
+      ammo, kills:this.kills, nearby:this.zombies.nearby(this.player.x,this.player.z,9), exits:this.exits };
   }
 
-  private waveComposition(w: number): string[] {
-    const queue: string[] = [];
-    if (w >= 15 && w % 5 === 0) {
-      const bosses = 1 + Math.floor(w / 25);
-      for (let i = 0; i < bosses; i++) queue.push('abomination');
-    }
-    const weights: Array<[string, number]> = [
-      ['shambler', 100],
-      ['runner', w >= 3 ? 60 : 0],
-      ['armored', w >= 5 ? 30 : 0],
-      ['crawler', w >= 6 ? 40 : 0],
-      ['brute', w >= 8 ? 15 : 0],
-      ['screamer', w >= 10 ? 20 : 0],
-    ];
-    const total = weights.reduce((a, [, wt]) => a + wt, 0);
-    // Cache the target count — queue.length changes as we push, so a live
-    // bound would stop at ~half the intended number.
-    const wanted = Math.max(0, this.waveCount(w) - queue.length);
-    for (let i = 0; i < wanted; i++) {
-      let r = Math.random() * total;
-      for (const [id, wt] of weights) {
-        r -= wt;
-        if (r <= 0) {
-          queue.push(id);
-          break;
-        }
+  private updateOperation(op:Operation,dt:number):boolean {
+    op.messageTime-=dt;
+    const target=op.target(this.wave);
+    const distance=target ? Math.hypot(this.player.x-target.x,this.player.z-target.z) : Infinity;
+    this.markers.track(target);
+    let line=target ? target.label+' · '+Math.ceil(distance)+' m  [M]' :
+      this.wave>=26 && !op.zeroDead ? 'Destroy Patient Zero · wave 30' :
+      'Secure sector through wave '+(Math.max(1,Math.ceil(this.wave/5))*5);
+    let hold=false;
+    if (op.extraction==='assault') {
+      const inside=distance<=3;
+      if (inside) op.remaining=Math.max(0,op.remaining-dt);
+      line=(inside?'DEFEND HELIPAD':'RETURN TO HELIPAD · PAUSED')+' / '+Math.ceil(op.remaining)+'s';
+      if (op.remaining<=0) { this.gameOver(true); return true; }
+      this.director.update(dt,this.situation());
+      this.spawnTimer-=dt;
+      if (this.spawnTimer<=0 && this.zombies.activeCount<Math.min(72,24+this.wave)) {
+        const site=this.approaches.pick(this.player.camera,this.nav,this.zombies,this.director);
+        if (site) this.zombies.spawn('shambler',site.x,site.z,1+this.wave*0.025,1.35);
+        this.spawnTimer=site ? 0.25+op.remaining/300 : 0.2;
+      }
+      hold=true;
+    } else if (op.extraction==='approach') {
+      line='Call pickup · '+line;
+      hold=true;
+    } else if (!this.waveActive && this.wave>0 && this.wave%5===0) {
+      if (target) {
+        line='Phase blocked · '+line;
+        hold=true;
+      } else if (op.decision) {
+        line='[X] Extract · 90s   [N] Continue · ×'+(op.multiplier+0.25);
+        if (this.input.pressed('KeyX')) op.choose(true);
+        else if (this.input.pressed('KeyN')) op.choose(false);
+        hold=true;
       }
     }
-    for (let i = queue.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [queue[i], queue[j]] = [queue[j], queue[i]];
-    }
-    return queue;
+    const readout=line+'\n'+op.payout+' XP at risk · ×'+op.multiplier+
+      (op.messageTime>0?'\n'+op.message:'');
+    if (this.missionHud.textContent!==readout) this.missionHud.textContent=readout;
+    return hold;
   }
 
   private updateWaves(dt: number): void {
+    if (this.operation && this.updateOperation(this.operation,dt)) return;
     if (!this.waveActive) {
       this.waveTimer -= dt;
       if (this.waveTimer <= 0) this.startWave();
       return;
     }
-    const cap = Math.min(100, 15 + this.wave * 3);
+    this.director.update(dt,this.situation());
+    const cap = this.director.cap;
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && this.spawnBudget > 0 && this.zombies.activeCount < cap) {
-      this.spawnTimer = Math.max(0.4, 1.4 - this.wave * 0.04);
-      this.spawnNextZombie();
+      this.spawnTimer = this.spawnNextZombie() ? this.director.interval : 0.25;
     }
     if (this.spawnBudget === 0 && this.zombies.activeCount === 0) {
       this.waveActive = false;
       this.waveTimer = INTERMISSION;
       this.audio.play('wave_start', { volume: 0.4 });
-      this.hud.showWaveBanner(`WAVE ${this.wave} COMPLETE`);
+      const xp = this.career.clearWave(this.waveKills);
+      this.hud.showWaveBanner(`WAVE ${this.wave} COMPLETE`,`+${xp} XP   /   ${this.career.xp} CAREER XP`);
+      if (this.operation && this.wave===30 && this.operation.zeroDead) {
+        this.operation.extraction='approach';
+        this.hud.showWaveBanner('SIGNAL SILENT','Reach the depot roof for pickup');
+        return;
+      }
+      if (this.wave % 5 === 0) {
+        if (this.operation && this.wave>=10) this.operation.decision=true;
+        this.openChoice();
+        this.offerSkills();
+      }
     }
   }
 
   private startWave(): void {
     this.wave++;
+    if (this.operation && this.wave===6) {
+      // Keep the mandatory generator accessible even after spending all credits.
+      this.unlockDoor('bunker_door',true);
+      this.unlockDoor('annex_door',true);
+    }
+    this.waveKills=0;
+    if (this.grid.advance(this.wave)) {
+      this.setGridLighting();
+      this.hud.showKillfeed('GRID TRIPPED — RESET AT TRIAGE OR ANNEX', '#ff7755');
+    } else if (this.grid.online && this.grid.tripWave === this.wave + 1) {
+      this.hud.showKillfeed('OVERLOAD WARNING — POWER FAILS NEXT WAVE', '#ffcc66');
+    }
     this.waveActive = true;
-    this.spawnBudget = this.waveCount(this.wave);
-    this.spawnQueue = this.waveComposition(this.wave);
+    this.approaches.reset();
+    this.director.start(this.wave,this.situation());
+    this.spawnBudget = waveSize(this.wave);
+    this.spawnQueue = composeWave(this.wave, this.spawnBudget, this.director.encounter);
     this.spawnTimer = 0.5;
     this.hud.setWave(this.wave);
     const isSupply = this.wave % 10 === 0;
-    this.hud.showWaveBanner(isSupply ? `WAVE ${this.wave} — SUPPLY DROP` : `WAVE ${this.wave}`);
+    this.hud.showWaveBanner(isSupply ? `WAVE ${this.wave} — SUPPLY DROP` : `WAVE ${this.wave}`,
+      (this.operation && this.wave===30 ? patientZero : bossFor(this.wave))?.name.toUpperCase() ?? briefing[this.director.encounter]);
     this.audio.play('wave_start');
     if (isSupply) {
       this.powerups.forceSpawn('resupply', this.player.x + 6, this.player.z + 6);
     }
   }
 
-  private spawnNextZombie(): void {
-    const id = this.spawnQueue.pop();
-    if (!id) return;
-    const spawns = OUTPOST_13.spawns;
-    let best = spawns[0];
-    let bestDist = -1;
-    for (let tries = 0; tries < 6; tries++) {
-      const s = spawns[Math.floor(Math.random() * spawns.length)];
-      const d = Math.hypot(s.x - this.player.x, s.z - this.player.z);
-      if (d > 25 && d > bestDist) {
-        bestDist = d;
-        best = s;
-      }
+  private spawnNextZombie(): boolean {
+    const site = this.approaches.pick(this.player.camera,this.nav,this.zombies,this.director);
+    if (!site) return false;
+    const id = this.spawnQueue[this.spawnQueue.length-1];
+    const hp = Math.min(2,1+this.wave*0.025);
+    const rush = this.director.encounter === 'Stampede' && id === 'shambler';
+    const speed = Math.min(1.32,1+this.wave*0.01)*(rush ? 1.28 : 1);
+    const spec = (this.operation && this.wave===30 ? patientZero : bossFor(this.wave));
+    if (!this.zombies.spawn(id,site.x,site.z,hp,speed,spec)) return false;
+    if (id==='boss' && spec) {
+      this.hud.showWaveBanner(spec.name.toUpperCase(),spec.hint);
+      this.audio.play('scream',{pos:new THREE.Vector3(site.x,1,site.z)});
     }
-    const hpScale = Math.min(3, 1 + this.wave * 0.04);
-    const speedScale = Math.min(1.5, 1 + this.wave * 0.01);
-    this.zombies.spawn(id, best.x, best.z, hpScale, speedScale);
+    this.spawnQueue.pop();
     this.spawnBudget--;
+    return true;
   }
 
   // --- Hit / kill handling --------------------------------------------------------
 
   private getHitboxes(): HitboxEntry[] {
     const boxes = this.zombies.getHitboxes();
+    boxes.push(...this.zombies.fight.hitboxes());
     for (const b of this.barrels) {
       if (!b.alive) continue;
       boxes.push({
@@ -708,16 +897,29 @@ export class Game {
     return boxes;
   }
 
-  private handleHit(id: number, dmg: number, isHead: boolean, point: THREE.Vector3, isMelee = false): void {
+  private handleHit(id: number, dmg: number, isHead: boolean, point: THREE.Vector3, isMelee = false, shot?:Shot): void {
+    if (id<0) {
+      const broken=this.zombies.fight.damageNest(id,dmg);
+      this.hud.showHitmarker(false);
+      this.particles.bloodBurst(point.x,point.y,point.z,false);
+      if(broken) this.hud.showKillfeed('NEST DESTROYED','#e1aaff');
+      return;
+    }
     if (id >= BARREL_ID_BASE) {
       const barrel = this.barrels.find((b) => b.id === id);
       if (barrel && barrel.alive) {
-        barrel.alive = false;
+        this.setBarrelActive(barrel,false);
         this.explodeBarrel(barrel.pos);
       }
       return;
     }
-    const wasKilled = this.zombies.damage(id, dmg, isHead, point.x, point.z, isMelee);
+    if (!isMelee) this.director.hit();
+    dmg *= this.build.damage(isHead,isMelee,shot?.low ?? false);
+    if (isHead && shot?.branch==='precision') dmg*=1.5;
+    const wasKilled = this.zombies.damage(id, dmg, isHead, this.player.x, this.player.z, isMelee);
+    if (shot?.branch==='fire' && !wasKilled) this.zombies.ignite(id,dmg*0.6);
+    if (shot?.branch && shot.branch!=='fire')
+      spreadImpact(shot,id,point,dmg,this.zombies,this.collision,this.particles);
     if (!wasKilled) {
       this.addPoints(10, 10);
       this.hud.showHitmarker(isHead);
@@ -726,31 +928,41 @@ export class Game {
     }
   }
 
-  private handleZombieKilled(id: number, wasHead: boolean, isMelee: boolean, pos: THREE.Vector3): void {
+  private handleZombieKilled(type: string, wasHead: boolean, isMelee: boolean, pos: THREE.Vector3): void {
     this.kills++;
+    this.waveKills++;
+    this.build.kills++;
+    if (this.build.rank('adrenaline')) this.build.rush=4;
+    if (Math.random()<0.12*this.build.rank('scavenger')) this.weapons.recoverAmmo();
+    if (this.build.kills%15===0) this.player.grenades=Math.min(4,this.player.grenades+this.build.rank('grenade'));
+    const second = type==='shambler' ? 0 : this.build.rank('second');
+    this.player.restoreStamina(25*second);
+    this.player.health=Math.min(this.player.maxHealth,this.player.health+12*second+(isMelee?15*this.build.rank('vampirism'):0));
     if (wasHead) this.headshots++;
     this.particles.bloodBurst(pos.x, pos.y + 1, pos.z, wasHead);
     this.particles.bloodDecal(pos.x, pos.z, 1.2);
 
-    const info = this.zombies.debugInfo().find((z) => z.id === id);
+    const def = ARCHETYPES[type];
     let reward = 60;
     let label = '+60';
     let color = '#ffcc22';
-    if (info) {
-      const def = ARCHETYPES[info.def];
-      if (def.isBoss) {
-        reward = 1500; label = 'BOSS +1500'; color = '#ff4422';
-      } else if (isMelee) {
-        reward = 130; label = 'MELEE +130'; color = '#ff8844';
-      } else if (wasHead) {
-        reward = 100; label = 'HEADSHOT +100'; color = '#ff5555';
-      } else if (def.elite) {
-        reward = 250; label = 'ELITE +250'; color = '#aa88ff';
+    if (def.isBoss) {
+      if (this.operation && this.wave===30) {
+        this.operation.zeroDead=true;
+        this.operation.bonus+=500;
       }
+      this.hud.showWaveBanner('BREACH CONTAINED','BOSS DOWN');
+      reward = 1500; label = 'BOSS +1500'; color = '#ff4422';
     } else if (isMelee) {
       reward = 130; label = 'MELEE +130'; color = '#ff8844';
     } else if (wasHead) {
       reward = 100; label = 'HEADSHOT +100'; color = '#ff5555';
+    } else if (def.elite) {
+      reward = 250; label = 'ELITE +250'; color = '#aa88ff';
+    }
+    if (this.build.rank('bounty')) {
+      reward=Math.round(reward*(1+0.15*this.build.rank('bounty')));
+      label=label.replace(/\+\d+/, '+'+reward);
     }
     this.addPoints(reward, reward);
     this.hud.showKillfeed(label, color);
@@ -802,6 +1014,84 @@ export class Game {
 
   // --- Barricade / door / station interaction ----------------------------------------
 
+  private refreshBuild(): void {
+    const perks = [...this.perksOwned].map(id=>({name:PERKS[id].name,color:PERKS[id].color}));
+    const ranks = this.build.entries().map(([id,n])=>({name:skills[id].name+' '+n,color:skills[id].color}));
+    this.hud.setPerks([...perks,...ranks]);
+    this.weapons.recoilMult = 1-0.12*this.build.rank('nerves');
+  }
+
+  private openChoice(): void {
+    this.phase = 'choosing';
+    this.callbacks.onPhaseChange(this.phase);
+    this.input.setEnabled(false);
+    this.input.endFrame();
+    this.hud.setPrompt(null);
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+  }
+
+  private finishChoice = (): void => {
+    if (this.phase !== 'choosing') return;
+    this.panel.close();
+    this.input.setEnabled(true);
+    this.input.endFrame();
+    this.hud.setPoints(this.points);
+    this.hud.setWeapon(this.weapons.snapshot());
+    this.phase = 'paused';
+    this.resume();
+  };
+
+  private offerSkills(previous:Skill[] = []): void {
+    const drawn = this.build.draw(previous);
+    const choices:Choice[] = drawn.map(id=>({
+      ...skills[id],category:skills[id].category+' · rank '+(this.build.rank(id)+1)+'/3',
+      pick:()=>{
+        if (!this.build.take(id)) return;
+        if (id==='field') {
+          this.player.setMaxHealth(this.player.maxHealth+20);
+          this.player.health = Math.min(this.player.maxHealth,this.player.health+20);
+        }
+        this.refreshBuild();
+        this.audio.play('powerup');
+        this.finishChoice();
+      },
+    }));
+    // Endless runs can exhaust the draft. Fill empty slots with consumables.
+    const supplies:Choice[] = [
+      {name:'Payday',category:'Supply',color:'#ffc362',detail:'Receive 2,000 points.',pick:()=>{this.points+=2000;this.finishChoice();}},
+      {name:'Ammo cache',category:'Supply',color:'#85cbff',detail:'Refill every weapon and grenade slot.',pick:()=>{this.weapons.resupplyAll();this.player.grenades=4;this.finishChoice();}},
+      {name:'Fortify',category:'Supply',color:'#81e4c1',detail:'Restore health and gain 15 maximum HP for this run.',pick:()=>{this.player.setMaxHealth(this.player.maxHealth+15);this.player.health=this.player.maxHealth;this.finishChoice();}},
+    ];
+    choices.push(...supplies.slice(0,3-choices.length));
+    const roll = !previous.length && this.points>=500 && this.build.draw(drawn).length===3
+      ? ()=>{this.points-=500;this.offerSkills(drawn);} : undefined;
+    this.panel.show('Choose a field skill',
+      `WAVE ${this.wave} CLEARED   /   ${this.points} PTS   /   LASTS THIS RUN`,choices,undefined,roll);
+  }
+
+  private reforge(): void {
+    const gun = this.weapons.current;
+    if (!gun || gun.def.fireMode==='melee') return;
+    const tier = gun.tier;
+    const next = REFORGE_TIERS[tier];
+    if (!next || this.points<next.cost) return;
+    const commit = (id?:Attachment|Branch) => {
+      if (gun !== this.weapons.current || gun.tier!==tier || this.points<next.cost) return;
+      if (this.weapons.reforgeCurrent(id)<0) return;
+      this.points-=next.cost;
+      this.audio.play('purchase');
+      this.hud.showKillfeed(this.weapons.snapshot()!.name,'#ffd34d');
+      this.finishChoice();
+    };
+    if (tier===1) { commit(); return; }
+    const options = tier===0 ? attachments : branches;
+    this.openChoice();
+    this.panel.show(tier===0 ? 'Fit an attachment' : 'Choose a weapon branch',
+      `${gun.def.name}  /  ${next.name.toUpperCase()}  /  ${next.cost} PTS  /  ${this.points} AVAILABLE`,
+      Object.entries(options).map(([id,card])=>({...card,pick:()=>commit(id as Attachment|Branch)})),
+      this.finishChoice);
+  }
+
   private handleInteraction(): void {
     const interaction = this.getNearestInteraction();
     this.hud.setPrompt(interaction?.prompt ?? null);
@@ -810,14 +1100,62 @@ export class Game {
     }
   }
 
+  private setGridLighting(): void {
+    const {status,lamps} = this.builtMap!.expansion;
+    status.color.setHex(this.grid.online ? 0x76ffcc : 0xff4828);
+    for (const lamp of lamps) {
+      lamp.color.setHex(this.grid.online ? 0x97edff : 0xff5422);
+      lamp.intensity = this.grid.online ? 34 : 7;
+    }
+  }
+
+  private restorePower(): void {
+    this.grid.start(this.wave);
+    this.setGridLighting();
+    this.unlockDoor('east_gate');
+    this.audio.play('purchase');
+    this.hud.showKillfeed('POWER RESTORED — PERKS, REFORGE & TRIAGE ONLINE', '#88ffcd');
+  }
+
   private getNearestInteraction(): { prompt: string; action: () => void } | null {
     const px = this.player.x;
     const pz = this.player.z;
+    const op=this.operation;
+    const target=op?.target(this.wave);
+    if (op && target && Math.hypot(px-target.x,pz-target.z)<2.1) {
+      if (op.extraction==='approach') return {prompt:'[F] CALL PICKUP · HOLD 90 SECONDS',action:()=>{
+        op.extraction='assault';
+        this.waveActive=true;
+        this.approaches.reset();
+        this.spawnTimer=0;
+        this.hud.showWaveBanner('INBOUND','Stay inside the helipad ring');
+      }};
+      if (op.extraction==='none') return {prompt:'[F] '+target.label.toUpperCase(),action:()=>{
+        if (target.x===generator.x && target.z===generator.z && !this.grid.online) this.restorePower();
+        op.complete(this.wave,this.waveActive);
+      }};
+    }
     const candidates: Array<{ prompt: string; action: () => void; dist: number }> = [];
 
     const consider = (dist: number, prompt: string, action: () => void): void => {
       if (dist < 2.6) candidates.push({ prompt, action, dist });
     };
+
+    const atGenerator = Math.hypot(px-generator.x,pz-generator.z);
+    const atHospital = Math.hypot(px-hospital.x,pz-hospital.z);
+    if (!this.grid.online) {
+      if (pz > 15) consider(atGenerator, '[F] START GENERATOR', () => this.restorePower());
+      if (this.grid.commissioned) consider(atHospital, '[F] RESET GRID', () => this.restorePower());
+    } else {
+      const available = this.grid.canTreat(this.wave);
+      consider(atHospital, available ? '[F] TRIAGE — HEAL & RESTOCK GRENADES' : 'TRIAGE RECHARGING', () => {
+        if (!this.grid.treat(this.wave)) return;
+        this.player.health = this.player.maxHealth;
+        this.player.grenades = 4;
+        this.audio.play('purchase');
+        this.hud.showKillfeed('TREATED — GRENADES RESTOCKED','#88ffcd');
+      });
+    }
 
     for (const [id, b] of this.barricades) {
       if (!b.alive || b.hp >= b.maxHp) continue;
@@ -833,6 +1171,10 @@ export class Game {
     for (const [id, d] of this.doors) {
       if (d.unlocked) continue;
       const dd = Math.hypot(px - d.def.x, pz - d.def.z);
+      if (id === 'east_gate') {
+        consider(dd, 'EAST SHUTTER — START GENERATOR', () => {});
+        continue;
+      }
       const afford = this.points >= d.def.cost;
       consider(dd, `[F] UNLOCK ${d.def.label} (${d.def.cost})${afford ? '' : ' — DENIED'}`, () => this.unlockDoor(id));
     }
@@ -841,12 +1183,20 @@ export class Game {
       const group = this.builtMap!.stationGroups.get(st.id);
       if (!group) continue;
       const d = Math.hypot(px - group.position.x, pz - group.position.z);
+      if ((st.type === 'perk' || st.type === 'reforge') && !this.grid.online) {
+        consider(d, 'POWER REQUIRED — CHECK [M] MAP', () => {});
+        continue;
+      }
       const afford = this.canAfford(st);
       const action = (): void => this.useStation(st, afford);
       let prompt = '';
       switch (st.type) {
         case 'wallbuy': {
           const w = WEAPONS[st.weapon!];
+          if (this.weapons.ownedWeapons.some(g=>g.def.id===w.id)) {
+            prompt = w.name+' — OWNED · USE AMMO STATION';
+            break;
+          }
           prompt = afford ? `[F] BUY ${w.name} (${st.cost})` : `[F] BUY ${w.name} (${st.cost}) — DENIED`;
           break;
         }
@@ -862,7 +1212,9 @@ export class Game {
         case 'reforge': {
           const tier = this.weapons.current?.tier ?? 0;
           const next = REFORGE_TIERS[tier];
-          prompt = next ? afford ? `[F] REFORGE (${next.cost})` : `[F] REFORGE (${next.cost}) — DENIED` : '[F] REFORGE — MAXED';
+          if (this.weapons.current?.def.fireMode==='melee') { prompt='EQUIP A FIREARM'; break; }
+          const title = ['FIT ATTACHMENT','REFORGE II · +50% DAMAGE / 2× MAG','CHOOSE BRANCH'][tier];
+          prompt = next ? `[F] ${title} (${next.cost})${afford?'':' — DENIED'}` : 'REFORGE — MAXED';
           break;
         }
         case 'crate':
@@ -881,6 +1233,7 @@ export class Game {
     if (st.type === 'ammo') return this.points >= 500;
     if (st.type === 'crate') return this.points >= 1500;
     if (st.type === 'reforge') {
+      if (this.weapons.current?.def.fireMode==='melee') return false;
       const tier = this.weapons.current?.tier ?? 0;
       const next = REFORGE_TIERS[tier];
       return next ? this.points >= next.cost : false;
@@ -895,6 +1248,7 @@ export class Game {
     }
     switch (st.type) {
       case 'wallbuy': {
+        if (this.weapons.ownedWeapons.some(g=>g.def.id===st.weapon)) return;
         if (this.weapons.addWeapon(st.weapon!)) {
           this.points -= st.cost!;
           this.audio.play('purchase');
@@ -918,31 +1272,24 @@ export class Game {
         this.applyPerk(perkId);
         this.audio.play('purchase');
         this.hud.showKillfeed(`${PERKS[perkId].name} ACQUIRED`, PERKS[perkId].color);
-        this.hud.setPerks(Array.from(this.perksOwned).map((id) => ({ name: PERKS[id].name, color: PERKS[id].color })));
+        this.refreshBuild();
         break;
       }
-      case 'reforge': {
-        const tier = this.weapons.reforgeCurrent();
-        if (tier >= 0) {
-          this.points -= REFORGE_TIERS[tier - 1].cost;
-          this.audio.play('purchase');
-          this.hud.showKillfeed(`REFORGED — TIER ${tier}`, '#ffd34d');
-        }
+      case 'reforge':
+        this.reforge();
         break;
-      }
       case 'crate': {
-        if (this.crateSpinning) return;
+        if (this.crateTimer>0) return;
         this.points -= 1500;
-        this.crateSpinning = true;
+        this.crateTimer = 2;
         this.audio.play('door_unlock', { volume: 0.5 });
-        setTimeout(() => this.resolveMysteryCrate(), 2000);
         break;
       }
     }
   }
 
   private resolveMysteryCrate(): void {
-    this.crateSpinning = false;
+    this.crateTimer = 0;
     const pool = ['mp5', 'm4', 'ak47', 'shotgun', 'lmg', 'marksman', 'plasma'];
     const weighted = [...pool, ...pool.slice(0, 6)]; // plasma weighted lower
     const pick = weighted[Math.floor(Math.random() * weighted.length)];
@@ -954,7 +1301,7 @@ export class Game {
   private applyPerk(perkId: string): void {
     switch (perkId) {
       case 'iron_blood':
-        this.player.setMaxHealth(150);
+        this.player.setMaxHealth(this.player.maxHealth+50);
         this.player.health = Math.min(this.player.health + 50, this.player.maxHealth);
         break;
       case 'rapid_hands':
@@ -983,21 +1330,19 @@ export class Game {
     this.hud.showKillfeed(`REPAIRED ${b.def.label} (+10)`, '#7fb069');
   }
 
-  private unlockDoor(id: string): void {
+  private unlockDoor(id: string, free=false): void {
     const d = this.doors.get(id);
-    if (!d || d.unlocked || this.points < d.def.cost) return;
-    this.points -= d.def.cost;
+    if (!d || d.unlocked || (!free && this.points < d.def.cost)) return;
+    if (!free) this.points -= d.def.cost;
     d.unlocked = true;
     this.collision.setDynamicActive(id, false);
-    this.nav.resetCost(aabbFromDoor(d.def));
-    this.nav.markDirty();
-    this.nav.computeFlow(this.player.x, this.player.z);
+    this.refreshGeometry();
     const mesh = this.builtMap!.doorMeshes.get(id);
     if (mesh) {
-      mesh.position.x += d.def.w * 0.9;
+      mesh.visible = false;
     }
     this.audio.play('door_unlock', { pos: new THREE.Vector3(d.def.x, 1.5, d.def.z) });
-    this.hud.showKillfeed(`${d.def.label} UNLOCKED (-${d.def.cost})`, '#7fb069');
+    this.hud.showKillfeed(!free && d.def.cost ? `${d.def.label} UNLOCKED (-${d.def.cost})` : `${d.def.label} OPEN`, '#7fb069');
   }
 
   private handleBarricadeBreak(bid: string, dmg: number): void {
@@ -1028,27 +1373,37 @@ export class Game {
   // --- Explosions -------------------------------------------------------------------
 
   private explodeGrenade(pos: THREE.Vector3): void {
+    const radius=4.5*(1+0.2*this.build.rank('demolition'));
+    this.blastCover(pos,radius,300);
     this.particles.explosion(pos.x, pos.y, pos.z);
     this.audio.play('explosion', { pos: pos });
     for (const z of this.zombies.debugInfo()) {
-      const d = Math.hypot(z.x - pos.x, z.z - pos.z);
-      if (d < 4.5) this.zombies.damage(z.id, 200 * (1 - d / 4.5), false, pos.x, pos.z, false);
+      const d = Math.hypot(z.x - pos.x, z.z - pos.z, floorAt(z.x,z.z) - pos.y);
+      if (d < radius) this.zombies.damage(z.id, 200 * (1 - d / radius), false, pos.x, pos.z, false);
     }
     for (const b of this.barrels) {
       if (!b.alive) continue;
       const d = Math.hypot(b.pos.x - pos.x, b.pos.z - pos.z);
-      if (d < 4.5) {
-        b.alive = false;
+      if (d < radius) {
+        this.setBarrelActive(b,false);
         this.explodeBarrel(b.pos);
       }
     }
   }
 
+  private setBarrelActive(barrel: BarrelState, active: boolean): void {
+    barrel.mesh.visible = barrel.alive = active;
+    const id = String(barrel.id);
+    this.collision.setDynamicActive(id,active);
+    this.destruction.changed=true;
+  }
+
   private explodeBarrel(pos: THREE.Vector3): void {
+    this.blastCover(pos,4,350);
     this.particles.barrelExplosion(pos.x, pos.y, pos.z);
     this.audio.play('explosion', { pos: pos });
     for (const z of this.zombies.debugInfo()) {
-      const d = Math.hypot(z.x - pos.x, z.z - pos.z);
+      const d = Math.hypot(z.x - pos.x, z.z - pos.z, floorAt(z.x,z.z) - pos.y);
       if (d < 4) this.zombies.damage(z.id, 300 * (1 - d / 4), false, pos.x, pos.z, false);
     }
     const pd = Math.hypot(pos.x - this.player.x, pos.z - this.player.z);
@@ -1061,7 +1416,7 @@ export class Game {
       if (!b.alive) continue;
       const d = Math.hypot(b.pos.x - pos.x, b.pos.z - pos.z);
       if (d < 4) {
-        b.alive = false;
+        this.setBarrelActive(b,false);
         this.explodeBarrel(b.pos);
       }
     }
@@ -1072,36 +1427,28 @@ export class Game {
   private spawnSpit(from: THREE.Vector3, to: THREE.Vector3): void {
     const sp = this.spitProjectiles.find((s) => !s.active);
     if (!sp) return;
-    sp.active = true;
+    sp.active=sp.mesh.visible=true;
     sp.pos.copy(from);
-    sp.vel.copy(to.clone().sub(from).normalize()).multiplyScalar(18);
-    this.audio.play('spit', { pos: from });
+    const flight = Math.max(0.3,from.distanceTo(to)/15);
+    sp.vel.copy(to).sub(from).divideScalar(flight);
+    sp.vel.y+=3*flight;
+    this.audio.play('spit',{pos:from});
   }
 
-  private updateSpit(dt: number): void {
-    const playerEye = new THREE.Vector3(this.player.x, this.player.position.y + 1, this.player.z);
-    for (const sp of this.spitProjectiles) {
+  private updateSpit(dt:number) {
+    const eye=this.player.position.clone();
+    eye.y+=1;
+    for(const sp of this.spitProjectiles) {
       if (!sp.active) continue;
-      sp.vel.y -= 6 * dt;
-      const step = sp.vel.length() * dt;
-      sp.pos.addScaledVector(sp.vel, dt);
-      if (sp.pos.distanceTo(playerEye) < 0.8) {
-        sp.active = false;
-        this.player.takeDamage(15, sp.pos.x, sp.pos.z);
-        this.hud.damageFlash();
-        this.particles.bloodBurst(sp.pos.x, sp.pos.y, sp.pos.z, false);
-        continue;
-      }
-      if (sp.pos.y < 0.1) {
-        sp.active = false;
-        this.particles.impactSparks(sp.pos.x, 0.1, sp.pos.z, 0, 1, 0);
-        continue;
-      }
-      const dir = sp.vel.clone().normalize();
-      const wallHit = this.collision.raycast(sp.pos, dir, step + 0.2);
-      if (wallHit.dist <= step + 0.1) {
-        sp.active = false;
-        this.particles.impactSparks(sp.pos.x, sp.pos.y, sp.pos.z, wallHit.normal?.x ?? 0, wallHit.normal?.y ?? 1, wallHit.normal?.z ?? 0);
+      sp.vel.y-=6*dt;
+      const step=sp.vel.clone().multiplyScalar(dt);
+      const clear=this.collision.clearSegment(sp.pos.x,sp.pos.y,sp.pos.z,step.x,step.y,step.z);
+      sp.pos.add(step);
+      const hit=clear && sp.pos.distanceTo(eye)<0.8;
+      if (hit || !clear || sp.pos.y<floorAt(sp.pos.x,sp.pos.z)+0.1) {
+        sp.active=sp.mesh.visible=false;
+        if(hit) this.handleZombieAttack(15,sp.pos.x,sp.pos.z);
+        this.particles.impactSparks(sp.pos.x,sp.pos.y,sp.pos.z,0,1,0);
       }
     }
   }
@@ -1141,6 +1488,7 @@ export class Game {
 
   private getActivePowerUps(): Array<{ name: string; color: string; remaining: number }> {
     const out: Array<{ name: string; color: string; remaining: number }> = [];
+    if (this.build.rush>0) out.push({name:'ADRENALINE RUSH',color:'#81e4c1',remaining:this.build.rush});
     if (this.doubleCreditsTimer > 0) out.push({ name: 'DOUBLE CREDITS', color: '#ffcc22', remaining: this.doubleCreditsTimer });
     if (this.adrenalineTimer > 0) out.push({ name: 'ADRENALINE', color: '#ff88ff', remaining: this.adrenalineTimer });
     return out;
@@ -1160,7 +1508,7 @@ export class Game {
       this.hud.showKillfeed('DEBUG: ZOMBIE SPAWNED', '#9fd');
     }
     if (this.input.pressed('F2')) {
-      this.zombies.killAllStandard();
+      this.zombies.clearAll();
       this.spawnBudget = 0;
       this.waveActive = false;
       this.waveTimer = 0.1;
@@ -1197,6 +1545,7 @@ export class Game {
   dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.resize);
+    this.panel.close();
     this.input.dispose();
     this.audio.stop();
     this.particles.dispose();

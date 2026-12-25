@@ -1,3 +1,4 @@
+import { floorAt } from '../world/Elevation';
 import * as THREE from 'three';
 import { bloodDecalTexture } from '../world/Textures';
 
@@ -122,7 +123,7 @@ export class ParticleSystem {
     // Light pool for explosions/muzzle flashes
     for (let i = 0; i < MAX_LIGHTS; i++) {
       const light = new THREE.PointLight(0xff8844, 0, 12, 2);
-      light.visible = false;
+      // Keep the light count stable so shots do not force shader recompilation.
       scene.add(light);
       this.lightPool.push({ light, life: 0, maxLife: 1, peak: 0 });
     }
@@ -168,7 +169,9 @@ export class ParticleSystem {
         dirX * 2 + (Math.random() - 0.5) * 2, dirY * 2 + (Math.random() - 0.5) * 2, dirZ * 2 + (Math.random() - 0.5) * 2,
         0.05, 0.08, c.r, c.g, c.b);
     }
-    this.flashLight(x, y, z, color, 0.06, 3);
+    this.spawn('normal', x, y, z, dirX * 0.45, 0.36, dirZ * 0.45,
+      0.34, 0.045, 0.33, 0.34, 0.36);
+    this.flashLight(x + dirX * 0.24, y + dirY * 0.24, z + dirZ * 0.24, color, 0.085, 6);
   }
 
   impactSparks(x: number, y: number, z: number, nx: number, ny: number, nz: number): void {
@@ -249,7 +252,7 @@ export class ParticleSystem {
         this.decals.shift();
       } else return;
     }
-    decal.mesh.position.set(x + (Math.random() - 0.5) * 0.5, 0.02, z + (Math.random() - 0.5) * 0.5);
+    decal.mesh.position.set(x + (Math.random() - 0.5) * 0.5, floorAt(x,z) + 0.02, z + (Math.random() - 0.5) * 0.5);
     decal.mesh.rotation.z = Math.random() * Math.PI * 2;
     const s = size * (0.8 + Math.random() * 0.6);
     decal.mesh.scale.set(s, s, 1);
@@ -278,7 +281,6 @@ export class ParticleSystem {
     slot.light.position.set(x, y, z);
     slot.light.color.setHex(color);
     slot.light.intensity = peak;
-    slot.light.visible = true;
     slot.life = life;
     slot.maxLife = life;
     slot.peak = peak;
@@ -299,8 +301,9 @@ export class ParticleSystem {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
-      if (p.y < 0.02) {
-        p.y = 0.02;
+      const floor = floorAt(p.x,p.z) + 0.02;
+      if (p.y < floor) {
+        p.y = floor;
         p.vy *= -0.3;
         p.vx *= 0.8;
         p.vz *= 0.8;
@@ -397,7 +400,6 @@ export class ParticleSystem {
       if (slot.life <= 0) continue;
       slot.life -= dt;
       if (slot.life <= 0) {
-        slot.light.visible = false;
         slot.light.intensity = 0;
       } else {
         slot.light.intensity = slot.peak * (slot.life / slot.maxLife);

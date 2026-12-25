@@ -1,3 +1,4 @@
+import { buildExpansion } from './Expansion';
 import * as THREE from 'three';
 import { OUTPOST_13, type MapData, type PropDef, type StationDef } from './MapData';
 import * as TX from './Textures';
@@ -11,12 +12,15 @@ export interface FlickerLight {
 }
 
 export interface BuiltMap {
+  panels: Map<string,THREE.Group>;
   scene: THREE.Scene;
+  expansion: ReturnType<typeof buildExpansion>;
+  roofs: [number, number, number, number][];
   flickerLights: FlickerLight[];
   doorMeshes: Map<string, THREE.Group>;
   barricadeMeshes: Map<string, THREE.Group>;
   stationGroups: Map<string, THREE.Group>;
-  propColliders: Array<{ x: number; z: number; hx: number; hz: number; rot: number }>;
+  propColliders: Array<{ x: number; z: number; hx: number; hz: number; rot: number; top?: number; barrel?: THREE.Group; cover?: THREE.Group }>;
 }
 
 const sharedGeo = {
@@ -43,11 +47,6 @@ function addBox(parent: THREE.Object3D, mat: THREE.Material, x: number, y: numbe
   m.receiveShadow = true;
   parent.add(m);
   return m;
-}
-
-function buildWall(scene: THREE.Scene, w: { x: number; z: number; w: number; d: number; h: number; mat: string; y?: number }, mat: THREE.Material): void {
-  const y = w.y ?? 0;
-  addBox(scene, mat, w.x, y + w.h / 2, w.z, w.w, w.h, w.d);
 }
 
 function buildTruck(_parent: THREE.Object3D): THREE.Group {
@@ -358,15 +357,10 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
   const doorMeshes = new Map<string, THREE.Group>();
   const barricadeMeshes = new Map<string, THREE.Group>();
   const stationGroups = new Map<string, THREE.Group>();
-  const propColliders: Array<{ x: number; z: number; hx: number; hz: number; rot: number }> = [];
+  const propColliders: Array<{ x: number; z: number; hx: number; hz: number; rot: number; top?: number; barrel?: THREE.Group; cover?: THREE.Group }> = [];
 
   // Ground: asphalt base + courtyard slab
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshLambertMaterial({ map: TX.asphaltTexture() }));
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.01;
-  ground.receiveShadow = true;
-  scene.add(ground);
-
+  const expansion = buildExpansion(scene);
   const court = new THREE.Mesh(new THREE.PlaneGeometry(25, 21), new THREE.MeshLambertMaterial({ map: TX.concreteTexture(0.7) }));
   court.rotation.x = -Math.PI / 2;
   court.position.set(0, 0.005, 0);
@@ -375,13 +369,17 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
 
   // Interior floors
   const floors: Array<[number, number, number, number, THREE.Material]> = [
+    [18, -34, 37, -13, new THREE.MeshLambertMaterial({ map: TX.floorTileTexture() })],
     [-14, -30, 14, -12, new THREE.MeshLambertMaterial({ map: TX.floorTileTexture() })],
     [-38, -8, -16, 8, new THREE.MeshLambertMaterial({ map: TX.concreteTexture(0.4) })],
     [16, -8, 38, 8, new THREE.MeshLambertMaterial({ map: TX.floorTileTexture() })],
     [-14, 12.5, 14, 30, new THREE.MeshLambertMaterial({ map: TX.concreteTexture(0.3) })],
     [-34, 14, -20, 22, new THREE.MeshLambertMaterial({ map: TX.concreteTexture(0.3) })],
   ];
+  const ceiling = new THREE.MeshLambertMaterial({color: 0x495360});
+  const roofs = floors.map(([x1,z1,x2,z2]): [number,number,number,number] => [x1,z1,x2,z2]);
   for (const [x1, z1, x2, z2, mat] of floors) {
+    addBox(scene, ceiling, (x1+x2)/2, 3.66, (z1+z2)/2, x2-x1, 0.14, z2-z1);
     const f = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, z2 - z1), mat);
     f.rotation.x = -Math.PI / 2;
     f.position.set((x1 + x2) / 2, 0.01, (z1 + z2) / 2);
@@ -390,14 +388,31 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
   }
 
   // Walls
-  const wallMats = new Map<string, THREE.Material>();
+  const panels = new Map<string,THREE.Group>();
+  const hazard = new THREE.MeshBasicMaterial({color:0xffb538});
+  const sheeting = materialFor('metal');
   for (const w of data.walls) {
-    let mat = wallMats.get(w.mat);
-    if (!mat) {
-      mat = materialFor(w.mat);
-      wallMats.set(w.mat, mat);
+    if (!w.breach) continue;
+    const panel = new THREE.Group();
+    panel.position.set(w.x,0,w.z);
+    addBox(panel,sheeting,0,w.h/2,0,w.w,w.h,w.d);
+    for(const side of [-1,1]) {
+      for(const tilt of [-1,1]) {
+        const beam=addBox(panel,hazard,side*(w.w/2+0.025),w.h/2,0,0.05,2.65,0.12);
+        beam.rotation.x=tilt*0.75;
+      }
     }
-    buildWall(scene, w, mat);
+    scene.add(panel);
+    panels.set(w.breach,panel);
+  }
+  // One draw call per surface, including the stepped retaining walls.
+  for (const kind of new Set(data.walls.map(w => w.mat))) {
+    const walls = data.walls.filter(w => !w.breach && w.mat === kind);
+    const batch = new THREE.InstancedMesh(sharedGeo.box, materialFor(kind), walls.length);
+    walls.forEach((w,i) => batch.setMatrixAt(i, new THREE.Matrix4()
+      .makeScale(w.w,w.h,w.d).setPosition(w.x,(w.y ?? 0)+w.h/2,w.z)));
+    batch.castShadow = batch.receiveShadow = true;
+    scene.add(batch);
   }
 
   // Doors
@@ -438,7 +453,12 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
   // Props
   for (const p of data.props) {
     const built = buildProp(p, scene);
-    if (built) propColliders.push({ x: p.x, z: p.z, hx: built.hx, hz: built.hz, rot: p.rot ?? 0 });
+    if (built) propColliders.push({
+      x: p.x, z: p.z, hx: built.hx, hz: built.hz, rot: p.rot ?? 0,
+      top: new THREE.Box3().setFromObject(built.group).max.y,
+      cover: ['crate','crate_stack','sandbags'].includes(p.type) ? built.group : undefined,
+      barrel: p.type === 'barrel' ? built.group : undefined,
+    });
   }
 
   // Stations
@@ -460,13 +480,23 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
     const light = new THREE.PointLight(l.color, l.intensity, l.range);
     light.position.set(l.x, l.y, l.z);
     scene.add(light);
-    if (l.flicker) {
+    const lens = new THREE.MeshBasicMaterial({ color: l.color });
+    addBox(scene, lens, l.x, l.y + 0.12, l.z, 0.74, 0.09, 0.18).castShadow = false;
+    if (l.y < 3.6) addBox(scene, ceiling, l.x, l.y + 0.29, l.z, 0.86, 0.27, 0.25);
+    else {
+      const pole = new THREE.Mesh(sharedGeo.cyl, ceiling);
+      pole.scale.set(0.065, l.y + 0.12, 0.065);
+      pole.position.set(l.x, pole.scale.y / 2, l.z);
+      scene.add(pole);
+    }
+    light.userData.lens = lens;
+    {
       flickerLights.push({
         light,
         phase: Math.random() * Math.PI * 2,
-        speed: 6 + Math.random() * 6,
+        speed: l.flicker ? 6 + Math.random() * 6 : 0,
         baseIntensity: l.intensity,
-        min: l.intensity * 0.25,
+        min: l.flicker ? l.intensity * 0.25 : l.intensity,
       });
     }
   }
@@ -507,5 +537,5 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
   scene.background = new THREE.Color(0x0a0d12);
   scene.fog = new THREE.FogExp2(0x0a0d12, 0.022);
 
-  return { scene, flickerLights, doorMeshes, barricadeMeshes, stationGroups, propColliders };
+  return { scene, panels, expansion, roofs, flickerLights, doorMeshes, barricadeMeshes, stationGroups, propColliders };
 }

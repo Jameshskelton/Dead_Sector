@@ -1,3 +1,4 @@
+import { floorAt } from '../world/Elevation';
 import * as THREE from 'three';
 import type { InputState } from '../core/Input';
 import type { CollisionWorld } from '../world/Collision';
@@ -34,6 +35,7 @@ export class Player {
   readonly position = new THREE.Vector3(); // feet position
   yaw = 0;
   pitch = 0;
+  private recovery = 0;
   vel = new THREE.Vector3();
   grounded = false;
   private crouching = false;
@@ -67,6 +69,10 @@ export class Player {
     return this.position.z;
   }
 
+  restoreStamina(amount:number) {
+    this.stamina = Math.min(this.maxStamina,this.stamina+amount);
+  }
+
   grantInvulnerability(seconds: number): void {
     this.invulnUntil = this.time + seconds;
   }
@@ -78,7 +84,7 @@ export class Player {
   reset(x: number, z: number, yaw: number): void {
     this.position.set(x, 0, z);
     this.yaw = yaw;
-    this.pitch = 0;
+    this.pitch = this.recovery = 0;
     this.vel.set(0, 0, 0);
     this.health = this.maxHealth;
     this.stamina = this.maxStamina;
@@ -97,7 +103,9 @@ export class Player {
   }
 
   applyRecoil(pitchDeg: number, yawRad: number): void {
-    this.pitch += (pitchDeg * Math.PI) / 180;
+    const kick = Math.min(THREE.MathUtils.degToRad(pitchDeg), Math.PI / 2 - 0.05 - this.pitch);
+    this.pitch += kick;
+    this.recovery += kick * 0.68;
     this.yaw += yawRad;
   }
 
@@ -117,7 +125,9 @@ export class Player {
     // --- Look ---
     const sens = this.sensitivity;
     this.yaw -= input.mouse.dx * sens;
-    this.pitch -= input.mouse.dy * sens;
+    const recovered = this.recovery * (1 - Math.exp(-dt * 8));
+    this.recovery -= recovered;
+    this.pitch -= input.mouse.dy * sens + recovered;
     this.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, this.pitch));
 
     // --- Crouch ---
@@ -187,8 +197,9 @@ export class Player {
     this.position.x = resolved.x;
     this.position.z = resolved.z;
 
-    if (this.position.y <= 0) {
-      this.position.y = 0;
+    const floor = floorAt(this.position.x, this.position.z);
+    if (this.grounded || this.position.y <= floor) {
+      this.position.y = floor;
       this.vel.y = 0;
       this.grounded = true;
     }

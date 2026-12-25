@@ -3,6 +3,7 @@ import type { WeaponModelKind } from './weapons';
 
 export interface WeaponRig {
   group: THREE.Group;
+  muzzle: THREE.Object3D;
   slide: THREE.Object3D;
   mag: THREE.Object3D;
   handle: THREE.Object3D;
@@ -226,28 +227,42 @@ export function buildWeaponModel(kind: WeaponModelKind): WeaponRig {
     }
   }
 
-  return { group, slide, mag, handle, glowParts };
-}
-
-export function applyReforgeGlow(rig: WeaponRig, tier: number): void {
-  const colors = [0xffb02e, 0xff4433, 0x44ddff];
-  const c = colors[Math.min(tier - 1, colors.length - 1)];
-  const intensity = 0.25 + tier * 0.12;
-  rig.group.traverse((o) => {
-    if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) {
-      if (o.material.emissive.getHex() === 0) {
-        o.material = o.material.clone();
-        o.material.emissive = new THREE.Color(c);
-        o.material.emissiveIntensity = intensity * 0.35;
-      } else {
-        o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity, intensity);
-      }
-    }
-  });
-  for (const p of rig.glowParts) {
-    if (p.material instanceof THREE.MeshStandardMaterial) {
-      p.material.emissive = new THREE.Color(c);
-      p.material.emissiveIntensity = 2.0;
+  const muzzle = new THREE.Object3D();
+  // Find the furthest barrel tip once, so flash and tracer follow the animated rig.
+  for (const child of group.children) {
+    if (child instanceof THREE.Mesh && child.geometry === G.cyl) {
+      const tip = child.position.z - child.scale.y / 2;
+      if (tip < muzzle.position.z) muzzle.position.copy(child.position).setZ(tip);
     }
   }
+  group.add(muzzle);
+  const glove = mat(0x242827, { metalness: 0.05 });
+  const cuff = mat(0x545843, { metalness: 0.08 });
+  const hand = new THREE.Group();
+  hand.position.set(0.015, kind === 'knife' ? -0.015 : -0.083, 0.065);
+  part(hand, glove, 0.022, 0, 0.025, 0.077, 0.098, 0.105);
+  for (let i = 0; i < 3; i++)
+    part(hand, glove, -0.012, 0.019 - i * 0.026, -0.029, 0.095, 0.023, 0.038);
+  part(hand, cuff, 0.047, -0.042, 0.14, 0.11, 0.12, 0.18).rotation.x = 0.36;
+  group.add(hand);
+  if (kind === 'pistol') {
+    const dot = new THREE.MeshBasicMaterial({color: 0xaaffcb});
+    for (const x of [-0.013, 0.013]) part(slide, dot, x, 0.077, 0.086, 0.005, 0.005, 0.002);
+    for (let i = 0; i < 5; i++)
+      part(slide, dark, -0.038, 0.046, 0.012 + i * 0.012, 0.003, 0.035, 0.005);
+  }
+  return { group, muzzle, slide, mag, handle, glowParts };
+}
+
+export function applyReforgeGlow(rig: WeaponRig, tier: number, color?:number): void {
+  const c = color ?? [0xffb02e,0xff4433,0x44ddff][tier-1];
+  rig.group.traverse(o => {
+    if (!(o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial)) return;
+    const mat = o.material;
+    if (!mat.userData.originalGlow)
+      mat.userData.originalGlow = {hex:mat.emissive.getHex(), intensity:mat.emissiveIntensity};
+    mat.emissive.setHex(tier ? c : mat.userData.originalGlow.hex);
+    mat.emissiveIntensity = tier ? (rig.glowParts.includes(o) ? 2 : 0.05+tier*0.04)
+      : mat.userData.originalGlow.intensity;
+  });
 }

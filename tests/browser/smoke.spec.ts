@@ -112,3 +112,24 @@ test('pause menu opens and resume works', async ({ page }) => {
 
   expect(errors, `console errors: ${errors.join(' | ')}`).toHaveLength(0);
 });
+test('nightfall renders the weapon, toggles the beam and ejects brass', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await page.click('#btn-start');
+  await expect(page.locator('#hud')).toBeVisible();
+  const readScene = () => page.evaluate(() => {
+    const { game } = (window as unknown as { __deadSector: { game: import('../../src/Game').Game } }).__deadSector;
+    const lamp = game.scene.getObjectByName('flashlight') as import('three').SpotLight;
+    const brass = game.scene.getObjectByName('brass') as import('three').InstancedMesh;
+    return { weapon: !!game.scene.getObjectByName('slide-body'), light: lamp.intensity, count: brass.count };
+  });
+  expect(await readScene()).toEqual({ weapon: true, light: 0, count: 0 });
+  await page.keyboard.press('KeyT');
+  await expect.poll(async () => (await readScene()).light).toBeGreaterThan(1);
+  await page.locator('#game-canvas').dispatchEvent('mousedown', { button: 0 });
+  await expect.poll(async () => (await readScene()).count).toBeGreaterThan(0);
+  await page.mouse.up();
+  await page.keyboard.press('KeyT');
+  await expect.poll(async () => (await readScene()).light).toBe(0);
+  expect(errors).toEqual([]);
+});

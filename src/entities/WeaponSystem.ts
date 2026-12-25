@@ -1,3 +1,5 @@
+import { attachments, branches, branchColor, type Attachment, type Branch } from '../systems/Progression';
+import { floorAt } from '../world/Elevation';
 import * as THREE from 'three';
 import type { InputState } from '../core/Input';
 import type { CollisionWorld } from '../world/Collision';
@@ -13,11 +15,12 @@ export interface HitboxEntry {
 }
 
 export interface WeaponEvents {
-  onHit: (zombieId: number, damage: number, isHead: boolean, hitPoint: THREE.Vector3) => void;
+  onHit: (zombieId: number, damage: number, isHead: boolean, hitPoint: THREE.Vector3, shot: Shot) => void;
   onFire: (soundId: string, origin: THREE.Vector3, dir: THREE.Vector3, weaponId: string) => void;
   onMuzzleFlash: (origin: THREE.Vector3, dir: THREE.Vector3, color: number) => void;
   onTracer: (from: THREE.Vector3, to: THREE.Vector3, color: number) => void;
   onShell: (pos: THREE.Vector3, vel: THREE.Vector3) => void;
+  onCoverHit?: (id:string,damage:number) => void;
   onWallImpact: (point: THREE.Vector3, normal: { x: number; y: number; z: number }) => void;
   onMeleeSwing: () => void;
   onMeleeHit: (zombieId: number, damage: number) => void;
@@ -27,7 +30,15 @@ export interface WeaponEvents {
   onShotgunEmpty: () => void;
 }
 
+export interface Shot {
+  branch?: Branch;
+  low: boolean;
+  dir: THREE.Vector3;
+}
+
 interface OwnedWeapon {
+  attachment?: Attachment;
+  branch?: Branch;
   def: WeaponDef;
   mag: number;
   reserve: number;
@@ -35,6 +46,7 @@ interface OwnedWeapon {
 }
 
 interface Projectile {
+  impact?: {shot:Shot; damage:number; head:number};
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   life: number;
@@ -71,6 +83,8 @@ export class WeaponSystem {
   private currentIndex = 0;
   private fireTimer = 0;
   private reloadTimer = 0;
+  private reloadDuration = 1;
+  private burst = 0;
   private switchTimer = 0;
   private adsT = 0;
   private adsTarget = 0;
@@ -88,6 +102,7 @@ export class WeaponSystem {
   reloadSpeedMult = 1;
   fireRateMult = 1;
   damageMult = 1;
+  recoilMult = 1;
 
   adsFovMult = 0.72;
   private playerRef: Player | null = null;
@@ -113,12 +128,15 @@ export class WeaponSystem {
     return this.owned;
   }
 
-  reset(player: Player, collision: CollisionWorld, getHitboxes: () => HitboxEntry[]): void {
+  reset(player: Player, collision: CollisionWorld, getHitboxes: () => HitboxEntry[], start = 'm9'): void {
     this.playerRef = player;
     this.collisionRef = collision;
     this.getHitboxes = getHitboxes;
+    for (const rig of this.rigs.values()) applyReforgeGlow(rig,0);
+    this.recoilMult = 1;
+    const initial = WEAPONS[start];
     this.owned = [
-      { def: WEAPONS.m9, mag: WEAPONS.m9.magSize, reserve: 60, tier: 0 },
+      { def: initial, mag: initial.magSize, reserve: start === 'mp5' ? 30 : start === 'shotgun' ? 16 : 60, tier: 0 },
       { def: WEAPONS.knife, mag: 0, reserve: 0, tier: 0 },
     ];
     this.currentIndex = 0;
@@ -135,6 +153,8 @@ export class WeaponSystem {
   }
 
   private attachRig(weaponId: string): void {
+    this.magDrop = this.handleOffset = this.slideOffset = this.slideTarget = 0;
+    this.burst = this.kick = 0;
     // Remove old rig
     if (this.playerRef) {
       for (const [, rig] of this.rigs) {
@@ -146,8 +166,7 @@ export class WeaponSystem {
       rig = buildWeaponModel(WEAPONS[weaponId].model);
       this.rigs.set(weaponId, rig);
     }
-    const tier = this.owned.find((w) => w.def.id === weaponId)?.tier ?? 0;
-    if (tier > 0) applyReforgeGlow(rig, tier);
+
     rig.group.position.set(0.16, -0.19, -0.32);
     rig.group.rotation.set(0, 0, 0);
     rig.group.visible = true;
@@ -187,9 +206,14 @@ export class WeaponSystem {
     return true;
   }
 
+  recoverAmmo() {
+    const w = this.current?.def.magSize ? this.current : this.owned.find(g => g.def.magSize);
+    if (w) w.reserve = Math.min(w.def.reserveMax,w.reserve + Math.ceil(this.scaledMagSize(w)/2));
+  }
+
   private scaledMagSize(w: OwnedWeapon): number {
     const stats = reforgeStats(w.tier);
-    return Math.ceil(w.def.magSize * (stats?.magMult ?? 1));
+    return Math.ceil(w.def.magSize * (stats?.magMult ?? 1) * (w.attachment === 'mag' ? 1.3 : 1));
   }
 
   /** Full ammo resupply (power-up / ammo pack on all weapons). */
@@ -201,16 +225,23 @@ export class WeaponSystem {
   }
 
   /** Reforge the currently equipped weapon. Returns new tier or -1 if maxed/failed. */
-  reforgeCurrent(): number {
+  reforgeCurrent(choice?: Attachment | Branch): number {
     const w = this.current;
     if (!w || w.def.fireMode === 'melee') return -1;
     if (w.tier >= 3) return -1;
     const tier = w.tier + 1;
+    if (tier === 1) {
+      if (!choice || !(choice in attachments)) return -1;
+      w.attachment = choice as Attachment;
+    } else if (tier === 3) {
+      if (!choice || !(choice in branches)) return -1;
+      w.branch = choice as Branch;
+    } else if (choice) return -1;
     w.tier = tier;
     // Reforge also tops up the mag
     w.mag = this.scaledMagSize(w);
     const rig = this.rigs.get(w.def.id);
-    if (rig) applyReforgeGlow(rig, tier);
+    if (rig) applyReforgeGlow(rig,tier,w.branch && branchColor(w.branch));
     return tier;
   }
 
@@ -219,7 +250,8 @@ export class WeaponSystem {
     if (!w) return null;
     const stats = reforgeStats(w.tier);
     return {
-      name: stats ? `${w.def.name} ${stats.name}` : w.def.name,
+      name: w.branch ? `${w.def.name} · ${branches[w.branch].name}` :
+        stats ? `${w.def.name} · ${stats.name}` : w.def.name,
       mag: w.mag,
       reserve: w.reserve,
       magMax: this.scaledMagSize(w),
@@ -232,11 +264,15 @@ export class WeaponSystem {
   update(dt: number, input: InputState, player: Player, collision: CollisionWorld): void {
     this.playerRef = player;
     this.collisionRef = collision;
+    if (input.wheel?.delta) this.cycleWeapon(Math.sign(input.wheel.delta));
+    for (let i=0;i<this.owned.length;i++) {
+      if (input.pressed('Digit'+(i+1))) this.switchTo(i);
+    }
     const w = this.current;
     if (!w) return;
 
     // --- ADS ---
-    this.adsTarget = input.mouse.right && w.def.fireMode !== 'melee' ? 1 : 0;
+    this.adsTarget = input.mouse.right && this.reloadTimer <= 0 && w.def.fireMode !== 'melee' ? 1 : 0;
     this.adsT += (this.adsTarget - this.adsT) * Math.min(1, dt * 12);
 
     // --- FOV ---
@@ -251,18 +287,19 @@ export class WeaponSystem {
     this.fireTimer -= dt;
     this.switchTimer -= dt;
     this.meleeTimer -= dt;
+    if (!input.mouse.left) this.burst = 0;
     this.slideTarget *= Math.max(0, 1 - dt * 14);
     this.kick *= Math.max(0, 1 - dt * 10);
 
     // --- Reload animation state ---
     if (this.reloadTimer > 0) {
       this.reloadTimer -= dt;
-      const t = 1 - this.reloadTimer / w.def.reloadTime;
+      const t = Math.min(1, 1 - this.reloadTimer / this.reloadDuration);
       // Mag drops out then back in; handle cycles
       if (t < 0.45) this.magDrop = t / 0.45;
       else if (t < 0.7) this.magDrop = 1 - (t - 0.45) / 0.25;
       else this.magDrop = 0;
-      this.handleOffset = Math.sin(t * Math.PI) * 0.03;
+      this.handleOffset = w.mag === 0 && t > 0.7 ? Math.sin((t - 0.7) / 0.3 * Math.PI) * 0.045 : 0;
       if (this.reloadTimer <= 0) {
         this.magDrop = 0;
         this.handleOffset = 0;
@@ -306,7 +343,8 @@ export class WeaponSystem {
   private startReload(): void {
     const w = this.current!;
     if (w.mag >= this.scaledMagSize(w) || w.reserve <= 0) return;
-    this.reloadTimer = w.def.reloadTime * this.reloadSpeedMult;
+    this.reloadDuration = w.def.reloadTime * this.reloadSpeedMult * (w.attachment === 'loader' ? 0.75 : 1) * (w.mag > 0 ? 0.8 : 1);
+    this.reloadTimer = this.reloadDuration;
     this.events.onReloadStart(w.def.id);
   }
 
@@ -322,7 +360,7 @@ export class WeaponSystem {
   private getSpread(w: OwnedWeapon): number {
     const spread = this.adsT > 0.5 ? w.def.spreadAds : w.def.spreadHip;
     const moving = this.playerRef && Math.hypot(this.playerRef.vel?.x ?? 0, this.playerRef.vel?.z ?? 0) > 1 ? 1.4 : 1;
-    return spread * moving;
+    return spread * moving * (w.attachment === 'brake' ? 0.8 : 1);
   }
 
   private fireHitscan(): void {
@@ -343,14 +381,16 @@ export class WeaponSystem {
     const baseDir = cam.getWorldDirection(new THREE.Vector3());
     const spread = this.getSpread(w);
 
-    const muzzle = origin.clone().add(baseDir.clone().multiplyScalar(0.5)).add(new THREE.Vector3(0.1, -0.08, 0).applyQuaternion(cam.quaternion));
-
+    const rig = this.rigs.get(w.def.id)!;
+    const muzzle = rig.muzzle.getWorldPosition(new THREE.Vector3());
     this.events.onFire(w.def.soundId, origin, baseDir, w.def.id);
-    this.events.onMuzzleFlash(muzzle, baseDir, w.def.tracerColor);
+    this.events.onMuzzleFlash(muzzle, baseDir, (w.branch ? branchColor(w.branch) : w.def.tracerColor));
 
-    // Recoil: pitch up + random yaw
-    this.playerRef!.applyRecoil(w.def.recoilKick, (Math.random() - 0.5) * 2 * w.def.recoilSide);
-    this.kick = Math.min(1, this.kick + 0.5);
+    // Sustained bursts climb and drift, with tighter control through the sights.
+    const control = this.recoilMult * (w.attachment === 'brake' ? 0.65 : 1) * (1 - this.adsT * 0.25) * (1 + Math.min(this.burst, 8) * 0.035);
+    const drift = Math.sin(this.burst++ * 0.85) * 0.7 + (Math.random() - 0.5) * 0.6;
+    this.playerRef!.applyRecoil(w.def.recoilKick * control, drift * w.def.recoilSide * control);
+    this.kick = Math.min(1, this.kick + (0.24 + w.def.recoilKick * 0.15) * control);
     this.slideTarget = 1;
 
     for (let p = 0; p < w.def.pellets; p++) {
@@ -368,8 +408,8 @@ export class WeaponSystem {
     // Shell casing
     const right = new THREE.Vector3().crossVectors(baseDir, new THREE.Vector3(0, 1, 0)).normalize();
     this.events.onShell(
-      muzzle.clone().addScaledVector(right, 0.15),
-      right.clone().multiplyScalar(2.5).add(new THREE.Vector3(0, 1.5, 0)).add(baseDir.clone().multiplyScalar(-0.5)),
+      rig.group.localToWorld(new THREE.Vector3(0.045, 0.045, -0.07)),
+      right.clone().multiplyScalar(1.65).add(new THREE.Vector3(0, 1.5, 0)).addScaledVector(baseDir, 0.55),
     );
 
     if (w.mag === 0 && w.def.id === 'shotgun') this.events.onShotgunEmpty();
@@ -400,13 +440,15 @@ export class WeaponSystem {
     }
 
     const end = origin.clone().addScaledVector(dir, bestT);
-    this.events.onTracer(muzzle, end, w.def.tracerColor);
+    this.events.onTracer(muzzle, end, (w.branch ? branchColor(w.branch) : w.def.tracerColor));
 
     if (bestHit && bestT < maxDist) {
       const damage = w.def.damage * dmgMult * (bestHit.isHead ? w.def.headshotMult : 1);
-      this.events.onHit(bestHit.id, damage, bestHit.isHead, end);
+      this.events.onHit(bestHit.id, damage, bestHit.isHead, end,
+        {branch:w.branch,low:w.mag < this.scaledMagSize(w)/4,dir});
     } else {
       const normal = wallHit.normal ?? new THREE.Vector3(0, 0, 1);
+      if (wallHit.id) this.events.onCoverHit?.(wallHit.id,w.def.damage*dmgMult);
       this.events.onWallImpact(end, normal);
     }
   }
@@ -432,19 +474,22 @@ export class WeaponSystem {
       proj.pos.copy(muzzle);
       proj.vel.copy(dir).multiplyScalar(w.def.projectileSpeed!);
       proj.life = 3;
+      proj.impact = {
+        shot:{branch:w.branch,low:w.mag < this.scaledMagSize(w)/4,dir},
+        damage:w.def.damage*(reforgeStats(w.tier)?.damageMult ?? 1)*this.damageMult,
+        head:w.def.headshotMult,
+      };
     }
 
     this.events.onFire(w.def.soundId, origin, dir, w.def.id);
-    this.events.onMuzzleFlash(muzzle, dir, w.def.tracerColor);
-    this.playerRef!.applyRecoil(w.def.recoilKick * 0.6, (Math.random() - 0.5) * 2 * w.def.recoilSide);
+    this.events.onMuzzleFlash(this.rigs.get(w.def.id)!.muzzle.getWorldPosition(new THREE.Vector3()), dir, (w.branch ? branchColor(w.branch) : w.def.tracerColor));
+    const control = this.recoilMult * (w.attachment === 'brake' ? 0.65 : 1);
+    this.playerRef!.applyRecoil(w.def.recoilKick * 0.6 * control, control * (Math.random() - 0.5) * 2 * w.def.recoilSide);
     this.kick = Math.min(1, this.kick + 0.35);
     this.slideTarget = 1;
   }
 
   private updateProjectiles(dt: number, collision: CollisionWorld): void {
-    const w = this.current!;
-    const stats = reforgeStats(w.tier);
-    const dmgMult = (stats?.damageMult ?? 1) * this.damageMult;
     for (const proj of this.projectiles) {
       if (!proj.active) continue;
       proj.life -= dt;
@@ -458,6 +503,7 @@ export class WeaponSystem {
       if (wallHit.dist <= step + 0.05) {
         proj.active = false;
         const normal = wallHit.normal ?? new THREE.Vector3(0, 0, 1);
+        if (wallHit.id) this.events.onCoverHit?.(wallHit.id,proj.impact!.damage);
         this.events.onWallImpact(proj.pos.clone(), normal);
         continue;
       }
@@ -476,8 +522,8 @@ export class WeaponSystem {
         }
         if (hitPart) {
           proj.active = false;
-          const damage = w.def.damage * dmgMult * (hitPart === 'head' ? w.def.headshotMult : 1);
-          this.events.onHit(hb.id, damage, hitPart === 'head', proj.pos.clone());
+          const damage = proj.impact!.damage * (hitPart === 'head' ? proj.impact!.head : 1);
+          this.events.onHit(hb.id, damage, hitPart === 'head', proj.pos.clone(), proj.impact!.shot);
           this.events.onWallImpact(proj.pos.clone(), new THREE.Vector3(0, 1, 0));
           break;
         }
@@ -494,7 +540,8 @@ export class WeaponSystem {
     const cam = this.playerRef!.camera;
     const origin = cam.getWorldPosition(new THREE.Vector3());
     const dir = cam.getWorldDirection(new THREE.Vector3());
-    const range = w.def.meleeRange!;
+    const obstruction = this.collisionRef!.raycast(origin,dir,w.def.meleeRange!);
+    const range = obstruction.dist;
 
     let best: { id: number; t: number } | null = null;
     const hitboxes = this.getHitboxes!();
@@ -510,6 +557,7 @@ export class WeaponSystem {
         }
       }
     }
+    if (!best && obstruction.id) this.events.onCoverHit?.(obstruction.id,w.def.damage*this.damageMult);
     if (best) {
       this.events.onMeleeHit(best.id, w.def.damage * this.damageMult);
     }
@@ -537,8 +585,9 @@ export class WeaponSystem {
       g.fuse -= dt;
       g.vel.y -= 20 * dt;
       g.pos.addScaledVector(g.vel, dt);
-      if (g.pos.y < 0.1) {
-        g.pos.y = 0.1;
+      const floor = floorAt(g.pos.x,g.pos.z) + 0.1;
+      if (g.pos.y < floor) {
+        g.pos.y = floor;
         g.vel.y *= -0.35;
         g.vel.x *= 0.7;
         g.vel.z *= 0.7;
@@ -564,7 +613,7 @@ export class WeaponSystem {
 
     // Position: hip vs ADS
     const hipPos = new THREE.Vector3(0.16, -0.19, -0.32);
-    const adsPos = new THREE.Vector3(0, -0.115, -0.24);
+    const adsPos = new THREE.Vector3(0, w.def.model === 'marksman' ? -0.15 : -0.115, -0.29);
     const pos = hipPos.lerp(adsPos, this.adsT);
     pos.x += this.swayX * (1 - this.adsT * 0.7);
     pos.y += this.swayY * (1 - this.adsT * 0.7) + bob;
@@ -576,17 +625,24 @@ export class WeaponSystem {
       pos.y -= Math.sin(t * Math.PI) * 0.12;
     }
 
+    const progress = 1 - Math.max(0, this.reloadTimer) / this.reloadDuration;
+    const tilt = Math.sin(Math.PI * progress);
+    const slash = w.def.fireMode === 'melee' && this.meleeTimer > 0
+      ? Math.sin(Math.PI * this.meleeTimer / w.def.meleeCooldown!) : 0;
+    pos.x -= tilt * 0.055 + slash * 0.24;
+    pos.y += tilt * 0.058 + slash * 0.09;
+    pos.z -= tilt * 0.08 + slash * 0.14;
     rig.group.position.copy(pos);
     rig.group.rotation.set(
-      this.kick * 0.12 + this.swayY * 0.5,
-      -this.swayX * 0.6,
-      this.swayX * 0.3,
+      this.kick * 0.16 + this.swayY * 0.5 + tilt * 0.23,
+      -this.swayX * 0.6 + tilt * 0.36 + slash * 0.8,
+      this.swayX * 0.3 - tilt * 0.83 - slash * 1.1,
     );
 
     // Slide animation
     this.slideOffset += (this.slideTarget - this.slideOffset) * Math.min(1, dt * 25);
     if (rig.slide && w.def.fireMode !== 'melee') {
-      rig.slide.position.z = this.slideOffset * 0.05;
+      rig.slide.position.z = this.slideOffset * 0.05 + (rig.handle === rig.mag ? this.handleOffset : 0);
     }
 
     // Mag drop animation during reload
@@ -599,8 +655,8 @@ export class WeaponSystem {
     }
 
     // Handle animation
-    if (rig.handle && this.handleOffset !== 0 && w.def.fireMode !== 'melee' && rig.handle !== rig.slide) {
-      rig.handle.position.z = -this.handleOffset;
+    if (rig.handle && rig.handle !== rig.mag && w.def.fireMode !== 'melee' && rig.handle !== rig.slide) {
+      rig.handle.position.z = this.handleOffset;
     }
   }
 }

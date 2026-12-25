@@ -1,3 +1,4 @@
+import { floorAt, inTunnel } from './Elevation';
 /**
  * Collision world: static AABB walls (from MapData) + dynamic barricades + closed doors.
  * Uses a spatial hash grid for O(1) queries. Supports vertical extents (lintels).
@@ -11,6 +12,8 @@ export interface AABB {
 export interface DynamicBox extends AABB {
   id: string;
   active: boolean;
+  separateHitbox?: boolean;
+  breakable?: boolean;
 }
 
 const CELL = 6;
@@ -134,14 +137,39 @@ export class CollisionWorld {
     return { x: cx, z: cz };
   }
 
+  // Short pursuit and attack segments query the spatial grid once, rather
+  // than allocating a new candidate list at every step along a ray.
+  clearSegment(x:number,y:number,z:number,dx:number,dy:number,dz:number, ignoreBreakable=false): boolean {
+    const minX = Math.min(x,x+dx), maxX = Math.max(x,x+dx);
+    const minZ = Math.min(z,z+dz), maxZ = Math.max(z,z+dz);
+    const intersects = (b:AABB) => {
+      let near = 0, far = 1;
+      const axis = (start:number,delta:number,min:number,max:number) => {
+        if (!delta) return start >= min && start <= max;
+        const a = (min-start)/delta, end = (max-start)/delta;
+        near = Math.max(near,Math.min(a,end));
+        far = Math.min(far,Math.max(a,end));
+        return near <= far;
+      };
+      return axis(x,dx,b.minX,b.maxX) && axis(z,dz,b.minZ,b.maxZ) && axis(y,dy,b.minY,b.maxY);
+    };
+    for (const i of this.query(this.grid,minX,maxX,minZ,maxZ))
+      if (intersects(this.statics[i])) return false;
+    for (const i of this.query(this.gridDyn,minX,maxX,minZ,maxZ))
+      if (this.dynamics[i].active && !(ignoreBreakable && this.dynamics[i].breakable) && intersects(this.dynamics[i])) return false;
+    return true;
+  }
+
   /** Raycast against static+dynamic walls. Returns hit distance or maxDist. */
-  raycast(origin: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, maxDist: number): { dist: number; normal: { x: number; y: number; z: number } | null } {
+  raycast(origin: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, maxDist: number): { id?:string; dist: number; normal: { x: number; y: number; z: number } | null } {
     const step = 0.25;
     let t = 0;
     while (t < maxDist) {
       const px = origin.x + dir.x * t;
       const py = origin.y + dir.y * t;
       const pz = origin.z + dir.z * t;
+      if (py < floorAt(px,pz)) return {dist:t, normal:{x:0,y:1,z:0}};
+      if (inTunnel(px,pz) && py >= -0.12 && py <= 0.16) return {dist:t, normal:{x:0,y:-1,z:0}};
       const r = 0.05;
       for (const i of this.query(this.grid, px - r, px + r, pz - r, pz + r)) {
         const b = this.statics[i];
@@ -152,10 +180,10 @@ export class CollisionWorld {
       }
       for (const i of this.query(this.gridDyn, px - r, px + r, pz - r, pz + r)) {
         const b = this.dynamics[i];
-        if (!b.active) continue;
+        if (!b.active || b.separateHitbox) continue;
         if (b.maxY < py || b.minY > py) continue;
         if (px + r > b.minX && px - r < b.maxX && pz + r > b.minZ && pz - r < b.maxZ) {
-          return { dist: t, normal: rayNormal(b, px, pz) };
+          return { id:b.id, dist: t, normal: rayNormal(b, px, pz) };
         }
       }
       t += step;

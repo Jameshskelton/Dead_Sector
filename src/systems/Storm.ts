@@ -1,0 +1,118 @@
+import * as THREE from 'three';
+
+export type Roof = readonly [number, number, number, number];
+
+export function stormLevel(wave: number, seconds: number): number {
+  return THREE.MathUtils.smoothstep(Math.max((wave - 1) / 8, seconds / 420), 0, 1);
+}
+
+const dusk = new THREE.Color(0xc69881);
+const night = new THREE.Color(0x18283d);
+const sunset = new THREE.Color(0xffca94);
+const moonlight = new THREE.Color(0xa2bff1);
+const overcast = new THREE.Color(0x92a7bc);
+const midnight = new THREE.Color(0x536989);
+
+export class Storm {
+  readonly lamp = new THREE.SpotLight(0xfff0d5, 0, 24, 0.36, 0.66, 1.55);
+  private rain = new THREE.BufferAttribute(new Float32Array(1800 * 6), 3);
+  private streaks = new THREE.LineSegments(
+    new THREE.BufferGeometry().setAttribute('position', this.rain),
+    new THREE.LineBasicMaterial({ color: 0xc7e4ff, transparent: true, opacity: 0.25, depthWrite: false })
+  );
+  private sky = new THREE.Mesh(new THREE.SphereGeometry(155, 32, 24),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false,
+      uniforms: { horizon: {value: new THREE.Color()}, zenith: {value: new THREE.Color()} },
+      vertexShader: `varying vec3 direction;
+        void main() {
+          direction = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        }`,
+      fragmentShader: `varying vec3 direction;
+        uniform vec3 horizon, zenith;
+        void main() {
+          float h = max(0., normalize(direction).y);
+          gl_FragColor = vec4(mix(horizon, zenith, 1. - exp(-5. * h)), 1.);
+          #include <colorspace_fragment>
+        }`
+    }));
+  private elapsed = 0;
+  private level = 0;
+  private enabled = false;
+  private density = 0.016;
+
+  constructor(private scene: THREE.Scene, private camera: THREE.Camera,
+    private sun: THREE.DirectionalLight, private fill: THREE.HemisphereLight,
+    private roofs: Roof[]) {
+    this.lamp.name = 'flashlight';
+    this.lamp.position.set(0.09, -0.05, -0.65);
+    this.lamp.target.position.set(0, 0, -10);
+    this.lamp.shadow.mapSize.set(512, 512);
+    this.lamp.shadow.camera.near = 0.12;
+    this.lamp.shadow.normalBias = 0.025;
+    camera.add(this.lamp, this.lamp.target);
+    this.streaks.frustumCulled = false;
+    this.rain.setUsage(THREE.DynamicDrawUsage);
+    this.sky.renderOrder = -1;
+    scene.add(this.sky, this.streaks);
+    this.reset();
+  }
+
+  configure(density: number, shadows: boolean) {
+    this.density = density;
+    this.lamp.castShadow = shadows;
+  }
+
+  reset() {
+    this.elapsed = this.level = 0;
+    this.enabled = false;
+    this.lamp.intensity = 0;
+    for (let i = 0; i < this.rain.count; i += 2)
+      this.rain.setXYZ(i, Math.random() * 40 - 20, Math.random() * 12, Math.random() * 40 - 20);
+  }
+
+  toggle() { this.enabled = !this.enabled; }
+
+  update(dt: number, wave: number) {
+    this.elapsed += dt;
+    this.level = THREE.MathUtils.damp(this.level, stormLevel(wave, this.elapsed), 0.35, dt);
+    const t = this.level;
+    const fog = this.scene.fog as THREE.FogExp2;
+    fog.color.lerpColors(dusk, night, t);
+    (this.scene.background as THREE.Color).copy(fog.color);
+    this.sky.position.copy(this.camera.position);
+    this.sky.material.uniforms.horizon.value.copy(fog.color);
+    this.sky.material.uniforms.zenith.value.setHex(0x465c75).lerp(night, t).multiplyScalar(1 - t * 0.78);
+    fog.density = this.density + 0.006 + t * 0.012;
+    this.sun.color.lerpColors(sunset, moonlight, t);
+    this.sun.intensity = 2.4 - t * 1.45;
+    this.fill.color.lerpColors(overcast, midnight, t);
+    this.fill.intensity = 1.85 - 0.42 * t;
+    this.lamp.intensity = THREE.MathUtils.damp(this.lamp.intensity, this.enabled ? 90 : 0, 32, dt);
+    if (!this.enabled && this.lamp.intensity < 0.01) this.lamp.intensity = 0;
+    this.lamp.shadow.autoUpdate = this.enabled || this.lamp.shadow.map === null;
+
+    // Wrap the volume around the viewer without dragging falling drops along with them.
+    const eye = this.camera.position;
+    const data = this.rain.array;
+    const count = Math.floor(700 + t * 1100);
+    this.streaks.geometry.setDrawRange(0, count * 2);
+    for (let i = 0; i < count * 6; i += 6) {
+      let x = data[i] + dt * (1 + t * 2);
+      let y = data[i + 1] - dt * (10 + t * 5);
+      let z = data[i + 2];
+      if (y < 0) y += 12;
+      if (Math.abs(x - eye.x) > 20) x -= Math.round((x - eye.x) / 40) * 40;
+      if (Math.abs(z - eye.z) > 20) z -= Math.round((z - eye.z) / 40) * 40;
+      let length = 0.23 + t * 0.14;
+      if (y < 3.7) {
+        for (const [left, top, right, bottom] of this.roofs)
+          if (x >= left && x <= right && z >= top && z <= bottom) { length = 0; break; }
+      }
+      this.rain.setXYZ(i / 3, x, y, z);
+      this.rain.setXYZ(i / 3 + 1, x - length * 0.16, y + length, z);
+    }
+    this.rain.needsUpdate = true;
+  }
+}

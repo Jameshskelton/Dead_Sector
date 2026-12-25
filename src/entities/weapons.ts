@@ -88,9 +88,9 @@ export const STARTING_WEAPONS = ['m9', 'knife'];
 
 /** Reforge tier costs and effects. Tier N multipliers applied on top of base stats. */
 export const REFORGE_TIERS = [
-  { cost: 5000, damageMult: 1.25, magMult: 1.5, name: 'Reforge I' },
-  { cost: 9000, damageMult: 1.5, magMult: 2.0, name: 'Reforge II' },
-  { cost: 14000, damageMult: 1.8, magMult: 2.5, name: 'Reforge III' },
+  { cost: 3000, damageMult: 1.25, magMult: 1.5, name: 'Reforge I' },
+  { cost: 5000, damageMult: 1.5, magMult: 2.0, name: 'Reforge II' },
+  { cost: 8000, damageMult: 1.8, magMult: 2.5, name: 'Reforge III' },
 ];
 
 export function reforgeStats(tier: number): { damageMult: number; magMult: number; name: string } | null {

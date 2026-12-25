@@ -1,3 +1,6 @@
+import { BossFight } from './BossFight';
+import { bosses, type BossSpec } from '../systems/Bosses';
+import { floorAt } from '../world/Elevation';
 import * as THREE from 'three';
 import type { CollisionWorld, AABB } from '../world/Collision';
 import type { NavigationGrid } from '../systems/Navigation';
@@ -28,16 +31,19 @@ export const ARCHETYPES: Record<string, ArchetypeDef> = {
   crawler: { id: 'crawler', name: 'Crawler', hp: 65, speed: 1.7, damage: 8, attackRange: 1.2, attackCooldown: 1.0, scale: 0.8, wave: 6, isCrawler: true, staggerResist: 0.1, elite: false },
   brute: { id: 'brute', name: 'Brute', hp: 900, speed: 1.0, damage: 45, attackRange: 2.0, attackCooldown: 2.0, scale: 1.5, wave: 8, staggerResist: 0.85, elite: true },
   screamer: { id: 'screamer', name: 'Screamer', hp: 200, speed: 1.5, damage: 10, attackRange: 1.5, attackCooldown: 1.2, scale: 0.95, wave: 10, isScreamer: true, staggerResist: 0.3, elite: true },
-  abomination: { id: 'abomination', name: 'Abomination', hp: 3500, speed: 1.2, damage: 60, attackRange: 2.6, attackCooldown: 2.6, scale: 2.1, wave: 15, isBoss: true, staggerResist: 1.0, elite: true },
+  boss: { id: 'boss', name: 'Breach boss', hp: 3500, speed: 1.2, damage: 60, attackRange: 2.6, attackCooldown: 2.6, scale: 1.6, wave: 5, isBoss: true, staggerResist: 1.0, elite: true },
 };
 
 export interface ZombieCallbacks {
   onAttackPlayer: (zombieId: number, damage: number, fromX: number, fromZ: number) => void;
-  onZombieKilled: (zombieId: number, wasHeadshot: boolean, isMelee: boolean, pos: THREE.Vector3) => void;
+  onZombieKilled: (zombieId: number, wasHeadshot: boolean, isMelee: boolean, pos: THREE.Vector3, archetype: string) => void;
   onBreakBarricade: (barricadeId: string, damage: number, zombieId: number) => void;
+  onLink?: (nest: THREE.Vector3, boss: THREE.Vector3) => void;
+  onSmash?: (pos: THREE.Vector3, radius:number, damage:number) => void;
   onSpit: (from: THREE.Vector3, to: THREE.Vector3) => void;
   onGroan: (pos: THREE.Vector3) => void;
   onFootstep: (pos: THREE.Vector3, sprint: boolean) => void;
+  onBurn?: (pos:THREE.Vector3)=>void;
   onScream: (pos: THREE.Vector3) => void;
 }
 
@@ -138,7 +144,7 @@ function buildZombieBody(skinColor: number, clothColor: number, hasHelmet: boole
   return { root, torso, head, armL, armR, legL: makeLeg(-1), legR: makeLeg(1) };
 }
 
-interface Zombie {
+export interface Zombie {
   id: number;
   def: ArchetypeDef;
   parts: PartRefs;
@@ -150,16 +156,17 @@ interface Zombie {
   state: 'spawn' | 'pursue' | 'attack' | 'stagger' | 'dying' | 'climb' | 'search';
   stateTimer: number;
   animPhase: number;
+  basePace: number;
   speedMod: number;
   speedModTimer: number;
-  lastHitTime: number;
+  burns: {amount:number; remaining:number}[];
+  flinch: number;
   deathTime: number;
   killByHeadshot: boolean;
   killByMelee: boolean;
   groanTimer: number;
   footTimer: number;
   screamTimer: number;
-  spitTimer: number;
   attackCooldown: number;
   staggerVel: THREE.Vector3;
   active: boolean;
@@ -172,6 +179,7 @@ const TMP = new THREE.Vector3();
 const SEP_CELL = 1.2;
 
 export class ZombieSystem {
+  readonly fight: BossFight;
   private zombies: Zombie[] = [];
   private nextId = 1;
   private callbacks: ZombieCallbacks;
@@ -182,10 +190,21 @@ export class ZombieSystem {
   constructor(callbacks: ZombieCallbacks, scene: THREE.Scene) {
     this.callbacks = callbacks;
     this.scene = scene;
+    this.fight = new BossFight(scene);
   }
 
   setAnimDistance(d: number): void {
     this.animDistance = d;
+  }
+
+  nearby(x:number,z:number,radius:number): number {
+    let count = 0;
+    for (const enemy of this.zombies) {
+      if (!enemy.active || enemy.state === 'dying') continue;
+      const dx = enemy.pos.x-x, dz = enemy.pos.z-z;
+      if (dx*dx+dz*dz < radius*radius) count++;
+    }
+    return count;
   }
 
   get activeCount(): number {
@@ -232,16 +251,17 @@ export class ZombieSystem {
       state: 'spawn',
       stateTimer: 0,
       animPhase: Math.random() * Math.PI * 2,
+      basePace: 1,
       speedMod: 1,
       speedModTimer: 0,
-      lastHitTime: -99,
+      burns: [],
+      flinch: 0,
       deathTime: 0,
       killByHeadshot: false,
       killByMelee: false,
       groanTimer: 1 + Math.random() * 4,
       footTimer: 0,
       screamTimer: 3 + Math.random() * 3,
-      spitTimer: 4,
       attackCooldown: 0,
       staggerVel: new THREE.Vector3(),
       active: true,
@@ -252,6 +272,7 @@ export class ZombieSystem {
   }
 
   private reconfigure(z: Zombie, def: ArchetypeDef, x: number, z2: number): void {
+    const rebuild = z.def.isBoss || def.isBoss || z.def.elite !== def.elite;
     z.def = def;
     z.pos.set(x, 0, z2);
     z.prevPos.set(x, 0, z2);
@@ -263,25 +284,25 @@ export class ZombieSystem {
     z.animPhase = Math.random() * Math.PI * 2;
     z.speedMod = 1;
     z.speedModTimer = 0;
-    z.lastHitTime = -99;
+    z.burns.length = 0;
+    z.flinch = 0;
     z.deathTime = 0;
     z.killByHeadshot = false;
     z.killByMelee = false;
     z.groanTimer = 1 + Math.random() * 4;
     z.footTimer = 0;
     z.screamTimer = 3 + Math.random() * 3;
-    z.spitTimer = 4;
     z.attackCooldown = 0;
     z.staggerVel.set(0, 0, 0);
     z.active = true;
     z.spawnY = 0;
     // Rebuild visual if helmet presence differs (swap the scene attachment too)
     const hasHelmet = !!(def.armored || def.isBoss);
-    if (hasHelmet !== z.hasHelmet) {
+    if (rebuild || hasHelmet !== z.hasHelmet) {
       this.scene.remove(z.parts.root);
       const skin = SKIN_COLORS[Math.floor(Math.random() * SKIN_COLORS.length)];
       const cloth = CLOTH_COLORS[Math.floor(Math.random() * CLOTH_COLORS.length)];
-      z.parts = buildZombieBody(skin, cloth, hasHelmet);
+      z.parts = buildZombieBody(skin, cloth, hasHelmet,def.isBoss ? 1.3 : def.elite ? 1.2 : 1);
       z.hasHelmet = hasHelmet;
       this.scene.add(z.parts.root);
     }
@@ -289,16 +310,27 @@ export class ZombieSystem {
     z.parts.root.visible = true;
   }
 
-  spawn(archetypeId: string, x: number, z: number, hpScale = 1, speedScale = 1): Zombie | null {
-    const def = ARCHETYPES[archetypeId];
+  spawn(archetypeId: string, x: number, z: number, hpScale = 1, speedScale = 1, spec:BossSpec = bosses[2]): Zombie | null {
+    if (archetypeId==='boss' && this.fight.status) return null;
+    const def = archetypeId==='boss' ? {...ARCHETYPES.boss,...spec} : ARCHETYPES[archetypeId];
     if (!def) return null;
     const zb = this.acquire(def, x, z);
+    zb.pos.y = floorAt(x,z);
     if (hpScale !== 1) {
       zb.hp = Math.round(zb.hp * hpScale);
       zb.maxHp = zb.hp;
     }
-    zb.speedMod = speedScale;
+    zb.basePace = speedScale;
+    if (def.isBoss) this.fight.start(zb,spec);
     return zb;
+  }
+
+  ignite(id:number,amount:number) {
+    const target = this.zombies.find(z=>z.active && z.id===id && z.state!=='dying');
+    if (!target) return;
+    const last = target.burns.at(-1);
+    if (last && last.remaining === 3) last.amount += amount;
+    else target.burns.push({amount,remaining:3});
   }
 
   /** Apply damage. Returns true if the zombie died from this hit. */
@@ -306,12 +338,12 @@ export class ZombieSystem {
     const z = this.zombies.find((zz) => zz.id === id && zz.active && zz.state !== 'dying');
     if (!z) return false;
 
-    let dmg = damage;
+    let dmg = damage * this.fight.multiplier(z,isHead,fromX,fromZ);
     if (z.def.armored && !isHead) dmg *= 0.35; // armored: body shots heavily reduced
     if (isHead && !isMelee) dmg *= 1; // headshot multiplier already applied by WeaponSystem
 
     z.hp -= dmg;
-    z.lastHitTime = performance.now() / 1000;
+    z.flinch = (isHead ? 0.32 : 0.17) * (1 - z.def.staggerResist);
 
     // Stagger chance based on damage and stagger resistance
     const staggerChance = Math.min(0.9, (dmg / z.maxHp) * 6) * (1 - z.def.staggerResist);
@@ -332,13 +364,14 @@ export class ZombieSystem {
   }
 
   private kill(z: Zombie, wasHeadshot: boolean, isMelee: boolean): void {
+    if (z.def.isBoss) this.fight.reset();
     z.state = 'dying';
     z.stateTimer = 0;
     z.deathTime = 0;
     z.killByHeadshot = wasHeadshot;
     z.killByMelee = isMelee;
     z.hp = 0;
-    this.callbacks.onZombieKilled(z.id, wasHeadshot, isMelee, z.pos.clone());
+    this.callbacks.onZombieKilled(z.id, wasHeadshot, isMelee, z.pos.clone(), z.def.id);
   }
 
   /** Shockwave power-up: kill all standard (non-boss) zombies. */
@@ -354,6 +387,7 @@ export class ZombieSystem {
   }
 
   clearAll(): void {
+    this.fight.reset();
     for (const z of this.zombies) {
       z.active = false;
       z.parts.root.visible = false;
@@ -378,7 +412,8 @@ export class ZombieSystem {
   }
 
   update(dt: number, ctx: {
-    playerX: number; playerZ: number;
+    playerX: number; playerZ: number; playerY?: number;
+    velocity?: THREE.Vector3; siege?: boolean;
     nav: NavigationGrid;
     collision: CollisionWorld;
     barricadeBoxes: Array<{ id: string; box: AABB; alive: boolean }>;
@@ -399,12 +434,24 @@ export class ZombieSystem {
         z.parts.root.visible = false;
         continue;
       }
+      if (z.burns.length && z.state !== 'dying') {
+        for (const burn of z.burns) {
+          z.hp -= burn.amount*Math.min(dt,burn.remaining)/3;
+          burn.remaining -= dt;
+        }
+        while (z.burns.length && z.burns[0].remaining <= 0) z.burns.shift();
+        if (z.hp <= 0) this.kill(z,false,false);
+        else if (Math.floor(ctx.time*6)!==Math.floor((ctx.time-dt)*6)) this.callbacks.onBurn?.(z.pos);
+      }
       this.updateZombie(z, dt, ctx);
+      z.parts.torso.rotation.x = -z.flinch;
+      z.flinch *= Math.exp(-dt * 15);
     }
   }
 
   private updateZombie(z: Zombie, dt: number, ctx: {
-    playerX: number; playerZ: number;
+    playerX: number; playerZ: number; playerY?: number;
+    velocity?: THREE.Vector3; siege?: boolean;
     nav: NavigationGrid;
     collision: CollisionWorld;
     barricadeBoxes: Array<{ id: string; box: AABB; alive: boolean }>;
@@ -420,7 +467,7 @@ export class ZombieSystem {
       z.stateTimer += dt;
       const t = Math.min(1, z.stateTimer / 1.1);
       z.spawnY = -2.2 * (1 - t);
-      z.parts.root.position.set(z.pos.x, z.spawnY, z.pos.z);
+      z.parts.root.position.set(z.pos.x, z.pos.y + z.spawnY, z.pos.z);
       z.parts.root.rotation.set(0.4 * (1 - t), z.yaw, 0);
       this.updateHitbox(z);
       if (t >= 1) {
@@ -436,7 +483,7 @@ export class ZombieSystem {
       const t = Math.min(1, z.deathTime / 0.7);
       const ease = t * t;
       z.parts.root.rotation.set(-1.5 * ease, z.yaw, 0);
-      z.parts.root.position.set(z.pos.x, -0.15 * ease, z.pos.z);
+      z.parts.root.position.set(z.pos.x, z.pos.y - 0.15 * ease, z.pos.z);
       if (z.deathTime > 2.6) {
         z.parts.root.position.y -= (z.deathTime - 2.6) * 0.8;
         if (z.deathTime > 3.6) {
@@ -454,8 +501,8 @@ export class ZombieSystem {
       z.staggerVel.multiplyScalar(Math.max(0, 1 - dt * 4));
       this.resolveZombieCollision(z, collision);
       const wobble = Math.sin(z.stateTimer * 30) * 0.3;
-      z.parts.root.rotation.set(wobble, z.yaw, wobble * 0.5);
-      z.parts.root.position.set(z.pos.x, 0, z.pos.z);
+      z.parts.root.rotation.set(wobble, z.yaw, z.stateTimer > 0 ? wobble * 0.5 : 0);
+      z.parts.root.position.set(z.pos.x, z.pos.y, z.pos.z);
       if (z.stateTimer <= 0) z.state = 'pursue';
       this.updateHitbox(z);
       return;
@@ -464,7 +511,10 @@ export class ZombieSystem {
     // --- Distance to player ---
     const dxp = playerX - z.pos.x;
     const dzp = playerZ - z.pos.z;
+    const elevation = (ctx.playerY ?? 0) - z.pos.y;
     const distToPlayer = Math.hypot(dxp, dzp);
+    const inReach = Math.abs(elevation) < 1.4 && distToPlayer < z.def.attackRange &&
+      this.clearPath(z, dxp, dzp, elevation, collision);
 
     // --- Screamer: periodic scream boosts nearby zombies ---
     if (z.def.isScreamer) {
@@ -482,17 +532,24 @@ export class ZombieSystem {
       }
     }
 
-    // --- Abomination: periodic spit attack ---
-    if (z.def.isBoss) {
-      z.spitTimer -= dt;
-      if (z.spitTimer <= 0 && distToPlayer > 4 && distToPlayer < 25 && z.state === 'pursue') {
-        z.spitTimer = 5 + Math.random() * 3;
-        this.callbacks.onSpit(z.pos.clone().setY(1.5), new THREE.Vector3(playerX, 1.2, playerZ));
+    if (z.def.isBoss && this.fight.update(dt,TMP.set(playerX,ctx.playerY ?? 0,playerZ),collision,this.callbacks)) {
+      const action=this.fight.status?.action;
+      this.animateWalk(z,dt,action==='charge'?4:0);
+      z.parts.root.rotation.x=action==='stunned'?0.52:action==='aim'?0.24:0;
+      if(action==='slam' || action==='aim') z.parts.armR.rotation.x=-2.8;
+      if(action==='slam' || action==='seed') z.parts.armL.rotation.x=-2.8;
+      if(action==='charge') {
+        for(const other of this.zombies) {
+          if(other.active && !other.def.isBoss && other.state!=='dying' && other.pos.distanceTo(z.pos)<1.1)
+            this.damage(other.id,500,false,z.pos.x,z.pos.z);
+        }
       }
+      this.updateHitbox(z);
+      return;
     }
 
     // --- Attack player ---
-    if (distToPlayer < z.def.attackRange && z.attackCooldown <= 0) {
+    if (inReach && z.state !== 'attack' && z.attackCooldown <= 0) {
       z.state = 'attack';
       z.stateTimer = 0;
     }
@@ -503,7 +560,7 @@ export class ZombieSystem {
       z.yaw = Math.atan2(dxp, dzp);
       const windup = 0.35;
       if (z.stateTimer >= windup) {
-        this.callbacks.onAttackPlayer(z.id, z.def.damage, z.pos.x, z.pos.z);
+        if (inReach) this.callbacks.onAttackPlayer(z.id, z.def.damage, z.pos.x, z.pos.z);
         z.attackCooldown = z.def.attackCooldown;
         z.state = 'pursue';
         z.stateTimer = 0;
@@ -511,7 +568,7 @@ export class ZombieSystem {
       // Lunge animation
       const lunge = Math.sin(Math.min(1, z.stateTimer / windup) * Math.PI) * 0.4;
       z.parts.root.rotation.set(0, z.yaw, 0);
-      z.parts.root.position.set(z.pos.x + Math.sin(z.yaw) * lunge, 0, z.pos.z + Math.cos(z.yaw) * lunge);
+      z.parts.root.position.set(z.pos.x + Math.sin(z.yaw) * lunge, z.pos.y, z.pos.z + Math.cos(z.yaw) * lunge);
       this.animateWalk(z, dt, 0);
       this.updateHitbox(z);
       return;
@@ -524,7 +581,22 @@ export class ZombieSystem {
     z.prevPos.copy(z.pos);
 
     const flow = nav.sample(z.pos.x, z.pos.z);
-    if (flow && distToPlayer > 1.5) {
+    // In open space, runners lead moving targets and the outer ranks fan out.
+    // Keep the flow field at corners and doors instead of steering into cover.
+    if (!inReach && distToPlayer > 0 && distToPlayer < 9 && !flow?.atBarricade &&
+        Math.abs(elevation) < 1 && this.clearPath(z,dxp,dzp,elevation,collision)) {
+      const lead = z.def.id === 'runner' ? Math.min(0.55,distToPlayer*0.065) : 0;
+      const flank = z.def.id === 'shambler' ? (z.id%3-1)*Math.min(1.6,Math.max(0,distToPlayer-2)*0.38) : 0;
+      const tx = dxp + (ctx.velocity?.x ?? 0)*lead - dzp/distToPlayer*flank;
+      const tz = dzp + (ctx.velocity?.z ?? 0)*lead + dxp/distToPlayer*flank;
+      if ((!lead && !flank) || this.clearPath(z,tx,tz,elevation,collision)) {
+        moveX = tx;
+        moveZ = tz;
+      } else {
+        moveX = dxp;
+        moveZ = dzp;
+      }
+    } else if (flow && !inReach) {
       // If flow says we're at a barricade cell and close to one, break it instead of wedging
       let brokeBarricade = false;
       if (flow.atBarricade) {
@@ -534,7 +606,7 @@ export class ZombieSystem {
           const cz = Math.max(bb.box.minZ, Math.min(z.pos.z, bb.box.maxZ));
           const d = Math.hypot(z.pos.x - cx, z.pos.z - cz);
           if (d < 1.5 && z.attackCooldown <= 0) {
-            this.callbacks.onBreakBarricade(bb.id, z.def.damage * 2.5, z.id);
+            this.callbacks.onBreakBarricade(bb.id, z.def.damage * (ctx.siege ? 4 : 2.5), z.id);
             z.attackCooldown = 1.0;
             brokeBarricade = true;
             break;
@@ -545,17 +617,20 @@ export class ZombieSystem {
         moveX = flow.dx;
         moveZ = flow.dz;
       }
-    } else if (distToPlayer <= 1.5) {
+    } else if (inReach) {
       // Close enough: just face player, no movement
       z.yaw = Math.atan2(dxp, dzp);
     }
 
     // If no flow available (unreachable), wander toward player directly
-    if (moveX === 0 && moveZ === 0 && distToPlayer > 1.5) {
+    if (moveX === 0 && moveZ === 0 && !inReach) {
       const len = distToPlayer || 1;
       moveX = dxp / len;
       moveZ = dzp / len;
     }
+
+    const desired = Math.hypot(moveX,moveZ);
+    if (desired > 0) { moveX /= desired; moveZ /= desired; }
 
     // Separation from nearby zombies
     let sepX = 0;
@@ -589,7 +664,7 @@ export class ZombieSystem {
     moveZ += sepZ * 1.0;
 
     const mlen = Math.hypot(moveX, moveZ);
-    const speed = z.def.speed * z.speedMod * (z.def.isCrawler ? 1.15 : 1);
+    const speed = z.def.speed * (z.def.isBoss && this.fight.status?.phase===3 ? 1.65 : 1) * z.basePace * z.speedMod * (z.def.isCrawler ? 1.15 : 1);
     if (mlen > 0.001) {
       const vx = (moveX / mlen) * speed;
       const vz = (moveZ / mlen) * speed;
@@ -666,11 +741,16 @@ export class ZombieSystem {
     this.updateHitbox(z);
   }
 
+  private clearPath(z:Zombie,dx:number,dz:number,dy:number,world:CollisionWorld) {
+    return world.clearSegment(z.pos.x,z.pos.y+0.85,z.pos.z,dx,dy,dz);
+  }
+
   private resolveZombieCollision(z: Zombie, collision: CollisionWorld): void {
-    const r = 0.38 * z.def.scale;
-    const resolved = collision.resolve(z.pos.x, 0, z.pos.z, r, 1.6, z.prevPos.x, z.prevPos.z);
+    const r = z.def.isBoss ? 0.38 : 0.38 * z.def.scale;
+    const resolved = collision.resolve(z.pos.x, z.pos.y, z.pos.z, r, 1.6, z.prevPos.x, z.prevPos.z);
     z.pos.x = resolved.x;
     z.pos.z = resolved.z;
+    z.pos.y = floorAt(z.pos.x, z.pos.z);
   }
 
   private updateHitbox(z: Zombie): void {
@@ -678,25 +758,33 @@ export class ZombieSystem {
     const hb = z.hitbox;
     hb.id = z.id;
     hb.head.x = z.pos.x;
-    hb.head.y = (1.72 + z.spawnY) * s;
+    hb.head.y = (1.72) * s + z.spawnY + z.pos.y;
     hb.head.z = z.pos.z;
     hb.body[0].x = z.pos.x;
-    hb.body[0].y = (1.25 + z.spawnY) * s;
+    hb.body[0].y = (1.25) * s + z.spawnY + z.pos.y;
     hb.body[0].z = z.pos.z;
     hb.body[1].x = z.pos.x;
-    hb.body[1].y = (0.95 + z.spawnY) * s;
+    hb.body[1].y = (0.95) * s + z.spawnY + z.pos.y;
     hb.body[1].z = z.pos.z;
     hb.body[2].x = z.pos.x;
-    hb.body[2].y = (0.55 + z.spawnY) * s;
+    hb.body[2].y = (0.55) * s + z.spawnY + z.pos.y;
     hb.body[2].z = z.pos.z;
     hb.radius = 0.3 * s;
+    // Keep the tall boss's head target aligned with its moving mesh,
+    // particularly during the Butcher's deep stagger.
+    if (z.def.isBoss) {
+      const head=z.parts.head.getWorldPosition(TMP);
+      hb.head.x=head.x;
+      hb.head.y=head.y;
+      hb.head.z=head.z;
+    }
   }
 
   private animateWalk(z: Zombie, dt: number, speed: number): void {
     const root = z.parts.root;
     root.position.x = z.pos.x;
     root.position.z = z.pos.z;
-    root.position.y = z.spawnY;
+    root.position.y = z.pos.y + z.spawnY;
     root.rotation.y = z.yaw;
 
     if (speed <= 0) {
@@ -727,12 +815,12 @@ export class ZombieSystem {
     // Torso lean + bob
     const lean = 0.18 + amp * 0.18;
     root.rotation.x = lean;
-    root.position.y = z.spawnY + Math.abs(Math.sin(phase)) * 0.04 * amp;
+    root.position.y = z.pos.y + z.spawnY + Math.abs(Math.sin(phase)) * 0.04 * amp;
 
     // Crawler: low profile
     if (z.def.isCrawler) {
       root.rotation.x = 0.9;
-      root.position.y = z.spawnY - 0.35;
+      root.position.y = z.pos.y + z.spawnY - 0.35;
       z.parts.armL.rotation.x = -0.6 + Math.sin(phase) * 0.3;
       z.parts.armR.rotation.x = -0.6 + Math.sin(phase + Math.PI) * 0.3;
     }

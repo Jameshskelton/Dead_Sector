@@ -57,7 +57,13 @@ export class NavigationGrid {
     };
   }
 
-  markBlocked(box: AABB): void {
+  // A path through a gap narrower than a shambler strands the entire wave.
+  markSolid(box:AABB, blocked = true) {
+    const pad = 0.38;
+    this.markBlocked({...box,minX:box.minX-pad,maxX:box.maxX+pad,minZ:box.minZ-pad,maxZ:box.maxZ+pad},blocked);
+  }
+
+  markBlocked(box: AABB, blocked = true): void {
     // Block only cells whose center lies inside the box: marking every
     // overlapping cell blocks the gap-edge row (center outside the wall)
     // and zombies standing there get flip-flopping spiral directions.
@@ -70,7 +76,7 @@ export class NavigationGrid {
         const cx = this.minX + (x + 0.5) * CELL_SIZE;
         const cz = this.minZ + (z + 0.5) * CELL_SIZE;
         if (cx >= box.minX && cx <= box.maxX && cz >= box.minZ && cz <= box.maxZ) {
-          this.blocked[z * this.cols + x] = 1;
+          this.blocked[z * this.cols + x] = blocked ? 1 : 0;
           this.cost[z * this.cols + x] = 1;
         }
       }
@@ -204,6 +210,7 @@ export class NavigationGrid {
         if (mx < 0 || mx >= cols || mz < 0 || mz >= rows) continue;
         const mi = mz * cols + mx;
         if (blocked[mi] || dist[mi] >= bestW) continue;
+        if (ddx && ddz && (blocked[cz*cols+mx] || blocked[mz*cols+cx])) continue;
         bestW = dist[mi];
         bx = ddx;
         bz = ddz;

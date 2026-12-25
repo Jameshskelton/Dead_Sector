@@ -1,3 +1,4 @@
+import type { BossFight } from '../entities/BossFight';
 export interface HUDWeaponSnapshot {
   name: string;
   mag: number;
@@ -17,6 +18,7 @@ export interface HUDPowerUp {
 }
 
 export interface DebugInfo {
+  director?: { encounter:string; phase:string; pressure:number; cap:number };
   fps: number;
   frameMs: number;
   zombieCount: number;
@@ -57,6 +59,25 @@ export class HUD {
   private bannerTimer = 0;
   private vignetteTimer = 0;
   private displayedPoints = 0;
+
+  private boss = $('boss-bar');
+  private bossLabel = $('boss-label');
+  private bossHp = $('boss-hp');
+  private bossFill = $('boss-fill');
+  private bossHint = $('boss-hint');
+
+  setBoss(info:BossFight['status']) {
+    this.boss.hidden = !info;
+    if (!info) return;
+    const tint = '#'+info.color.toString(16).padStart(6,'0');
+    this.boss.style.setProperty('--boss-color',tint);
+    const label=info.name.toUpperCase()+(info.name==='Abomination' ? '  /  PHASE '+info.phase : '');
+    if(this.bossLabel.textContent!==label) this.bossLabel.textContent=label;
+    this.bossHp.textContent=Math.ceil(info.health)+' / '+info.max;
+    this.bossFill.style.transform='scaleX('+Math.max(0,info.health/info.max)+')';
+    this.bossHint.classList.toggle('urgent',info.action!=='hunt');
+    if(this.bossHint.textContent!==info.hint) this.bossHint.textContent=info.hint;
+  }
 
   setWave(n: number): void {
     this.waveNum.textContent = String(n);
@@ -160,7 +181,8 @@ export class HUD {
     setTimeout(() => el.remove(), 2500);
   }
 
-  showWaveBanner(text: string): void {
+  showWaveBanner(text: string, briefing = ''): void {
+    $('wave-briefing').textContent = briefing;
     this.waveBannerText.textContent = text;
     this.waveBanner.classList.add('visible');
     this.bannerTimer = 2.5;
@@ -194,7 +216,10 @@ export class HUD {
 
   updateDebug(info: DebugInfo): void {
     this.debugOverlay.textContent =
-      `FPS ${info.fps.toFixed(0)} | frame ${info.frameMs.toFixed(1)}ms | zombies ${info.zombieCount} | draws ${info.drawCalls} | tris ${info.triangles} | particles ${info.particles} | v2`; 
+      `FPS ${info.fps.toFixed(0)} | frame ${info.frameMs.toFixed(1)}ms | zombies ${info.zombieCount} | draws ${info.drawCalls} | tris ${info.triangles} | particles ${info.particles} | v2.2`;
+    const d = info.director;
+    if (d) this.debugOverlay.textContent +=
+      `\n${d.encounter} / ${d.phase} | pressure ${Math.round(d.pressure*100)}% | cap ${d.cap}`;
   }
 
   /** Per-frame timers for transient effects. */

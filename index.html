@@ -12,10 +12,18 @@
 
       <!-- ======================= HUD ======================= -->
       <div id="hud" class="hidden">
+        <div id="mission"></div>
+        <div id="grid-status"></div>
+        <canvas id="field-map" width="1040" height="900" hidden></canvas>
+        <div id="boss-bar" hidden>
+          <div><b id="boss-label"></b><span id="boss-hp"></span></div>
+          <div id="boss-track"><div id="boss-fill"></div></div>
+          <div id="boss-hint"></div>
+        </div>
         <div id="crosshair"><span class="ch-dot"></span></div>
         <div id="hitmarker"></div>
 
-        <div id="wave-banner"><span id="wave-banner-text"></span></div>
+        <div id="wave-banner"><span id="wave-banner-text"></span><div id="wave-briefing"></div></div>
 
         <div id="hud-top">
           <div id="hud-wave" class="hud-panel">
@@ -61,12 +69,17 @@
         <div class="menu-title">DEAD<span>SECTOR</span></div>
         <div class="menu-sub">OUTPOST 13 — BIOHAZARD CONTAINMENT BREACH</div>
         <div class="menu-buttons">
+          <select id="mode" aria-label="Game mode"><option value="operation">Operation Dead Sector</option><option value="endless">Endless survival</option></select>
+          <div id="brief">18:42 · Outpost 13 went silent. Your helicopter was shot down. You're the sole survivor. Something beneath the facility is still broadcasting.</div>
+          <label id="kit-label" for="kit">STARTING KIT</label>
+          <select id="kit" aria-describedby="kit-detail"></select>
+          <span id="kit-detail"></span>
           <button id="btn-start" class="menu-btn primary">START GAME</button>
           <button id="btn-settings" class="menu-btn">SETTINGS</button>
           <button id="btn-controls" class="menu-btn">CONTROLS</button>
           <button id="btn-scores" class="menu-btn">HIGH SCORES</button>
         </div>
-        <div class="menu-version">v1.0 — PROCEDURAL BUILD</div>
+        <div class="menu-version">v2.5 — OPERATION DEAD SECTOR</div>
       </div>
 
       <!-- Settings panel -->
@@ -96,11 +109,14 @@
           <tr><td>Space</td><td>Jump</td></tr>
           <tr><td>Ctrl / C</td><td>Crouch</td></tr>
           <tr><td>R</td><td>Reload</td></tr>
+          <tr><td>M</td><td>Hold for field map</td></tr>
+          <tr><td>T</td><td>Flashlight</td></tr>
           <tr><td>F</td><td>Interact</td></tr>
-          <tr><td>V</td><td>Melee</td></tr>
+          <tr><td>V</td><td>Attack with equipped knife</td></tr>
           <tr><td>G</td><td>Throw Grenade</td></tr>
           <tr><td>1–9 / Wheel</td><td>Switch Weapon</td></tr>
-          <tr><td>Esc</td><td>Pause</td></tr>
+          <tr><td>1–3 / R</td><td>Choose skill / reroll for 500</td></tr>
+          <tr><td>Esc</td><td>Pause, inspect build or cancel reforge</td></tr>
         </table>
         <div class="panel-buttons"><button class="menu-btn" id="btn-controls-back">BACK</button></div>
       </div>
@@ -116,23 +132,38 @@
       <div id="menu-pause" class="menu hidden">
         <div class="menu-title small">PAUSED</div>
         <div class="menu-buttons">
+          <div id="build-summary"></div>
           <button id="btn-resume" class="menu-btn primary">RESUME</button>
           <button id="btn-pause-settings" class="menu-btn">SETTINGS</button>
           <button id="btn-restart" class="menu-btn">RESTART</button>
           <button id="btn-quit" class="menu-btn">MAIN MENU</button>
         </div>
-        <div class="menu-sub">PROGRESS WILL RESET ON RESTART</div>
+        <div class="menu-sub">RESTART CLEARS RUN UPGRADES · CAREER XP IS SAVED</div>
       </div>
 
       <!-- ===================== GAME OVER ===================== -->
       <div id="menu-gameover" class="menu hidden">
-        <div class="menu-title small danger">SECTOR OVERRUN</div>
+        <div id="outcome" class="menu-title small danger">SECTOR OVERRUN</div>
         <div id="gameover-stats"></div>
         <div class="menu-buttons">
           <button id="btn-again" class="menu-btn primary">PLAY AGAIN</button>
           <button id="btn-go-menu" class="menu-btn">MAIN MENU</button>
         </div>
       </div>
+
+      <section id="upgrade-panel" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" class="hidden">
+        <div class="upgrade-sheet">
+          <div class="upgrade-kicker">OUTPOST 13 &nbsp; // &nbsp; FIELD UPGRADES</div>
+          <h2 id="upgrade-title"></h2>
+          <div id="upgrade-note"></div>
+          <div id="upgrade-list"></div>
+          <div class="upgrade-controls">
+            <span>CHOOSE 1 – 3 &nbsp; · &nbsp; COMBAT PAUSED</span>
+            <button id="upgrade-roll">[R] REROLL · 500 PTS</button>
+            <button id="upgrade-back">[ESC] CANCEL</button>
+          </div>
+        </div>
+      </section>
 
       <!-- ======================= DEBUG ======================= -->
       <div id="debug-overlay"></div>

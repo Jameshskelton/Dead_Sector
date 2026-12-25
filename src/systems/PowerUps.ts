@@ -1,3 +1,4 @@
+import { floorAt } from '../world/Elevation';
 import * as THREE from 'three';
 
 export type PowerUpKind = 'resupply' | 'double_credits' | 'critical_mass' | 'shockwave' | 'repair' | 'adrenaline';
@@ -50,7 +51,7 @@ export class PowerUpManager {
       pu.time += dt;
       // Rotate + hover
       pu.mesh.rotation.y += dt * 2;
-      pu.mesh.position.y = 0.35 + Math.sin(pu.time * 3) * 0.08;
+      pu.mesh.position.y = pu.pos.y + 0.35 + Math.sin(pu.time * 3) * 0.08;
       // Pickup: within 1.3m
       const d = Math.hypot(playerX - pu.pos.x, playerZ - pu.pos.z);
       if (d < 1.3 && !pu.collected) {
@@ -88,7 +89,7 @@ export class PowerUpManager {
     group.add(light);
     group.position.set(x, 0.35, z);
     this.scene.add(group);
-    this.active.push({ kind, mesh: group, pos: new THREE.Vector3(x, 0, z), time: 0, collected: false });
+    this.active.push({ kind, mesh: group, pos: new THREE.Vector3(x, floorAt(x,z), z), time: 0, collected: false });
   }
 
   /** Force-spawn a specific power-up near the player (debug / guaranteed drops). */
