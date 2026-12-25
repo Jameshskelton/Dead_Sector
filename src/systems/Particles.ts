@@ -31,17 +31,40 @@ interface Decal {
   life: number;
 }
 
+function particleGeometry(capacity:number){
+  const geometry=new THREE.BufferGeometry();
+  for(const [name,width] of [['position',3],['color',4],['diameter',1]] as const){
+    const attribute=new THREE.BufferAttribute(new Float32Array(capacity*width),width);
+    geometry.setAttribute(name,attribute.setUsage(THREE.DynamicDrawUsage));
+  }
+  geometry.setDrawRange(0,0);
+  return geometry;
+}
+
+function particleMaterial(additive:boolean){
+  const material=new THREE.PointsMaterial({
+    vertexColors:true,transparent:true,opacity:additive?.9:.85,depthWrite:false,
+    blending:additive?THREE.AdditiveBlending:THREE.NormalBlending,
+  });
+  // PointsMaterial normally uses one uniform size for the entire batch.
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader='attribute float diameter;\n'+shader.vertexShader.replace('gl_PointSize = size;', 'gl_PointSize = diameter;');
+  };
+  return material;
+}
+
+// The GPU retains old positions beyond the live prefix. A zero draw range
+// removes even the last point immediately, regardless of minimum point size.
+function publish(geometry:THREE.BufferGeometry,count:number){
+  geometry.setDrawRange(0,count);
+  if(count)for(const key in geometry.attributes)geometry.attributes[key].needsUpdate=true;
+}
+
 export class ParticleSystem {
   private additive: THREE.Points;
   private normal: THREE.Points;
   private additiveGeo: THREE.BufferGeometry;
   private normalGeo: THREE.BufferGeometry;
-  private additivePositions: Float32Array;
-  private normalPositions: Float32Array;
-  private additiveColors: Float32Array;
-  private normalColors: Float32Array;
-  private additiveSizes: Float32Array;
-  private normalSizes: Float32Array;
   private particles: Particle[] = [];
   private tracerMesh: THREE.LineSegments;
   private tracerGeo: THREE.BufferGeometry;
@@ -59,37 +82,12 @@ export class ParticleSystem {
     this.scene = scene;
     this.decalTex = bloodDecalTexture();
 
-    // Additive particles (fire, sparks, glow)
-    this.additiveGeo = new THREE.BufferGeometry();
-    this.additivePositions = new Float32Array(maxParticles * 3);
-    this.additiveColors = new Float32Array(maxParticles * 3);
-    this.additiveSizes = new Float32Array(maxParticles);
-    this.additiveGeo.setAttribute('position', new THREE.BufferAttribute(this.additivePositions, 3));
-    this.additiveGeo.setAttribute('color', new THREE.BufferAttribute(this.additiveColors, 3));
-    this.additiveGeo.setAttribute('size', new THREE.BufferAttribute(this.additiveSizes, 1));
-    const additiveMat = new THREE.PointsMaterial({
-      size: 0.15, vertexColors: true, transparent: true, opacity: 0.9,
-      blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true,
-    });
-    this.additive = new THREE.Points(this.additiveGeo, additiveMat);
-    this.additive.frustumCulled = false;
-    scene.add(this.additive);
-
-    // Normal particles (blood, smoke, debris)
-    this.normalGeo = new THREE.BufferGeometry();
-    this.normalPositions = new Float32Array(maxParticles * 3);
-    this.normalColors = new Float32Array(maxParticles * 3);
-    this.normalSizes = new Float32Array(maxParticles);
-    this.normalGeo.setAttribute('position', new THREE.BufferAttribute(this.normalPositions, 3));
-    this.normalGeo.setAttribute('color', new THREE.BufferAttribute(this.normalColors, 3));
-    this.normalGeo.setAttribute('size', new THREE.BufferAttribute(this.normalSizes, 1));
-    const normalMat = new THREE.PointsMaterial({
-      size: 0.12, vertexColors: true, transparent: true, opacity: 0.85,
-      depthWrite: false, sizeAttenuation: true,
-    });
-    this.normal = new THREE.Points(this.normalGeo, normalMat);
-    this.normal.frustumCulled = false;
-    scene.add(this.normal);
+    this.additiveGeo = particleGeometry(maxParticles);
+    this.normalGeo = particleGeometry(maxParticles);
+    this.additive = new THREE.Points(this.additiveGeo,particleMaterial(true));
+    this.normal = new THREE.Points(this.normalGeo,particleMaterial(false));
+    this.additive.frustumCulled = this.normal.frustumCulled = false;
+    scene.add(this.additive,this.normal);
 
     // Pre-allocate particle slots
     for (let i = 0; i < maxParticles; i++) {
@@ -98,6 +96,7 @@ export class ParticleSystem {
 
     // Tracers
     this.tracerGeo = new THREE.BufferGeometry();
+    this.tracerGeo.setDrawRange(0,0);
     this.tracerPositions = new Float32Array(MAX_TRACERS * 6);
     this.tracerColors = new Float32Array(MAX_TRACERS * 6);
     this.tracerGeo.setAttribute('position', new THREE.BufferAttribute(this.tracerPositions, 3));
@@ -127,6 +126,15 @@ export class ParticleSystem {
       scene.add(light);
       this.lightPool.push({ light, life: 0, maxLife: 1, peak: 0 });
     }
+  }
+
+  reset():void {
+    for(const p of this.particles)p.active=false;
+    for(const t of this.tracers)t.active=false;
+    for(const slot of this.lightPool)slot.life=slot.light.intensity=0;
+    for(const d of this.decals)d.mesh.visible=false;
+    this.decals.length=0;
+    for(const geo of [this.normalGeo,this.additiveGeo,this.tracerGeo])publish(geo,0);
   }
 
   setDecalCap(cap: number): void {
@@ -252,8 +260,12 @@ export class ParticleSystem {
         this.decals.shift();
       } else return;
     }
-    decal.mesh.position.set(x + (Math.random() - 0.5) * 0.5, floorAt(x,z) + 0.02, z + (Math.random() - 0.5) * 0.5);
-    decal.mesh.rotation.z = Math.random() * Math.PI * 2;
+    x+=(Math.random()-.5)*.5;
+    z+=(Math.random()-.5)*.5;
+    const slope=(floorAt(x+.05,z)-floorAt(x-.05,z))/.1;
+    decal.mesh.position.set(x,floorAt(x,z)+.02,z);
+    decal.mesh.rotation.set(-Math.PI/2,0,Math.atan(slope),'ZXY');
+    decal.mesh.rotateZ(Math.random()*Math.PI*2);
     const s = size * (0.8 + Math.random() * 0.6);
     decal.mesh.scale.set(s, s, 1);
     decal.mesh.visible = true;
@@ -311,63 +323,24 @@ export class ParticleSystem {
         p.vz *= 0.8;
       }
       const fade = p.life / p.maxLife;
-      if (p.additive) {
-        if (aCount >= MAX_PARTICLES) continue;
-        this.additivePositions[aCount * 3] = p.x;
-        this.additivePositions[aCount * 3 + 1] = p.y;
-        this.additivePositions[aCount * 3 + 2] = p.z;
-        this.additiveColors[aCount * 3] = p.r * fade;
-        this.additiveColors[aCount * 3 + 1] = p.g * fade;
-        this.additiveColors[aCount * 3 + 2] = p.b * fade;
-        this.additiveSizes[aCount] = p.size * (0.5 + fade * 0.5);
-        aCount++;
-      } else {
-        if (nCount >= MAX_PARTICLES) continue;
-        this.normalPositions[nCount * 3] = p.x;
-        this.normalPositions[nCount * 3 + 1] = p.y;
-        this.normalPositions[nCount * 3 + 2] = p.z;
-        this.normalColors[nCount * 3] = p.r;
-        this.normalColors[nCount * 3 + 1] = p.g;
-        this.normalColors[nCount * 3 + 2] = p.b;
-        this.normalSizes[nCount] = p.size * (0.3 + fade * 0.7);
-        nCount++;
-      }
+      const attrs=(p.additive?this.additiveGeo:this.normalGeo).attributes;
+      const index=p.additive?aCount++:nCount++;
+      attrs.position.setXYZ(index,p.x,p.y,p.z);
+      attrs.color.setXYZW(index,p.r,p.g,p.b,fade);
+      attrs.diameter.setX(index,p.size*(.3+.7*fade));
     }
-    // Zero out unused slots
-    for (let i = aCount; i < MAX_PARTICLES; i++) this.additiveSizes[i] = 0;
-    for (let i = nCount; i < MAX_PARTICLES; i++) this.normalSizes[i] = 0;
-    this.additiveGeo.attributes.position.needsUpdate = true;
-    this.additiveGeo.attributes.color.needsUpdate = true;
-    this.additiveGeo.attributes.size.needsUpdate = true;
-    this.normalGeo.attributes.position.needsUpdate = true;
-    this.normalGeo.attributes.color.needsUpdate = true;
-    this.normalGeo.attributes.size.needsUpdate = true;
+    publish(this.additiveGeo,aCount);
+    publish(this.normalGeo,nCount);
 
-    // Tracers
-    for (let i = 0; i < MAX_TRACERS; i++) {
-      const t = this.tracers[i];
-      const pi = i * 6;
-      if (!t.active) {
-        // Collapse
-        this.tracerPositions[pi] = 0;
-        this.tracerPositions[pi + 1] = 0;
-        this.tracerPositions[pi + 2] = 0;
-        this.tracerPositions[pi + 3] = 0;
-        this.tracerPositions[pi + 4] = 0;
-        this.tracerPositions[pi + 5] = 0;
-        this.tracerColors[pi] = 0;
-        this.tracerColors[pi + 1] = 0;
-        this.tracerColors[pi + 2] = 0;
-        this.tracerColors[pi + 3] = 0;
-        this.tracerColors[pi + 4] = 0;
-        this.tracerColors[pi + 5] = 0;
-        continue;
-      }
+    let lines=0;
+    for(const t of this.tracers){
+      if(!t.active)continue;
       t.life -= dt;
       if (t.life <= 0) {
         t.active = false;
         continue;
       }
+      const pi=6*lines++;
       const fade = t.life / t.maxLife;
       this.tracerPositions[pi] = t.ax;
       this.tracerPositions[pi + 1] = t.ay;
@@ -382,8 +355,7 @@ export class ParticleSystem {
       this.tracerColors[pi + 4] = t.g * fade;
       this.tracerColors[pi + 5] = t.b * fade;
     }
-    this.tracerGeo.attributes.position.needsUpdate = true;
-    this.tracerGeo.attributes.color.needsUpdate = true;
+    publish(this.tracerGeo,lines*2);
 
     // Decals fade
     for (let i = this.decals.length - 1; i >= 0; i--) {

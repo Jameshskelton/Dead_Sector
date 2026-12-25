@@ -1,14 +1,61 @@
-# DEAD SECTOR 3.6 — Signal Lost
+# Dead Sector v4.0 — Signal Lost
 
-A complete, playable 3D first-person zombie-survival shooter (Call of Duty Zombies feel) built with **Three.js + TypeScript + Vite**. Blocky/low-poly military aesthetic, 100% procedural assets (no downloads, no backend).
+A single-player survival FPS built with Three.js, TypeScript and Vite. Fight through a military research facility or a brightly lit 1960s office. Play in a desktop browser with a keyboard and mouse.
 
-## V3.6 service routes
+## Quick start
+
+```bash
+npm ci
+npm run dev        # serve on http://localhost:5173
+```
+
+Build and preview the production version
+
+```bash
+npm run build      # tsc --noEmit && vite build  -> dist/
+npm run preview    # serve dist/
+```
+
+Run the tests
+
+```bash
+npm test           # Vitest unit tests
+npx playwright install chromium  # first browser test only
+npm run test:browser   # Playwright browser smoke tests
+```
+
+Requires a desktop browser with WebGL2 and a real user gesture (click) to start audio.
+
+## Choose your run
+
+| Location | Modes | What to expect |
+| --- | --- | --- |
+| Outpost 13 | Operation Dead Sector, Endless, Siege, Nightmare, New Game Plus | A 30-wave campaign, changing weather, breakable cover and a rooftop extraction |
+| Orbit Systems · 1966 | Endless, Siege | Six office suites, permanent power, fluorescent lights and glass shortcuts |
+
+For a first run, choose **Outpost 13 → Operation Dead Sector**. Hold **M** to find the courtyard beacon, then press **F** to activate it. See [campaign orders](#operation-dead-sector) and [controls](#controls).
+
+## What's new in v4
+
+- **Campaign and checkpoints.** Eight chapters span 30 waves. The game saves between waves and in safe rooms during intermissions. Select **Continue** on the Outpost 13 menu to restore your loadout, supplies, objectives and defenses. **Retry same seed** starts over. Saves stay in the current browser profile and site.
+- **Radio and recordings.** Open the radio log from the pause menu. Search cases in the barracks, hospital ward and virology lab for three recordings. Each adds 75 mission XP. Collect all three to unlock an extra option at extraction.
+- **Final encounter and endings.** Defeat Patient Zero and reach the helipad. Your decision on the roof, early evacuation or death determines which of five endings you see.
+- **New Game Plus.** Finish the full campaign and escape to unlock a tougher run with an M4, 1,200 starting credits and a 1.25× mission multiplier.
+- **Combat effects.** Gun smoke, blood spray and tracers now fade out and clear when the run resets. Bullet marks stay on structural walls.
+
+## Orbit Systems · 1966
+
+Choose **Location → 02 · Orbit Systems / 1966** in the main menu or open the game with `?map=office`. Switching locations reloads the game. The office supports Endless and Siege. Return to Outpost 13 to play the campaign or resume a checkpoint.
+
+Hold **M** for the six-suite floor plan. Orange lines mark breakable glass doors. Shoot, bash or blast a door to open a shortcut. The crash attracts nearby infected, who can also use the new route. Every suite also has an open side entrance. The office stays lit and powered throughout the run. The run seed determines which ashtrays are still smoking.
+
+## Outpost 13 service routes
 
 Open the freight shutter from inside the generator annex for a return route to the armory. Unlatch decontamination from the hospital to reach the lab. Both links have side exits to the yard. Once a shutter opens, infected can follow through it for the rest of the run.
 
 With power online, use **F** at the **!** panels to sound a nine-second alarm. Move away while infected investigate the panel. Enemies that can still see you will keep chasing. Each panel needs 45 seconds between activations.
 
-## V3.5 field pack
+## Field pack
 
 In Operation Dead Sector, hold **M** to find **S** cases in the barracks, hospital and lab. Press **F** to collect what fits. Extra supplies stay in the case. Each case has a fixed specialty and one seeded bonus. Searching makes noise. Kill drops are unchanged.
 
@@ -16,13 +63,13 @@ Press **I** to pause and manage 12 spaces outside of combat grabs. Equipped weap
 
 Every third damaging attack causes bleeding, draining 2 HP every two seconds down to 15. A dressing stops it and restores 20 HP. Heavy hits of 30 or more cause a limp. Trauma kits splint the leg, stop bleeding and fully heal. A failed grab escape causes infection, which slows you until you use an antiviral. Both bleeding and infection block passive healing. Powered hospital triage clears all three conditions.
 
-## V3.4 weapon handling
+## Weapon handling
 
 Press **H** to inspect. Firing, aiming, reloading, sprinting or swinging interrupts inspection. Guns lower near obstacles and during sprints. A support hand follows the magazine, action and shotgun shells. Long shots lose damage according to weapon class. Rifle rounds can punch through thin wooden cover and shallow hits on metal can ricochet. Secondary shots have reduced energy and cannot bounce or penetrate again.
 
 Press **V** with a gun to bash for 16 stamina. With the knife equipped, **V** or left click slashes for free and right click delivers a slower heavy attack for 28 stamina.
 
-## V3.3 injuries and grabs
+## Injuries and grabs
 
 Shoot a leg to cause a limp. Further damage can bring the infected down permanently, but it can still crawl and attack. Arm damage weakens swipes and prevents two-handed grabs. Infected with two disabled arms use a shorter bite, weakened by jaw injuries. Shoulder, hand and knee hits cause extra limb trauma. Limb shots deal less overall health damage than body shots. Bosses retain their own weak points and armor rules.
 
@@ -30,7 +77,7 @@ Bullet wounds follow the body. Explosions push infected away from the blast, sho
 
 An upright shambler can spread its arms to grab you. **Back away** during the 0.68-second warning. If caught, you have 1.6 seconds before a bite. Press **E** to shove for 20 stamina, or hold it while stamina recovers. You can still aim and shoot or press **V** with the knife equipped. A headshot, knife strike, disabling injury or sufficiently strong hit breaks the grip. Only one infected can grab at a time. A completed hold or escape grants five seconds of protection from further grabs. Ordinary attacks remain dangerous.
 
-## V3.2 infected awareness
+## Infected awareness
 
 Wave reinforcements investigate the position where the wave began. Break sight behind a solid wall, crouch with **C** or **Ctrl**, then change direction. Infected search the last place they saw or heard you before turning and wandering. Sprinting and landing carry farther than walking. Knives draw less attention than guns. Explosions, sentries, doors, generator starts and screamers can redirect an investigation. Walls muffle noise and block vision. Muting audio has no effect on detection.
 
@@ -38,7 +85,7 @@ Darkness, blackouts and whiteouts reduce sight range. A flashlight beam can give
 
 A radio ping draws separated stragglers toward your position if the wave stalls. Move after the ping to evade them. Extraction reinforcements converge on the helipad. Bosses retain their encounter-specific targeting. **F3** shows the counts of dormant, wandering, investigating and hunting infected.
 
-## V3.1 seeded runs and diagnostics
+## Seeded runs and diagnostics
 
 Leave **Run seed** blank for a random deployment, or enter a decimal number from 0 through 4294967295. The opening banner, pause menu, results and F3 display show your seed. **Retry same seed** starts the same mode from scratch. **New random run** rolls another seed. Career unlocks persist.
 
@@ -46,7 +93,7 @@ For comparisons, use the same game version, mode, kit and settings. The seed con
 
 **F3** reports up to 120 active frames, refreshed every 15 frames. Frame intervals include stalls. P95 and P99 show the slow end of frame times. CPU measurements include all fixed updates in each frame and rendering submission, excluding GPU execution time as a separate measurement. Simulation runs at 60 Hz with up to five updates per frame. Skipped simulation time accumulates across the attempt. In the browser console, `window.__deadSector.game.debugPerf()` returns the latest frame and rolling summary.
 
-## V3 graphics
+## Graphics
 
 Signal Lost renders the world to a low-resolution color buffer, then applies a single full-screen pass for five-bit color, dithering, grain, edge distortion, scanlines and a health-sensitive vignette. Text and aiming cues stay at display resolution. Disable Film grain and Analog distortion independently in Settings. Reduced motion disables distortion and freezes grain. Reduced flashes freezes grain and keeps the pickup beacon steady.
 
@@ -101,34 +148,13 @@ The default campaign spans 30 waves. Hold **M** to find the mint ring and press 
 | 11–15 | Read the ward records and retrieve the security card. |
 | 16–20 | Use the card at the east tunnel research checkpoint and inspect isolation. |
 | 21–25 | Shut down the west and lab relays and copy the research. |
-| 26–30 | Kill Patient Zero, clear the remaining horde and extract. |
+| 26–30 | Arm the incinerator, tune the evacuation frequency, defeat Patient Zero and extract. |
 
 After clearing waves 10, 15, 20 and 25, take your skill and press **X** to extract or **N** to continue for another 0.25× on the whole mission bonus. Wave 30 requires extraction. Reach the depot roof, press **F** on the helipad and defend the ring for 90 seconds. Leaving pauses the countdown while attackers keep coming.
 
-Wave XP banks immediately. Each objective earns 100 bonus XP during a wave or 50 between waves. Patient Zero adds 500. Evacuation banks the full multiplied bonus, death banks half rounded down, and quitting or restarting forfeits the pending bonus.
+At the final helipad, choose **P** to keep the sample, **Y** to burn it or **U** to transmit the countertone if you have all three recordings. Confirm with **F** to call the helicopter.
 
-## Quick start
-
-```bash
-npm install
-npm run dev        # serve on http://localhost:5173
-```
-
-Production build & preview:
-
-```bash
-npm run build      # tsc --noEmit && vite build  -> dist/
-npm run preview    # serve dist/
-```
-
-Tests:
-
-```bash
-npm test           # Vitest unit tests
-npm run test:browser   # Playwright browser smoke tests
-```
-
-Requires a desktop browser with WebGL2 and a real user gesture (click) to start audio.
+Wave XP banks immediately. Each objective earns 100 bonus XP during a wave or 50 between waves. Patient Zero adds 500. Evacuation banks the full multiplied bonus, death banks half rounded down, and quitting or restarting pays no additional bonus.
 
 ### Outpost audio
 
@@ -170,7 +196,7 @@ Reinforcements arrive in bursts. Getting hurt, running low on ammunition or bein
 
 Wave sizes reach 75 at wave 10 and 175 at wave 30, then rise by three per wave. Enemy health scales up to twice base health. Bosses and all other specials share the 15% budget.
 
-## Randomized supplies and cover
+## Randomized supplies and cover at Outpost 13
 
 Each new seed rolls positions for explosive drums, crates, stacked crates and sandbags. They stay put until destroyed or the run ends. Landmarks, vehicles, objectives, perks, ammo stations, the mystery crate and the reforge station keep their usual locations.
 
@@ -178,7 +204,7 @@ Hold **M** to scout. **W** marks a wall weapon and **◆** marks a live pickup. 
 
 Each zombie kill has a 5% chance to drop a random power-up on reachable ground near the body. Up to two can be active at once. Uncollected drops expire after 45 seconds. Walk over a pickup to activate it.
 
-## Restoring power
+## Restoring power at Outpost 13
 
 Hold M to locate the bunker south of the courtyard. Spend 1,200 points at the bunker door and 900 at the west annex. Press F at the striped breaker inside the annex. The east shutter opens permanently for the run. The grid powers perks, reforging, brighter lighting and hospital triage. Guns, ammo and the mystery crate work on backup power.
 
@@ -209,16 +235,19 @@ Reach the hospital through the north lab exit. Both the garage and southeast dep
 | G | Throw grenade |
 | B | Field construction |
 | 1–9, 0, minus / mouse wheel | Switch weapon |
-| Esc | Pause and inspect upgrades, or cancel a reforge choice |
+| X / N | Extract or continue at a campaign decision |
+| P / Y / U | Keep, burn or transmit at the final helipad |
+| Esc | Pause, review the radio log and upgrades, or cancel a reforge choice |
 | 1–3 / R in draft | Pick a card / reroll once for 500 points |
 | F1-F6 | Debug overlay / invulnerability / spawn / advance wave / grant points |
 
 ## Content
 
-- **Map "Outpost 13"**: courtyard, barracks, armory, damaged lab, underground bunker, generator annex, corridors, rooftops, barricaded windows, vehicles, sandbags, explosive barrels, emergency lighting, lockable doors.
+- **Orbit Systems** includes a typing pool, reception, computing, accounts, boardroom and records.
+- **Outpost 13** includes courtyard, barracks, armory, damaged lab, underground bunker, generator annex, corridors, rooftops, barricaded windows, vehicles, sandbags, explosive barrels, emergency lighting, lockable doors.
 - **11 weapons**: M9, Hammer .50, Viper-45, combat knife, MP5, M4, AK-47, SPAS-12 shotgun, M249 SAW, BAR-12 marksman, XPL-9 plasma (mystery crate).
 - **Wave mix**: At least 85% Shamblers. Five slots cover Runner, Armored, Brute, Screamer and a rotating boss. Crawlers are excluded from normal waves.
-- **Weather**: Dusk turns to night by wave 9 or seven minutes of active play, whichever comes first. Rain and fog intensify outside. Take cover indoors.
+- **Outpost weather**: Dusk turns to night by wave 9 or seven minutes of active play, whichever comes first. Rain and fog intensify outside. Take cover indoors.
 - **Endless wave survival** with a 1→30 progression table that continues scaling past wave 30.
 - **Economy**: points for hits/kills/headshots/melee/repairs; spend on doors, wall weapons, perks, reforges, ammo, mystery crate.
 - **6 perks** + **Reforge Station**, **6 power-ups**, directional damage feedback, low-health vignette, Last Stand revive.

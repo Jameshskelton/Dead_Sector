@@ -194,3 +194,16 @@ test('V3.6.1 regression: every survival mode starts, resizes, pauses, and restar
   }
   expect(errors, `console errors: ${errors.join(' | ')}`).toHaveLength(0);
 });
+
+test('switches into Orbit Systems and starts an indoor run',async({page})=>{
+  const errors=collectErrors(page);
+  await page.goto('/');
+  await expect(page.locator('#btn-start')).toBeEnabled();
+  await page.selectOption('#location','office');
+  await page.waitForURL('**/?map=office');
+  await expect(page.locator('#mode')).toHaveValue('endless');
+  await page.click('#btn-start');
+  await expect(page.locator('#grid-status')).toContainText('ORBIT SYSTEMS');
+  await page.screenshot({path:path.join(SHOT_DIR,'office.png')});
+  expect(errors).toEqual([]);
+});

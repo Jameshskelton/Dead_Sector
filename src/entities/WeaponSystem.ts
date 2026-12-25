@@ -525,7 +525,10 @@ export class WeaponSystem {
       const normal=wallHit.normal;
       const next=travel===0?continuation(w.def.model,wallHit,dir):undefined;
       if (wallHit.id) this.events.onCoverHit?.(wallHit.id,w.def.damage*dmgMult);
-      this.events.onWallImpact(end,normal,!wallHit.id);
+      // Prop collision boxes can extend well beyond their visible mesh.
+      // Only structural walls have reliable surfaces for persistent decals.
+      const wall=!wallHit.id && (wallHit.material==='metal'||wallHit.material==='masonry');
+      this.events.onWallImpact(end,normal,wall);
       if(next && bestT<199){
         const start=end.clone().addScaledVector(next.dir,.004);
         this.traceShot(start,next.dir,w,dmgMult*next.energy,end,bestT+.004,next.ignore);

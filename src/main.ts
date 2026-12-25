@@ -15,6 +15,25 @@ function showFatal(msg: string): void {
 async function boot(): Promise<void> {
   const canvas = $<HTMLCanvasElement>('game-canvas');
   const menuMain = $('menu-main');
+  const url=new URL(window.location.href);
+  const office=url.searchParams.get('map')==='office';
+  const locationSelect=$<HTMLSelectElement>('location');
+  locationSelect.value=office?'office':'outpost';
+  locationSelect.onchange=()=>{
+    if(locationSelect.value==='office')url.searchParams.set('map','office');
+    else url.searchParams.delete('map');
+    window.location.assign(url.href);
+  };
+  if(office){
+    document.body.classList.add('office');
+    menuMain.querySelector('.menu-sub')!.textContent='ORBIT SYSTEMS   /   1966';
+    const mode=$<HTMLSelectElement>('mode');
+    for(const opt of Array.from(mode.options)){
+      if(!['endless','siege'].includes(opt.value))opt.disabled=opt.hidden=true;
+    }
+    mode.value='endless';
+    $('brief').textContent='The night shift never clocked out. Shoot or bash the glass doors to open shortcuts. Hold M for the floor plan.';
+  }
   const panelSettings = $('panel-settings');
   const panelControls = $('panel-controls');
   const panelScores = $('panel-scores');
@@ -38,10 +57,10 @@ async function boot(): Promise<void> {
   const syncCareer = () => {
     if (!game) return;
     const save=game.campaign.read();
-    $('continue-run').hidden=!save;
+    $('continue-run').hidden=office||!save;
     if(save)$('continue-run').textContent='CONTINUE '+(save.plus?'NG+ ':'')+'· '+chapters[chapter(save.wave)][0]+' · W'+save.wave;
     const plus=$<HTMLOptionElement>('plus-mode');
-    plus.disabled=plus.hidden=!game.campaign.unlocked;
+    plus.disabled=plus.hidden=office||!game.campaign.unlocked;
     const career = game.career;
     $('kit-label').textContent = 'STARTING KIT   /   '+career.xp+' XP';
     kit.replaceChildren(...kits.map((k,i)=>{
@@ -105,10 +124,10 @@ async function boot(): Promise<void> {
 
   const start=$<HTMLButtonElement>('btn-start');
   start.disabled=true;
-  start.textContent='LOADING OUTPOST 13…';
+  start.textContent=office?'LOADING ORBIT SYSTEMS…':'LOADING OUTPOST 13…';
   menuMain.inert=true;
   try {
-    game = new Game(canvas, { onPhaseChange, onGameOver });
+    game = new Game(canvas, { onPhaseChange, onGameOver },office?'office':'outpost');
     await game.loadCourtyard();
     syncCareer();
     game.run();
@@ -128,7 +147,7 @@ async function boot(): Promise<void> {
       plus:'New Game Plus · Start with an M4, 1,200 credits and ×1.25 mission XP. Expect 12% larger waves, 18% tougher infected and 8% faster pursuit.',
       siege:'Hold for 10 waves of reinforced assaults. Start with 2,000 points. Press B to build. Earn 250 bonus XP for victory.',
       nightmare:'65 starting HP. Faster infected, rolling blackouts and five seconds between waves. Earn 1.5× wave XP.',
-      endless:'Survive as long as possible. Press B to build defenses anywhere on clear level ground.',
+      endless:office?operationBrief:'Survive as long as possible. Press B to build defenses anywhere on clear level ground.',
     } as Record<string,string>)[mode.value] ?? operationBrief;
   };
   const seed=$<HTMLInputElement>('run-seed');

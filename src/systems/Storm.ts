@@ -58,7 +58,7 @@ export class Storm {
 
   constructor(private scene: THREE.Scene, private camera: THREE.Camera,
     private sun: THREE.DirectionalLight, private fill: THREE.HemisphereLight,
-    private roofs: Roof[]) {
+    private roofs: Roof[], private indoors=false) {
     this.lamp.name = 'flashlight';
     this.lamp.position.set(0.09, -0.05, -0.65);
     this.lamp.target.position.set(0, 0, -10);
@@ -69,7 +69,7 @@ export class Storm {
     this.streaks.frustumCulled = false;
     this.rain.setUsage(THREE.DynamicDrawUsage);
     this.sky.renderOrder = -1;
-    scene.add(this.sky, this.streaks);
+    if(!indoors)scene.add(this.sky, this.streaks);
     this.reset();
   }
 
@@ -95,6 +95,19 @@ export class Storm {
   toggle() { this.enabled = !this.enabled; }
 
   update(dt: number, wave: number) {
+    if(this.indoors){
+      const fog=this.scene.fog as THREE.FogExp2;
+      fog.color.setHex(0xffecd2);
+      fog.density=.018;
+      this.sun.position.set(-16,54,12);
+      this.sun.color.setHex(0xfff5e0);
+      this.sun.intensity=1.62;
+      this.fill.color.setHex(0xfff9f2);
+      this.fill.groundColor.setHex(0xd5ad8a);
+      this.fill.intensity=2.24;
+      this.lamp.intensity=THREE.MathUtils.damp(this.lamp.intensity,this.enabled?35:0,28,dt);
+      return;
+    }
     this.elapsed += dt;
     this.sky.material.uniforms.wind.value=this.elapsed;
     this.level = THREE.MathUtils.damp(this.level, stormLevel(wave, this.elapsed), 0.35, dt);

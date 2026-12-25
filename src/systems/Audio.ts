@@ -7,6 +7,7 @@ type Mix={weather:number;powered:boolean;pickup:number};
 type Voice={source:AudioBufferSourceNode;gain:GainNode;priority:number};
 
 export class AudioSystem {
+  office=false;
   private ctx:AudioContext|null=null;
   private master!:GainNode;
   private music!:GainNode;
@@ -94,8 +95,8 @@ export class AudioSystem {
 
   update(dt:number,health:number,mix:Mix){
     if(!this.ctx)return;
-    const p=this.ear,room=acoustics(p.x,p.z);
-    const fire=Math.max(0,1-Math.hypot(p.x-6.1,p.z+5.1)/9);
+    const p=this.ear,room=acoustics(p.x,p.z,this.office);
+    const fire=this.office?0:Math.max(0,1-Math.hypot(p.x-6.1,p.z+5.1)/9);
     this.environment.update(room,mix.weather,mix.powered,mix.pickup,fire,this.pressure);
     if(health>0&&health<40){
       this.heartbeat-=dt;
@@ -105,7 +106,7 @@ export class AudioSystem {
       }
     }else this.heartbeat=0;
     this.thunder-=dt*mix.weather;
-    if(this.thunder<=0){
+    if(!this.office&&this.thunder<=0){
       this.thunder=13+Math.random()*23;
       this.play('thunder',{volume:.3+.53*room.wind});
     }
@@ -141,7 +142,7 @@ export class AudioSystem {
       this.voices.delete(victim);
     }
     if(gap)this.cooldown.set(channel,t+gap);
-    const room=acoustics(p?.x??this.ear.x,p?.z??this.ear.z);
+    const room=acoustics(p?.x??this.ear.x,p?.z??this.ear.z,this.office);
     let id=soundId;
     if(walker||soundId==='footstep')id='step_'+room.floor;
     if(soundId==='impact'&&room.floor==='metal')id='ricochet';

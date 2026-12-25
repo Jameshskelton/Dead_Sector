@@ -3,6 +3,7 @@ import type {Surface} from './Foley';
 
 type Room={floor:Surface; reflections:number; wind:number; plant:number; hiss:number; detail:string};
 const rooms:Record<string,Room>={
+  office:{floor:'wood',reflections:.21,wind:0,plant:.4,hiss:.45,detail:''},
   yard:{floor:'concrete',reflections:.045,wind:1,plant:0,hiss:0,detail:''},
   garage:{floor:'metal',reflections:.14,wind:.64,plant:.32,hiss:0,detail:'pipe'},
   roof:{floor:'metal',reflections:.024,wind:1.5,plant:0,hiss:0,detail:''},
@@ -17,7 +18,8 @@ const rooms:Record<string,Room>={
   annex:{floor:'metal',reflections:.26,wind:.04,plant:1.42,hiss:.51,detail:'pipe'}
 };
 
-export function acoustics(x:number,z:number):Room{
+export function acoustics(x:number,z:number,office=false):Room{
+  if(office)return rooms.office;
   const link=serviceLink(x,z);
   if(link)return link.id==='decon'?rooms.research:rooms.tunnel;
   if(inTunnel(x,z))return x>0?rooms.research:rooms.tunnel;

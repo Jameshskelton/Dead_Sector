@@ -1,3 +1,4 @@
+import type {CollisionWorld} from '../world/Collision';
 import * as THREE from 'three';
 import { OUTPOST_13, type SpawnDef } from '../world/MapData';
 import { CELL_SIZE, IMPASSABLE, type NavigationGrid } from './Navigation';
@@ -22,10 +23,10 @@ export class Approaches {
 
   reset() { this.anchor = undefined; }
 
-  pick(camera:THREE.Camera, nav:NavigationGrid, zombies:ZombieSystem, director:Director) {
+  pick(camera:THREE.Camera, nav:NavigationGrid, zombies:ZombieSystem, director:Director,anchors=sites,world?:CollisionWorld) {
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-    const candidates = sites.map(({x,z}) => {
+    const candidates = anchors.map(({x,z}) => {
       const index = nav.cellIndex(x,z);
       const path = index < 0 || nav.blocked[index] || nav.dist[index] === IMPASSABLE
         ? Infinity : nav.dist[index]*CELL_SIZE;
@@ -33,7 +34,9 @@ export class Approaches {
       this.volume.center.set(x,1,z);
       // A wide FOV from a corner can include every distant anchor. The reserve
       // on the opposite side is behind a continuous 4.5 m perimeter wall.
-      const screened = Math.abs(x) === 50 && x*camera.position.x <= 0 &&
+      const eye=camera.position;
+      const screened = world ? !world.clearSegment(eye.x,eye.y,eye.z,x-eye.x,1-eye.y,z-eye.z)
+        : Math.abs(x) === 50 && x*camera.position.x <= 0 &&
         z*camera.position.z >= 0 && camera.position.y <= 6.5;
       return {x,z,path,visible:!screened && this.frustum.intersectsSphere(this.volume),
         occupied:zombies.nearby(x,z,2.2)>0};

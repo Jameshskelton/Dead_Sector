@@ -5,7 +5,7 @@ import { floorAt, lanes, ramp } from './Elevation';
  */
 
 export interface AABB {
-  material?:'wood'|'metal'|'masonry';
+  material?:'wood'|'metal'|'masonry'|'glass';
   minX: number; maxX: number; minZ: number; maxZ: number;
   minY: number; maxY: number;
 }

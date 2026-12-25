@@ -41,7 +41,7 @@ class ElementStub extends EventTarget {
 
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
 
-function setupGame() {
+function setupGame(location:'outpost'|'office'='outpost') {
   vi.useFakeTimers();
   vi.stubGlobal('localStorage',{getItem:()=>null,setItem:vi.fn()});
   const nodes = new Map<string,ElementStub>();
@@ -53,7 +53,7 @@ function setupGame() {
     getElementById:element,querySelector:element,body:new ElementStub(),createElement:()=>new ElementStub(),
   }));
   vi.stubGlobal('window',Object.assign(new EventTarget(),{innerWidth:1280,innerHeight:720,devicePixelRatio:1}));
-  const game = new Game(new ElementStub() as unknown as HTMLCanvasElement,{onPhaseChange:vi.fn(),onGameOver:vi.fn()});
+  const game = new Game(new ElementStub() as unknown as HTMLCanvasElement,{onPhaseChange:vi.fn(),onGameOver:vi.fn()},location);
   game.start();
   const tick = ()=>game['update'](1/60);
   return {game,tick,element};
@@ -873,4 +873,62 @@ it('leaves a usable approach to every supply case across different cover layouts
       expect(access,seed+' at '+c.x+','+c.z).toBe(true);
     }
   }
+});
+
+it('connects all Orbit spawn points and stations before any glass breaks',async()=>{
+  const {office}=await import('../../src/world/OfficeData');
+  const {game,tick}=setupGame('office');
+  expect(game.mode).toBe('endless');
+  expect(game.operation).toBeUndefined();
+  expect(game['grid'].online).toBe(true);
+  expect(game['builtMap']!.panels.size).toBe(6);
+  const reachable=(x:number,z:number)=>game.nav.dist[game.nav.cellIndex(x,z)]<IMPASSABLE;
+  for(const {x,z} of office.spawns)expect(reachable(x,z),x+','+z).toBe(true);
+  for(const st of office.stations){
+    const x=st.x+1.6*Math.sin(st.rot),z=st.z+1.6*Math.cos(st.rot);
+    expect(reachable(x,z),st.id).toBe(true);
+    game.player.position.set(x,0,z);
+    tick();
+    expect(game['getNearestInteraction']()?.prompt,st.id).toBeTruthy();
+  }
+  game.start('siege',1966);
+  expect(game.points).toBe(2000);
+  game['startWave']();
+  expect(game['spawnNextZombie']()).toBe(true);
+});
+
+it('shatters the office glass with a real pistol round or bash and repairs it on retry',()=>{
+  const {game,tick}=setupGame('office');
+  const panel=game['builtMap']!.panels.get('glass_0_-1')!;
+  const cell=game.nav.cellIndex(0,-5);
+  expect(game.nav.blocked[cell]).toBe(1);
+  game.input.mouse.left=true;
+  tick();
+  expect(panel.visible).toBe(false);
+  expect(game.nav.blocked[cell]).toBe(0);
+  expect(game.collision.dynamicBox(panel.name)?.active).toBe(false);
+  game.restart();
+  expect(panel.visible).toBe(true);
+  expect(game.nav.blocked[cell]).toBe(1);
+  game.player.position.set(0,0,-3.85);
+  game.input.justPressed.add('KeyV');
+  tick();
+  expect(panel.visible).toBe(false);
+});
+
+it('seeds the lit cigarettes independently and holds indoor lighting through late waves',()=>{
+  const {game}=setupGame('office');
+  const lit=(seed:number)=>{
+    game.start('endless',seed);
+    return game.officeFX!.children.filter(m=>m.visible&&m.name==='ember').map(m=>m.position.toArray());
+  };
+  const initial=lit(1966);
+  expect(initial).toHaveLength(12);
+  expect(lit(1967)).not.toEqual(initial);
+  expect(lit(1966)).toEqual(initial);
+  game['storm'].update(.1,1);
+  const sun=game['moon']!.intensity;
+  game['storm'].update(30,28);
+  expect(game['moon']!.intensity).toBe(sun);
+  expect(game['storm'].intensity).toBe(0);
 });

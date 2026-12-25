@@ -366,7 +366,7 @@ function buildAmmoPack(_parent: THREE.Object3D): THREE.Group {
   return g;
 }
 
-function buildStation(s: StationDef, parent: THREE.Object3D): THREE.Group {
+export function buildStation(s: StationDef, parent: THREE.Object3D): THREE.Group {
   switch (s.type) {
     case 'perk': return buildPerkMachine(parent);
     case 'reforge': return buildReforge(parent);

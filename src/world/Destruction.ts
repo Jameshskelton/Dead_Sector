@@ -73,6 +73,10 @@ export class Destruction {
     this.world.setDynamicActive(id,false);
     this.changed=true;
     const b=t.box;
+    if(b.material==='glass'){
+      this.onBreak(new THREE.Vector3((b.minX+b.maxX)/2,1.4,(b.minZ+b.maxZ)/2),id);
+      return;
+    }
     for(let i=0;i<18;i++) {
       const d=this.debris[this.index++%this.debris.length];
       d.life=1+Math.random();

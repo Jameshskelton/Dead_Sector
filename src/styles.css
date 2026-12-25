@@ -397,3 +397,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #05070a; }
 #archive summary { cursor:pointer; letter-spacing:1px; color:#9ee6cf; }
 #transcript { white-space:pre-line; overflow:auto; max-height:30vh; padding:12px 6px; font:14px/1.5 monospace; }
 #epilogue:not(:empty) { max-width:min(510px,90vw); margin:16px auto 0; color:#c7e1d4; font:16px/1.5 var(--font); }
+
+.map-label { letter-spacing:.18em; font: bold 11px monospace; color:#eed7ae; }
+#location { color:#ffb05b; border:1px solid #906b4e; padding:9px; background:#201811; font:bold 15px var(--font); }
+.office #menu-main { background:linear-gradient(90deg,#21140efc,#381b0beb 32%,#31150870 55%,transparent 85%); }
+.office #menu-main .menu-title span, .office #menu-main .menu-sub { color:#ff7927; }
+.office #menu-main .menu-title { color:#fff0cf; }
+.office #btn-start { background:#ff6716; color:#24150d; }

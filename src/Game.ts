@@ -38,6 +38,9 @@ import { saveScore } from './core/Settings';
 import { InputState } from './core/Input';
 import { links, OUTPOST_13, type BarricadeDef, type DoorDef, type StationDef } from './world/MapData';
 import { CollisionWorld, aabbFromWall, aabbFromDoor, aabbFromBarricade, type DynamicBox } from './world/Collision';
+import {office} from './world/OfficeData';
+import {buildOffice} from './world/Office';
+import {OfficeEffects} from './world/OfficeEffects';
 import { loadCourtyard } from './world/Courtyard';
 import solids from './world/CourtSolids.json';
 import { buildMap, type BuiltMap } from './world/MapBuilder';
@@ -196,7 +199,13 @@ export class Game {
   private get build(){return this.session.build;}
   private crateTimer = 0;
 
-  constructor(canvas: HTMLCanvasElement, callbacks: GameCallbacks) {
+  readonly officeFX?:OfficeEffects;
+  constructor(canvas: HTMLCanvasElement, callbacks: GameCallbacks,readonly location:'outpost'|'office'='outpost') {
+    if(location==='office'){
+      this.officeFX=new OfficeEffects();
+      this.alarms=[];
+      this.audio.office=true;
+    }
     this.canvas = canvas;
     this.callbacks = callbacks;
     this.settings = this.settingsStore.settings;
@@ -215,7 +224,8 @@ export class Game {
     this.scene.add(this.markers,this.defenses,this.horde,this.titleShot);
     this.hud = new HUD();
     this.collision = new CollisionWorld();
-    this.nav = new NavigationGrid(OUTPOST_13.perimeter.minX - 10, OUTPOST_13.perimeter.minZ - 10, OUTPOST_13.perimeter.maxX + 10, OUTPOST_13.perimeter.maxZ + 10);
+    const bounds=(this.officeFX?office:OUTPOST_13).perimeter;
+    this.nav=new NavigationGrid(bounds.minX-10,bounds.minZ-10,bounds.maxX+10,bounds.maxZ+10);
     this.player = new Player(window.innerWidth / window.innerHeight, this.settings.fov);
     this.player.camera.userData.baseFov = this.settings.fov;
     this.player.sensitivity = BASE_SENSITIVITY * this.settings.sensitivity;
@@ -309,18 +319,20 @@ export class Game {
   private updateCourt?: Awaited<ReturnType<typeof loadCourtyard>>;
 
   async loadCourtyard(){
+    if(this.officeFX)return;
     this.updateCourt=await loadCourtyard(this.scene);
   }
 
   private buildWorld(): void {
-    const map = OUTPOST_13;
+    const map = this.officeFX?office:OUTPOST_13;
     this.scene.add(this.transmission.figure.root,this.sites,...this.alarms.map(a=>a.button));
-    this.builtMap = buildMap(this.scene, map);
+    this.builtMap = this.officeFX?buildOffice(this.scene,this.officeFX):buildMap(this.scene,map);
+    if(this.officeFX)this.scene.background=new THREE.Color(0xffedd2);
 
     // Base night lighting: cool hemisphere fill + directional moonlight w/ shadows.
     const hemi = new THREE.HemisphereLight(0x33415c, 0x161c16, 2.2);
     this.scene.add(hemi);
-    const amb = new THREE.AmbientLight(0x2a3242, 0.6);
+    const amb = this.officeFX?new THREE.AmbientLight(0xfff4e0,.67):new THREE.AmbientLight(0x2a3242, 0.6);
     this.scene.add(amb);
     const moon = new THREE.DirectionalLight(0x9fb6d9, 2.6);
     moon.position.set(-38, 55, 24);
@@ -333,17 +345,24 @@ export class Game {
     moon.shadow.camera.far = 160;
     moon.shadow.bias = -0.0008;
     this.scene.add(moon);
-    this.storm = new Storm(this.scene, this.player.camera, moon, hemi, this.builtMap.roofs);
+    this.storm = new Storm(this.scene, this.player.camera, moon, hemi, this.builtMap.roofs,!!this.officeFX);
     this.moon = moon;
 
     this.destruction = new Destruction(this.scene,this.collision,(p,id)=>{
+      if(this.officeFX && id.startsWith('glass_')){
+        this.officeFX.shatter(p.x,p.z);
+        this.audio.play('glass',{pos:p});
+        this.zombies.noise(p,'heavy',this.collision);
+        return;
+      }
       this.particles.impactSparks(p.x,p.y,p.z,0,1,0);
       this.audio.play('barricade_break',{pos:p});
       if (id.startsWith('breach_')) this.hud.showKillfeed('WALL BREACHED — ROUTE OPEN','#ffc369');
     });
     for (const w of map.walls) {
       if (w.breach) {
-        this.destruction.add(w.breach,{...aabbFromWall(w),material:'metal'},this.builtMap.panels.get(w.breach)!,280);
+        const glass=w.breach.startsWith('glass_');
+        this.destruction.add(w.breach,{...aabbFromWall(w),material:glass?'glass':'metal'},this.builtMap.panels.get(w.breach)!,glass?1:280);
         continue;
       }
       this.collision.addStatic({...aabbFromWall(w),material:w.mat==='metal'?'metal':'masonry'});
@@ -388,7 +407,7 @@ export class Game {
         this.nav.markSolid(box);
       }
     }
-    for(const box of solids){
+    if(!this.officeFX)for(const box of solids){
       this.collision.addStatic(box);
       if(box.minY<1.8)this.nav.markSolid(box);
       if(box.minY>2.9)this.builtMap.roofs.push([box.minX,box.minZ,box.maxX,box.maxZ]);
@@ -518,6 +537,7 @@ export class Game {
   // --- Lifecycle ---------------------------------------------------------------
 
   start(mode:GameMode='operation',seed=freshSeed(this.runSeed),plus=false): void {
+    if(this.officeFX&&mode!=='siege')mode='endless';
     this.attempt=Date.now()+'-'+Math.random();
     this.paid=0;
     this.session=new GameSession(mode,seed,plus&&mode==='operation'&&this.campaign.unlocked,this.settings.difficulty,this.settings.modifiers as import('./systems/Modifiers').ModifierId[]);
@@ -563,6 +583,12 @@ export class Game {
 
   private rollLayout(){
     const random=this.session.random.layout;
+    if(this.officeFX){
+      this.officeFX.reset(this.runSeed);
+      this.stations=office.stations;
+      this.refreshGeometry();
+      return;
+    }
     this.stations=rollStations(random);
     for(const st of this.stations){
       if(st.type!=='wallbuy')continue;
@@ -597,6 +623,10 @@ export class Game {
     this.input.endFrame();
     this.exits = 4;
     this.grid.reset();
+    if(this.officeFX){
+      this.grid.online=this.grid.commissioned=true;
+      this.grid.tripWave=Infinity;
+    }
     for(const a of this.alarms)a.cooldown=a.remaining=a.pulse=0;
     this.setGridLighting();
     this.storm.reset();
@@ -614,7 +644,8 @@ export class Game {
     this.spawnTimer = 0;
     this.crateTimer = 0;
 
-    this.player.reset(OUTPOST_13.playerStart.x, OUTPOST_13.playerStart.z, OUTPOST_13.playerStart.yaw);
+    const entry=(this.officeFX?office:OUTPOST_13).playerStart;
+    this.player.reset(entry.x,entry.z,entry.yaw);
     this.player.setMaxHealth(this.mode==='nightmare'?65:100);
     this.player.health=this.player.maxHealth;
     this.player.invulnerable = false;
@@ -630,6 +661,7 @@ export class Game {
     this.powerups.clear();
     for (const sp of this.spitProjectiles) sp.active = sp.mesh.visible = false;
     this.impacts.reset();
+    this.particles.reset();
     this.destruction.reset();
     this.hud.setBoss(null);
     this.hud.showGrab(null);
@@ -729,6 +761,7 @@ export class Game {
   }
 
   continueCampaign(){
+    if(this.officeFX)return false;
     const s=this.campaign.read();
     if(!s)return false;
     this.start('operation',s.seed,s.plus);
@@ -891,6 +924,7 @@ export class Game {
     const blackout = Math.max(this.transmission.dim,this.director.encounter === 'Blackout' ? weather : 0);
     this.updateCourt?.(activeDt,this.settings.reducedMotion,this.settings.reducedFlashes,blackout,this.grid.online);
     this.storm.update(activeDt, this.wave);
+    this.officeFX?.update(this.phase==='menu'?dt:activeDt,this.settings.reducedMotion);
     const beacon=this.builtMap!.expansion.beacon;
     const pickup=this.operation?.extraction;
     beacon.intensity=pickup==='approach'||pickup==='assault'?
@@ -899,7 +933,7 @@ export class Game {
     if (this.director.encounter === 'Whiteout' && this.scene.fog instanceof THREE.FogExp2)
       this.scene.fog.density += weather * 0.044;
     this.fieldMap.update(this.player.x,this.player.z,this.player.yaw,this.grid,
-      this.phase === 'playing' && this.input.isDown('KeyM'), id => this.collision.dynamicBox(id)?.active ?? false,this.operation?.target(this.wave),this.stations,this.powerups.pickups,this.sites.cases);
+      this.phase === 'playing' && this.input.isDown('KeyM'), id => this.collision.dynamicBox(id)?.active ?? false,this.operation?.target(this.wave),this.stations,this.powerups.pickups,this.sites.cases,!!this.officeFX);
     this.destruction.update(activeDt);
     this.brass.update(activeDt);
     this.time += activeDt;
@@ -1039,7 +1073,7 @@ export class Game {
       signal:{
         crouching:this.player.isCrouching,sprinting:this.player.isSprinting,
         moving:Math.hypot(this.player.x-prevX,this.player.z-prevZ)>.002,
-        darkness:Math.max(stormLevel(this.wave,this.session.elapsed)*(this.grid.online ? .48 : .8),
+        darkness:this.officeFX?0:Math.max(stormLevel(this.wave,this.session.elapsed)*(this.grid.online ? .48 : .8),
           this.transmission.dim,this.waveActive?this.director.weather:0),
         beam:this.storm.flashlight?this.player.camera.getWorldDirection(this.beam):undefined,
       },
@@ -1171,7 +1205,7 @@ export class Game {
   private horrorTimer = 0;
   private updateWaves(dt: number): void {
     // Safe rooms: no spawning, no wave start, checkpoint on entry.
-    const room = safeRoomAt(this.player.x, this.player.z);
+    const room = !this.officeFX && safeRoomAt(this.player.x, this.player.z);
     if (room && !this.waveActive) {
       if (!this.safeRoomFlag) { this.safeRoomFlag = true; this.saveCheckpoint(); }
       this.hud.showKillfeed('SAFE ROOM · '+room.name.toUpperCase()+'','#95e4ce');
@@ -1235,6 +1269,7 @@ export class Game {
 
   private startWave(): void {
     this.session.beginWave(this.situation());
+    if(this.officeFX&&['Blackout','Whiteout'].includes(this.director.encounter))this.director.encounter='Horde';
     if(this.operation){
       this.transmission.schedule(this.wave,this.session.random.events);
       if(this.wave%5===1){
@@ -1271,7 +1306,8 @@ export class Game {
     const {id,hp,speed,spec}=spawn;
     const sleeper=id==='shambler' && this.session.sleepers>0
       ? dormantSite(this.player.camera,this.nav,this.zombies,this.session.random.dormant) : undefined;
-    const site=sleeper??this.approaches.pick(this.player.camera,this.nav,this.zombies,this.director);
+    const site=sleeper??this.approaches.pick(this.player.camera,this.nav,this.zombies,this.director,
+      this.officeFX?office.spawns:undefined,this.officeFX?this.collision:undefined);
     if(!site) return false;
     const actor=this.zombies.spawn(id,site.x,site.z,hp,speed,spec);
     if(!actor)return false;
@@ -1645,10 +1681,10 @@ export class Game {
     }
     const atGenerator = Math.hypot(px-generator.x,pz-generator.z);
     const atHospital = Math.hypot(px-hospital.x,pz-hospital.z);
-    if (!this.grid.online) {
+    if (!this.officeFX && !this.grid.online) {
       if (pz > 15) consider(atGenerator, '[F] START GENERATOR', () => this.restorePower());
       if (this.grid.commissioned) consider(atHospital, '[F] RESET GRID', () => this.restorePower());
-    } else {
+    } else if(!this.officeFX) {
       const available = this.grid.canTreat(this.wave);
       consider(atHospital, available ? '[F] TRIAGE — HEAL & RESTOCK GRENADES' : 'TRIAGE RECHARGING', () => {
         if (!this.grid.treat(this.wave)) return;

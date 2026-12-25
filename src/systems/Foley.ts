@@ -132,6 +132,13 @@ export function renderCue(id:string,variant=0){
       burst(0,.28,3200,.25);tone(.06,.13,930,940,.21);
       burst(.18,.51,1950,.11);burst(.66,.09,5600,.16);
       break;
+    case 'glass':
+      burst(0,.19,6900,.82);
+      for(let i=0;i<22;i++){
+        const f=1600+Math.abs(noise())*6300;
+        tone(.02+i*.024,.095+.19*Math.abs(noise()),f,f*.985,.14*(1-i/28));
+      }
+      break;
     case 'alarm':tone(0,.75,460,835,.46);tone(.62,.77,835,460,.39);break;
     case 'grid_on':latch(0,.37);tone(.08,1.44,44,113,.23);burst(.093,.93,630,.35);break;
     case 'grid_off':metal(0,363,.42);tone(.04,1.36,328,37,.22);burst(.15,.59,2500,.17);break;
