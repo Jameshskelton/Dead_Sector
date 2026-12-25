@@ -1,3 +1,4 @@
+import { Raycaster, Vector3 } from 'three';
 import {PowerUpManager,POWERUP_INFO} from '../../src/systems/PowerUps';
 import {objectives,pad} from '../../src/systems/Operation';
 import {IMPASSABLE} from '../../src/systems/Navigation';
@@ -931,4 +932,83 @@ it('seeds the lit cigarettes independently and holds indoor lighting through lat
   game['storm'].update(30,28);
   expect(game['moon']!.intensity).toBe(sun);
   expect(game['storm'].intensity).toBe(0);
+});
+
+it('keeps the sights and bore clear on the camera ray while tracking and firing',()=>{
+  const {game,tick}=setupGame();
+  const camera=game.player.camera;
+  game.input.mouse.right=true;
+  for(const id of ['m9','hammer','mp5','viper','m4','ak47','lmg','marksman','plasma','shotgun']){
+    if(id!=='m9') game.weapons.addWeapon(id);
+    for(let i=0;i<44;i++) tick();
+    expect(game.player.aim,id).toBe(1);
+    const rig=game.weapons['rigs'].get(id)!;
+    const rear=rig.sight!;
+    const front=rear.getObjectByName('front-sight')!;
+    for(const fire of [false,true]){
+      game.input.mouse.dx=8;
+      game.input.mouse.left=fire;
+      tick();
+      game.input.mouse.dx=0;
+      game.input.mouse.left=false;
+      camera.updateMatrixWorld(true);
+      for(const marker of [rear,front]){
+        const p=marker.getWorldPosition(new Vector3()).project(camera);
+        expect(Math.hypot(p.x,p.y),id).toBeLessThan(1e-6);
+        expect(Math.abs(p.z),id).toBeLessThan(1);
+      }
+      const ray=new Raycaster(camera.position,camera.getWorldDirection(new Vector3()).add(new Vector3(0,.0001,0)).normalize());
+      const blockers=ray.intersectObject(rig.group).filter(hit=>hit.object.name!=='aim-dot');
+      expect(blockers.map(hit=>hit.object.name),id).toEqual([]);
+    }
+  }
+});
+
+it('recovers pitch and yaw after firing and scales look speed when aiming',()=>{
+  const {game,tick}=setupGame();
+  const p=game.player;
+  const pitch=p.pitch, yaw=p.yaw;
+  game.input.mouse.left=true;
+  tick();
+  expect(p.pitch).toBeGreaterThan(pitch);
+  game.input.mouse.left=false;
+  game.input.mouse.right=true;
+  for(let i=0;i<75;i++) tick();
+  expect(p.pitch).toBeCloseTo(pitch,5);
+  expect(p.yaw).toBeCloseTo(yaw,5);
+  game.input.mouse.dx=10;
+  p.adsSensitivity=.5;
+  tick();
+  const half=yaw-p.yaw;
+  game.input.mouse.dx=10;
+  p.adsSensitivity=1;
+  tick();
+  expect(yaw-p.yaw).toBeCloseTo(3*half,5);
+});
+
+it('rocks the AK magazine into place and only charges an empty rifle',()=>{
+  const {game,tick}=setupGame();
+  game.weapons.addWeapon('ak47');
+  const gun=game.weapons.current!;
+  const rig=game.weapons['rigs'].get('ak47')!;
+  for(let i=0;i<21;i++) tick();
+  for(const rounds of [0,12]){
+    gun.mag=rounds;
+    const total=rounds+gun.reserve;
+    game.input.justPressed.add('KeyR');
+    tick();
+    game.input.justPressed.clear();
+    let angle=0,bolt=0;
+    for(let i=0;i<145;i++){
+      tick();
+      angle=Math.max(angle,rig.mag.rotation.x);
+      bolt=Math.max(bolt,rig.handle.position.z);
+    }
+    expect(angle).toBeGreaterThan(.5);
+    expect(bolt>.05).toBe(rounds===0);
+    expect(gun.mag+gun.reserve).toBe(total);
+    expect(gun.mag).toBe(30);
+    expect(rig.mag.position.length()).toBe(0);
+    expect(rig.handle.position.z).toBe(0);
+  }
 });

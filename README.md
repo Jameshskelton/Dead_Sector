@@ -1,4 +1,4 @@
-# Dead Sector v4.0 — Signal Lost
+# Dead Sector v4.1 — Signal Lost
 
 A single-player survival FPS built with Three.js, TypeScript and Vite. Fight through a military research facility or a brightly lit 1960s office. Play in a desktop browser with a keyboard and mouse.
 
@@ -64,6 +64,10 @@ Press **I** to pause and manage 12 spaces outside of combat grabs. Equipped weap
 Every third damaging attack causes bleeding, draining 2 HP every two seconds down to 15. A dressing stops it and restores 20 HP. Heavy hits of 30 or more cause a limp. Trauma kits splint the leg, stop bleeding and fully heal. A failed grab escape causes infection, which slows you until you use an antiviral. Both bleeding and infection block passive healing. Powered hospital triage clears all three conditions.
 
 ## Weapon handling
+
+Hold **right mouse** to align the sights. Use the top of the front post on the M9, Hammer, AK-47, MP5 and SPAS-12. The M4A1, Viper, M249 and plasma gun have reflex dots. The BAR-12 uses a magnified scope. Settings includes a separate ADS sensitivity multiplier. Enable the large reticle to keep the HUD crosshair while aiming.
+
+Each weapon has its own raise time, recoil pattern and recovery speed. Release the trigger between bursts to reset the pattern. Reload with rounds remaining for a faster magazine change that skips chambering.
 
 Press **H** to inspect. Firing, aiming, reloading, sprinting or swinging interrupts inspection. Guns lower near obstacles and during sprints. A support hand follows the magazine, action and shotgun shells. Long shots lose damage according to weapon class. Rifle rounds can punch through thin wooden cover and shallow hits on metal can ricochet. Secondary shots have reduced energy and cannot bounce or penetrate again.
 

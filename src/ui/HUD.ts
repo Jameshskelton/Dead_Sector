@@ -6,6 +6,7 @@ export interface HUDWeaponSnapshot {
   reserve: number;
   magMax: number;
   reloading?:boolean;
+  ads?: boolean;
 }
 
 export interface HUDPerk {
@@ -52,6 +53,7 @@ export class HUD {
   private healthFill = $('hud-health-fill');
   private healthText = $('hud-health-text');
   private healthWrap = $('hud-health-wrap');
+  private crosshair = $('crosshair');
   private weaponName = $('hud-weapon-name');
   private ammoMag = $('hud-ammo-mag');
   private ammoRes = $('hud-ammo-res');
@@ -131,6 +133,7 @@ export class HUD {
   }
 
   setWeapon(snap: HUDWeaponSnapshot | null): void {
+    this.crosshair.classList.toggle('aimed', !!snap?.ads);
     write(this.weaponName,snap?.name ?? '—');
     write(this.ammoMag,String(snap?.mag ?? 0));
     write(this.ammoRes,String(snap?.reserve ?? 0));
@@ -255,7 +258,7 @@ export class HUD {
   updateDebug(info: DebugInfo): void {
     const p=info.profile, a=p.average;
     this.debugOverlay.textContent = [
-      `V4.0  SEED ${info.seed}  |  ${info.raster}  |  FPS ${p.fps.toFixed(0)}  |  ${p.frames} frames`,
+      `V4.1  SEED ${info.seed}  |  ${info.raster}  |  FPS ${p.fps.toFixed(0)}  |  ${p.frames} frames`,
       `Frame ms  avg ${p.frameMs.toFixed(1)}  p95 ${p.p95.toFixed(1)}  p99 ${p.p99.toFixed(1)}  |  >33ms ${p.slow}`,
       `CPU ms  sim ${a.sim.toFixed(2)}  visuals ${a.visuals.toFixed(2)}  render ${a.render.toFixed(2)}  |  sim skipped ${p.droppedMs.toFixed(0)}ms total`,
       `Sim ms  player ${a.player.toFixed(2)}  weapons ${a.weapons.toFixed(2)}  zombies ${a.zombies.toFixed(2)}  flow ${a.flow.toFixed(2)}  waves ${a.waves.toFixed(2)}`,

@@ -228,6 +228,7 @@ export class Game {
     this.nav=new NavigationGrid(bounds.minX-10,bounds.minZ-10,bounds.maxX+10,bounds.maxZ+10);
     this.player = new Player(window.innerWidth / window.innerHeight, this.settings.fov);
     this.player.camera.userData.baseFov = this.settings.fov;
+    this.player.adsSensitivity = this.settings.adsSensitivity;
     this.player.sensitivity = BASE_SENSITIVITY * this.settings.sensitivity;
     this.scene.add(this.player.camera);
     this.brass = new Brass(this.scene);
@@ -2088,6 +2089,7 @@ export class Game {
 
   applySettings(): void {
     this.settings = this.settingsStore.settings;
+    this.player.adsSensitivity = this.settings.adsSensitivity;
     this.player.sensitivity = BASE_SENSITIVITY * this.settings.sensitivity;
     this.player.setFOV(this.settings.fov);
     this.player.camera.userData.baseFov = this.settings.fov;

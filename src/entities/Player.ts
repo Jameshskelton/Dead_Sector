@@ -36,6 +36,10 @@ export class Player {
   yaw = 0;
   pitch = 0;
   private recovery = 0;
+  private lateralRecovery = 0;
+  private returnRate = 10;
+  aim = 0;
+  adsSensitivity = 1;
   vel = new THREE.Vector3();
   grounded = false;
   private crouching = false;
@@ -92,7 +96,7 @@ export class Player {
   reset(x: number, z: number, yaw: number): void {
     this.position.set(x, 0, z);
     this.yaw = yaw;
-    this.pitch = this.recovery = 0;
+    this.pitch = this.recovery = this.lateralRecovery = this.aim = 0;
     this.vel.set(0, 0, 0);
     this.health = this.maxHealth;
     this.stamina = this.maxStamina;
@@ -113,10 +117,12 @@ export class Player {
     return this.eye;
   }
 
-  applyRecoil(pitchDeg: number, yawRad: number): void {
+  applyRecoil(pitchDeg: number, yawRad: number, rate = 10): void {
+    this.returnRate = rate;
     const kick = Math.min(THREE.MathUtils.degToRad(pitchDeg), Math.PI / 2 - 0.05 - this.pitch);
     this.pitch += kick;
-    this.recovery += kick * 0.68;
+    this.recovery += kick;
+    this.lateralRecovery += yawRad;
     this.yaw += yawRad;
   }
 
@@ -141,9 +147,17 @@ export class Player {
     this.time += dt;
 
     // --- Look ---
-    const sens = this.sensitivity;
+    const halfDegree = Math.PI / 360;
+    const zoom = Math.tan(this.camera.fov * halfDegree) /
+      Math.tan((this.camera.userData.baseFov ?? this.camera.fov) * halfDegree);
+    const sens = this.sensitivity * zoom * THREE.MathUtils.lerp(1, this.adsSensitivity, this.aim);
     this.yaw -= input.mouse.dx * sens;
-    const recovered = this.recovery * (1 - Math.exp(-dt * 8));
+    // Manual pull-down consumes the outstanding climb to avoid dipping below target.
+    this.recovery = Math.max(0, this.recovery - Math.max(0, input.mouse.dy * sens));
+    const decay = 1 - Math.exp(-dt * this.returnRate);
+    const recovered = this.recovery * decay;
+    this.yaw -= this.lateralRecovery * decay;
+    this.lateralRecovery *= 1 - decay;
     this.recovery -= recovered;
     this.pitch -= input.mouse.dy * sens + recovered;
     this.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, this.pitch));
@@ -155,7 +169,7 @@ export class Player {
     const eyeTarget=this.crouching?EYE_CROUCH:EYE_STAND;
     this.eye=this.reducedMotion?eyeTarget:THREE.MathUtils.damp(this.eye,eyeTarget,18,dt);
     if(this.stamina>=25) this.exhausted=false;
-    const wantSprint = !restrained && input.isDown('ShiftLeft') && !this.crouching && !input.mouse.right && !this.exhausted;
+    const wantSprint = !restrained && input.isDown('ShiftLeft') && !this.crouching && !input.mouse.right && !input.mouse.left && !this.exhausted;
     this.sprinting = wantSprint && this.stamina > 0 && this.isMovingForward(input);
     if (this.sprinting) {
       this.stamina = Math.max(0, this.stamina - SPRINT_DRAIN * dt * this.staminaMult);
@@ -261,7 +275,9 @@ export class Player {
     );
     this.camera.rotation.set(0, 0, 0);
     this.camera.rotateY(this.yaw);
-    this.camera.rotateX(this.pitch);
+    const breath = this.reducedMotion ? 0 : this.aim * (this.crouching ? .00045 : .001);
+    this.camera.rotateX(this.pitch + Math.sin(this.time * 2.2) * breath);
+    this.camera.rotateY(Math.sin(this.time * 1.1) * breath * .5);
   }
 
   private isMovingForward(input: InputState): boolean {

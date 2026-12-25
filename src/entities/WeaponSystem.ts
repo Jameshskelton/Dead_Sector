@@ -1,3 +1,4 @@
+import { handling } from './Handling';
 import {continuation,rangeFactor} from '../combat/Ballistics';
 import { attachments, branches, branchColor, type Attachment, type Branch } from '../systems/Progression';
 import { floorAt } from '../world/Elevation';
@@ -135,7 +136,7 @@ export class WeaponSystem {
   private burst = 0;
   private switchTimer = 0;
   private adsT = 0;
-  private adsTarget = 0;
+  private aimProgress = 0;
   private swayX = 0;
   private swayY = 0;
   private kick = 0;
@@ -207,7 +208,7 @@ export class WeaponSystem {
     this.reloadTimer = 0;
     this.switchTimer = 0;
     this.adsT = 0;
-    this.adsTarget = 0;
+    this.aimProgress = 0;
     this.kick = 0;
     this.meleeTimer = 0;
     this.swayX=this.swayY=this.stride=this.lowered=0;
@@ -245,7 +246,7 @@ export class WeaponSystem {
     this.switchTimer = 0.28;
     this.adsT=0;
     this.reloadTimer = 0;
-    this.adsTarget = 0;
+    this.aimProgress = 0;
     this.attachRig(this.current!.def.id);
     return true;
   }
@@ -325,7 +326,7 @@ export class WeaponSystem {
       reserve: w.reserve,
       magMax: this.scaledMagSize(w),
       reloading:this.reloadTimer>0,
-      ads: this.adsT > 0.5,
+      ads: this.adsT >= .9,
       weaponId: w.def.id,
       tier: w.tier,
     };
@@ -345,17 +346,17 @@ export class WeaponSystem {
     if(input.pressed('KeyH') && this.reloadTimer<=0 && this.switchTimer<=0)this.inspect=1.55;
     if(input.mouse.left||input.mouse.right||input.pressed('KeyR')||input.pressed('KeyV')||player.isSprinting)this.inspect=0;
     // --- ADS ---
-    this.adsTarget = input.mouse.right && this.reloadTimer <= 0 && w.def.fireMode !== 'melee' ? 1 : 0;
-    const aimRate = w.def.model==='lmg'?8:w.def.model==='marksman'?10:w.def.model==='pistol'?17:14;
-    this.adsT=THREE.MathUtils.damp(this.adsT,this.adsTarget,aimRate,dt);
+    const profile = handling(w.def.model,w.def.id);
+    const aiming = input.mouse.right && this.reloadTimer <= 0 && this.switchTimer <= 0 &&
+      this.meleeTimer <= 0 && w.def.fireMode !== 'melee';
+    const step = dt / profile.raise;
+    this.aimProgress = THREE.MathUtils.clamp(this.aimProgress + (aiming ? step : -step*1.45),0,1);
+    player.aim = this.adsT = THREE.MathUtils.smoothstep(this.aimProgress,0,1);
 
-    // --- FOV ---
     const baseFov = player.camera.userData.baseFov ?? 80;
-    const targetFov = baseFov * (1 - (1 - (w.def.model==='marksman'?0.55:this.adsFovMult)) * this.adsT);
-    if (Math.abs(player.camera.fov - targetFov) > 0.01) {
-      player.camera.fov += (targetFov - player.camera.fov) * Math.min(1, dt * 12);
-      player.camera.updateProjectionMatrix();
-    }
+    const zoom = profile.optic === 'scope' ? .45 : this.adsFovMult;
+    const targetFov = baseFov * (1 - (1 - zoom) * this.adsT);
+    if (player.camera.fov !== targetFov) player.setFOV(targetFov);
 
     // --- Timers ---
     this.fireTimer -= dt;
@@ -363,7 +364,7 @@ export class WeaponSystem {
     this.meleeTimer -= dt;
     if (!input.mouse.left) this.burst = 0;
     this.slideTarget *= Math.max(0, 1 - dt * 14);
-    this.kick *= Math.max(0, 1 - dt * 10);
+    this.kick *= Math.exp(-dt * profile.recovery);
 
     // A loaded shell can be fired without finishing the entire tube.
     const tube=w.def.model==='shotgun';
@@ -376,9 +377,9 @@ export class WeaponSystem {
       // Trigger on animation crossings so switching weapons cancels future sounds.
       if(!tube && previous<.63 && t>=.63)this.events.onReloadAction?.('insert');
       if(!tube && w.mag===0 && previous<.83 && t>=.83)this.events.onReloadAction?.('bolt');
-      // Mag drops out then back in; handle cycles
-      this.magDrop=tube?0:THREE.MathUtils.smoothstep(t,0.08,0.36)-THREE.MathUtils.smoothstep(t,0.48,0.73);
-      this.handleOffset = w.mag === 0 && t > 0.7 ? Math.sin((t - 0.7) / 0.3 * Math.PI) * 0.045 : 0;
+      const smooth = THREE.MathUtils.smoothstep;
+      this.magDrop = tube ? 0 : smooth(t,.14,.32) - smooth(t,.41,.63);
+      this.handleOffset = w.mag === 0 ? .065 * (smooth(t,.73,.83)-smooth(t,.83,.89)) : 0;
       if (this.reloadTimer <= 0) {
         this.magDrop = 0;
         this.handleOffset = 0;
@@ -446,7 +447,7 @@ export class WeaponSystem {
   }
 
   private getSpread(w: OwnedWeapon): number {
-    if(this.adsT>=0.95 && this.burst===0 && w.def.pellets===1 && this.playerRef!.grounded &&
+    if(this.adsT===1 && this.burst===0 && w.def.pellets===1 && this.playerRef!.grounded &&
        Math.hypot(this.playerRef!.vel.x,this.playerRef!.vel.z)<0.2) return 0;
     const spread=THREE.MathUtils.lerp(w.def.spreadHip,w.def.spreadAds,this.adsT)
       * (this.playerRef!.isCrouching?0.8:1) * (1+Math.min(8,this.burst)*0.04);
@@ -477,12 +478,7 @@ export class WeaponSystem {
     this.events.onFire(w.def.soundId, origin, baseDir, w.def.id);
     this.events.onMuzzleFlash(muzzle, baseDir, (w.branch ? branchColor(w.branch) : w.def.tracerColor));
 
-    // Sustained bursts climb and drift, with tighter control through the sights.
-    const control = (this.playerRef!.isCrouching?0.8:1) * this.recoilMult * (w.attachment === 'brake' ? 0.65 : 1) * (1 - this.adsT * 0.25) * (1 + Math.min(this.burst, 8) * 0.035);
-    const drift = Math.sin(this.burst++ * 0.85) * 0.7 + (this.random() - 0.5) * 0.6;
-    this.playerRef!.applyRecoil(w.def.recoilKick * control, drift * w.def.recoilSide * control);
-    this.kick = Math.min(1, this.kick + (0.24 + w.def.recoilKick * 0.15) * control);
-    this.slideTarget = 1;
+    this.recoil(w);
 
     for (let p = 0; p < w.def.pellets; p++) {
       const dir = baseDir.clone();
@@ -566,9 +562,16 @@ export class WeaponSystem {
 
     this.events.onFire(w.def.soundId, origin, dir, w.def.id);
     this.events.onMuzzleFlash(this.rigs.get(w.def.id)!.muzzle.getWorldPosition(new THREE.Vector3()), dir, (w.branch ? branchColor(w.branch) : w.def.tracerColor));
-    const control = (this.playerRef!.isCrouching?0.8:1) * this.recoilMult * (w.attachment === 'brake' ? 0.65 : 1);
-    this.playerRef!.applyRecoil(w.def.recoilKick * 0.6 * control, control * (this.random() - 0.5) * 2 * w.def.recoilSide);
-    this.kick = Math.min(1, this.kick + 0.35);
+    this.recoil(w);
+  }
+
+  private recoil(w: OwnedWeapon): void {
+    const profile = handling(w.def.model,w.def.id);
+    const control = (this.playerRef!.isCrouching?0.8:1) * this.recoilMult * (w.attachment === 'brake' ? 0.65 : 1) * (1 - this.adsT * 0.25) * (1 + Math.min(this.burst, 8) * 0.035);
+    const drift = profile.drift[this.burst++ % profile.drift.length] + (this.random() - .5) * .18;
+    const impulse = w.def.recoilKick * control * (w.def.model === 'plasma' ? .6 : 1);
+    this.playerRef!.applyRecoil(impulse, drift * w.def.recoilSide * control, profile.recovery);
+    this.kick = Math.min(1, this.kick + .17 + impulse*.17);
     this.slideTarget = 1;
   }
 
@@ -679,22 +682,26 @@ export class WeaponSystem {
 
     // Position: hip vs ADS
     const hipPos = new THREE.Vector3(0.16, -0.19, -0.32);
-    const adsPos = new THREE.Vector3(0, w.def.model === 'marksman' ? -0.15 : -0.115, -0.29);
-    const pos = hipPos.lerp(adsPos, this.adsT);
-    const sway=1-this.adsT*0.95;
+    const profile = handling(w.def.model,w.def.id);
+    // Translate the optical axis onto the camera ray. Aimed kick travels along it.
+    const adsPos = new THREE.Vector3(0,0,-profile.eye);
+    if (rig.sight) adsPos.sub(rig.sight.position);
+    const pos = hipPos.lerp(adsPos,this.adsT);
+    const sway = 1 - this.adsT;
     pos.x += this.swayX*sway;
     pos.y += (this.swayY+bob)*sway;
-    pos.z += this.kick * 0.06;
+    const kick = this.kick * (player.reducedMotion ? .3 : 1);
+    pos.z += kick * .045;
 
     // Switch animation: dip down
     if (this.switchTimer > 0) {
       const t = 1 - this.switchTimer / 0.28;
-      pos.y -= Math.sin(t * Math.PI) * 0.12;
+      pos.y -= (1-THREE.MathUtils.smoothstep(t,0,1)) * .18;
     }
 
     const progress = 1 - Math.max(0, this.reloadTimer) / this.reloadDuration;
     const tilt = Math.sin(Math.PI * progress)*(player.reducedMotion?0.3:1)*(w.def.model==='shotgun'?0.22:1);
-    const seat=THREE.MathUtils.smoothstep(progress,0.65,0.73)-THREE.MathUtils.smoothstep(progress,0.73,0.84);
+    const seat=THREE.MathUtils.smoothstep(progress,.57,.63)-THREE.MathUtils.smoothstep(progress,.63,.71);
     if(!player.reducedMotion) pos.y+=seat*0.022;
     const knife=w.def.fireMode==='melee';
     const slash=this.meleeTimer>0 ? Math.sin(Math.PI*this.meleeTimer/this.swingDuration)*(knife?this.heavy?1.28:1:.54):0;
@@ -702,58 +709,64 @@ export class WeaponSystem {
     const near=this.collisionRef!.clearSegment(player.x,player.camera.position.y,player.z,
       forward.x*.84,forward.y*.84,forward.z*.84)?0:1;
     const sprint=player.isSprinting&&!input.mouse.left;
-    this.lowered=THREE.MathUtils.damp(this.lowered,sprint?1:near*.84,15,dt);
+    this.lowered=THREE.MathUtils.damp(this.lowered,sprint?1:near*.84,1.9/profile.raise,dt);
     const motion=player.reducedMotion?.28:1;
     const lower=this.lowered*(1-this.adsT)*motion;
     const check=Math.sin(this.inspect/1.55*Math.PI)*motion;
     pos.x-=check*.135+lower*.045;
     pos.y+=check*.063-lower*.066;
     pos.z+=lower*.082-check*.08;
-    if(sprint)pos.x+=Math.cos(this.stride*.5)*.023*motion;
+    pos.x+=Math.cos(this.stride*.5)*.023*lower;
     pos.x -= tilt * 0.055 + slash * 0.24;
     pos.y += tilt * 0.058 + slash * 0.09;
     pos.z -= tilt * 0.08 + slash * 0.14;
     rig.group.position.copy(pos);
     rig.group.rotation.set(
-      check*.19-lower*.51+this.kick * 0.16 + this.swayY * 0.5 + tilt * 0.23,
-      check*.79+lower*.57-this.swayX * 0.6 + tilt * 0.36 + slash * 0.8,
-      -check*.68+lower*.31+this.swayX * 0.3 - tilt * 0.83 - slash * 1.1,
+      check*.19-lower*.51+(kick * .19 + this.swayY * .5)*sway + tilt * 0.23,
+      check*.79+lower*.57-this.swayX * 0.6*sway + tilt * 0.36 + slash * 0.8,
+      -check*.68+lower*.31+this.swayX * 0.3*sway - tilt * 0.83 - slash * 1.1,
     );
 
-    // Slide animation
-    this.slideOffset += (this.slideTarget - this.slideOffset) * Math.min(1, dt * 25);
-    if (rig.slide && w.def.fireMode !== 'melee') {
-      rig.slide.position.z = this.slideOffset * 0.05 + (rig.handle === rig.mag ? this.handleOffset : 0);
-    }
+    // Leave the pistol locked back until the release cue. Pump once per shot.
+    const kind = w.def.model;
+    const pistol = kind === 'pistol';
+    const tube = kind === 'shotgun';
+    const empty = w.mag === 0;
+    const locked = pistol && empty && (this.reloadTimer <= 0 || progress < .83);
+    const smooth = THREE.MathUtils.smoothstep;
+    const cycle = 1 - Math.max(0, this.fireTimer) * w.def.rpm * this.fireRateMult / 60;
+    const pump = smooth(cycle,.15,.42) - smooth(cycle,.45,.73);
+    this.slideOffset = THREE.MathUtils.damp(this.slideOffset,this.slideTarget,38,dt);
+    rig.slide.position.z = tube ? pump*.089 : locked ? .048 : this.slideOffset*(pistol?.062:.014);
 
-    // Mag drop animation during reload
-    if (rig.mag && this.magDrop > 0 && w.def.fireMode !== 'melee') {
-      rig.mag.position.y = -this.magDrop * 0.2;
-      rig.mag.rotation.z = this.magDrop*0.33;
-      rig.mag.position.x = this.magDrop*0.055;
-      rig.mag.visible = this.magDrop < 0.85;
-    } else if (rig.mag) {
-      rig.mag.position.y = rig.mag.position.x = rig.mag.rotation.z = 0;
-      rig.mag.visible = true;
-    }
-
-    if(rig.support){
-      const hand=rig.support;
-      hand.position.copy(hand.userData.rest);
-      const tube=w.def.model==='shotgun';
-      if(tube)hand.position.z+=rig.slide.position.z;
-      const grasp=THREE.MathUtils.smoothstep(progress,0,.19)-THREE.MathUtils.smoothstep(progress,.66,.94);
-      hand.position.lerp(TMP_V1.set(-.053+this.magDrop*.043,-.138-this.magDrop*.19,
-        w.def.model==='pistol'?.054:-.096),grasp);
-      hand.rotation.z=-grasp*.58;
-      if(rig.shell)rig.shell.visible=progress>.16 && progress<.72;
-      if(!tube && this.handleOffset>0)
-        hand.position.lerp(TMP_V1.set(-.072,.035,.034),this.handleOffset/.045);
-    }
-
-    // Handle animation
-    if (rig.handle && rig.handle !== rig.mag && w.def.fireMode !== 'melee' && rig.handle !== rig.slide) {
+    // Outgoing magazine moves away from the body. Bring the replacement in from the left.
+    const drop = this.magDrop;
+    const swap = smooth(progress,.31,.42);
+    const rock = kind === 'ak' ? .58 : kind === 'plasma' ? -.32 : 0;
+    const depth = kind === 'lmg' ? .31 : pistol ? .225 : .27;
+    rig.mag.position.set(drop*(.035-swap*.14),-drop*depth,drop*(pistol?.056:-.032));
+    rig.mag.rotation.set(rock*drop,kind==='plasma'?drop*.95:0,-drop*.28);
+    rig.mag.visible = drop < .98;
+    if (rig.handle !== rig.mag && rig.handle !== rig.slide)
       rig.handle.position.z = this.handleOffset;
+
+    if (rig.support) {
+      const hand = rig.support;
+      hand.position.copy(hand.userData.rest);
+      const grasp = smooth(progress,0,.15) - smooth(progress,.65,.92);
+      if (tube) {
+        hand.position.z += rig.slide.position.z;
+        const insert = smooth(progress,.28,.68);
+        hand.position.lerp(TMP_V1.set(-.05,-.193+insert*.106,.037-insert*.121),grasp);
+        if (rig.shell) rig.shell.visible = progress > .14 && progress < .69;
+      } else {
+        const gripX = kind === 'lmg' ? -.095 : -.052;
+        hand.position.lerp(TMP_V1.set(gripX,pistol?-.155:-.163,pistol?.055:-.032)
+          .applyQuaternion(rig.mag.quaternion).add(rig.mag.position),grasp);
+        const charge = empty && !pistol ? smooth(progress,.66,.79)-smooth(progress,.84,.99) : 0;
+        hand.position.lerp(TMP_V1.set(.035,.058,rig.handle.position.z+(kind==='smg'?-.02:-.11)),charge);
+      }
+      hand.rotation.z = -grasp*.58;
     }
   }
 }

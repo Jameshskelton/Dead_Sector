@@ -1,9 +1,11 @@
+import { handling } from './Handling';
 import * as THREE from 'three';
 import { patina } from '../render/Patina';
 import type { WeaponModelKind } from './weapons';
 
 export interface WeaponRig {
   group: THREE.Group;
+  sight?: THREE.Group;
   muzzle: THREE.Object3D;
   slide: THREE.Object3D;
   mag: THREE.Object3D;
@@ -71,8 +73,6 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
       // Slide (animated)
       slide = new THREE.Group();
       part(slide, metal, 0, 0.045, -0.03, 0.075, 0.05, 0.28, 'slide-body');
-      part(slide, dark, 0, 0.075, -0.14, 0.03, 0.02, 0.06, 'front-sight');
-      part(slide, dark, 0, 0.075, 0.06, 0.04, 0.02, 0.05, 'rear-sight');
       group.add(slide);
       // Magazine (animated, inside grip)
       mag = new THREE.Group();
@@ -90,7 +90,6 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
       gripPart.rotation.x = 0.2;
       slide = new THREE.Group();
       part(slide, metal, 0, 0.05, -0.06, 0.085, 0.05, 0.34, 'slide-body');
-      part(slide, dark, 0, 0.08, -0.2, 0.03, 0.02, 0.05, 'front-sight');
       group.add(slide);
       mag = new THREE.Group();
       part(mag, dark, 0, -0.13, -0.02, 0.05, 0.18, 0.06, 'mag-body');
@@ -119,10 +118,6 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
       }
       slide = new THREE.Group();
       part(slide, bodyMat, 0, 0.055, -0.08, 0.085, 0.05, 0.46, 'slide-body');
-      part(slide, dark, 0, 0.085, -0.28, 0.03, 0.025, 0.05, 'front-sight');
-      if (!isAk) {
-        part(slide, dark, 0, 0.09, 0.05, 0.05, 0.03, 0.1, 'rear-sight');
-      }
       group.add(slide);
       mag = new THREE.Group();
       if (isAk) {
@@ -164,7 +159,6 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
       part(group, mat(0x2e322c), 0, 0.01, 0.26, 0.1, 0.1, 0.22, 'stock');
       slide = new THREE.Group();
       part(slide, mat(0x44483f), 0, 0.06, -0.08, 0.11, 0.06, 0.5, 'slide-body');
-      part(slide, dark, 0, 0.095, -0.3, 0.035, 0.03, 0.06, 'front-sight');
       group.add(slide);
       mag = new THREE.Group();
       // Belt box magazine
@@ -183,11 +177,6 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
       part(group, mat(0x44483e), 0, 0.0, 0.28, 0.08, 0.1, 0.24, 'stock');
       slide = new THREE.Group();
       part(slide, mat(0x3a3e36), 0, 0.055, -0.1, 0.09, 0.05, 0.52, 'slide-body');
-      // Scope
-      const scope = tube(group, dark, 0, 0.11, -0.08, 0.02, 0.18);
-      scope.name = 'scope';
-      part(group, dark, 0, 0.11, -0.17, 0.03, 0.05, 0.02);
-      part(group, dark, 0, 0.11, 0.01, 0.03, 0.05, 0.02);
       group.add(slide);
       mag = new THREE.Group();
       part(mag, dark, 0, -0.13, -0.02, 0.05, 0.16, 0.07, 'mag-body');
@@ -276,13 +265,59 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
       if(held)group.add(support);
     }
   }
+  let sight: THREE.Group | undefined;
+  if (kind !== 'knife') {
+    const { optic, height, rear, span } = handling(kind, id);
+    sight = new THREE.Group();
+    sight.position.set(0, height, rear);
+    group.add(sight);
+    const front = new THREE.Group();
+    front.position.z = -span;
+    front.name = 'front-sight';
+    sight.add(front);
+    const luminous = new THREE.MeshBasicMaterial({color: kind === 'plasma' ? 0x50ffed : 0xff5031, toneMapped:false});
+    const paint = new THREE.MeshBasicMaterial({color:0xbaffd6});
+    if (optic === 'notch' || optic === 'ghost') {
+      part(front,dark,0,-.022,0,.009,.044,.012);
+      part(front,paint,0,-.003,.007,.005,.005,.002);
+      if (optic === 'notch') {
+        for (const side of [-1,1]) {
+          part(sight,dark,side*.015,-.014,0,.015,.028,.019);
+          part(sight,paint,side*.013,-.004,.01,.004,.004,.002);
+        }
+      } else {
+        sight.add(new THREE.Mesh(new THREE.TorusGeometry(.023,.003,6,24),dark));
+        part(sight,dark,0,-.034,0,.024,.024,.02);
+      }
+    } else {
+      const scoped = optic === 'scope';
+      const radius = scoped ? .058 : .042;
+      for (const end of [sight,front]) {
+        end.add(new THREE.Mesh(new THREE.TorusGeometry(radius,.006,8,32),dark));
+        part(end,dark,0,-radius-.009,0,.052,.027,.032);
+      }
+      if (scoped) {
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,span,32,1,true),mat(0x171918,{side:THREE.DoubleSide}));
+        barrel.rotation.x = Math.PI/2;
+        barrel.position.z = -span/2;
+        sight.add(barrel);
+        const ink = new THREE.MeshBasicMaterial({color:0x111211});
+        for (const side of [-1,1]) {
+          part(front,ink,side*.03,0,0,.052,.0009,.001);
+          part(front,ink,0,side*.03,0,.0009,.052,.001);
+          for(let i=1;i<=4;i++) part(front,ink,0,side*i*.01,0,.006,.001,.001);
+        }
+      }
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(scoped?.00085:.00165,16),luminous);
+      dot.name = 'aim-dot';
+      front.add(dot);
+    }
+  }
   if (kind === 'pistol') {
-    const dot = new THREE.MeshBasicMaterial({color: 0xaaffcb});
-    for (const x of [-0.013, 0.013]) part(slide, dot, x, 0.077, 0.086, 0.005, 0.005, 0.002);
     for (let i = 0; i < 5; i++)
       part(slide, dark, -0.038, 0.046, 0.012 + i * 0.012, 0.003, 0.035, 0.005);
   }
-  return { group, muzzle, slide, mag, handle, glowParts,support,shell };
+  return { group, sight, muzzle, slide, mag, handle, glowParts,support,shell };
 }
 
 export function applyReforgeGlow(rig: WeaponRig, tier: number, color?:number): void {

@@ -4,6 +4,7 @@ export interface Settings {
   difficulty: 'story' | 'normal' | 'hard' | 'nightmare';
   modifiers: string[];
   sensitivity: number;
+  adsSensitivity: number;
   fov: number;
   graphics: GraphicsPreset;
   masterVolume: number;
@@ -34,6 +35,7 @@ const SCORES_KEY = 'deadsector.scores.v1';
 export const DEFAULT_SETTINGS: Settings = {
   difficulty: 'normal', modifiers: [],
   sensitivity: 1.0,
+  adsSensitivity: 1,
   fov: 80,
   graphics: 'high',
   masterVolume: 0.8,

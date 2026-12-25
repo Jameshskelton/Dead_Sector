@@ -404,3 +404,5 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #05070a; }
 .office #menu-main .menu-title span, .office #menu-main .menu-sub { color:#ff7927; }
 .office #menu-main .menu-title { color:#fff0cf; }
 .office #btn-start { background:#ff6716; color:#24150d; }
+
+body:not(.large-reticle) #crosshair.aimed { opacity: 0; }

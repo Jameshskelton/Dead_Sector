@@ -191,6 +191,7 @@ async function boot(): Promise<void> {
   $('btn-go-menu').addEventListener('click', () => game!.quitToMenu());
 
   // --- Settings panel wiring ---
+  const ads = $<HTMLInputElement>('set-ads');
   const sens = $<HTMLInputElement>('set-sensitivity');
   const fov = $<HTMLInputElement>('set-fov');
   const gfx = $<HTMLSelectElement>('set-graphics');
@@ -202,6 +203,7 @@ async function boot(): Promise<void> {
 
   const syncSettingsUI = (): void => {
     const s = game!.settings;
+    ads.value = String(s.adsSensitivity);
     sens.value = String(s.sensitivity);
     fov.value = String(s.fov);
     gfx.value = s.graphics;
@@ -212,6 +214,7 @@ async function boot(): Promise<void> {
     grain.checked = s.filmGrain;
   };
 
+  ads.addEventListener('input', () => { game!.settingsStoreSet('adsSensitivity', Number(ads.value)); game!.applySettings(); });
   sens.addEventListener('input', () => { game!.settingsStoreSet('sensitivity', parseFloat(sens.value)); game!.applySettings(); });
   fov.addEventListener('input', () => { game!.settingsStoreSet('fov', parseFloat(fov.value)); game!.applySettings(); });
   gfx.addEventListener('change', () => { game!.settingsStoreSet('graphics', gfx.value as never); game!.applySettings(); });
