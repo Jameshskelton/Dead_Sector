@@ -1,3 +1,4 @@
+import {PowerUpManager,POWERUP_INFO} from '../../src/systems/PowerUps';
 import {objectives,pad} from '../../src/systems/Operation';
 import {IMPASSABLE} from '../../src/systems/Navigation';
 
@@ -14,9 +15,12 @@ vi.mock('three', async importOriginal=>({
 }));
 vi.mock('../../src/systems/Audio',()=>({AudioSystem:class {
   init() {}
+  stop() {}
+  pause() {}
   play() {}
   setMusicIntensity() {}
   setVolumes() {}
+  follow() {}
 }}));
 
 class ElementStub extends EventTarget {
@@ -127,9 +131,9 @@ it('starts wave five with a boss, removes cover by explosion, and resets cleanly
   for(let i=0;i<320;i++) tick();
   expect(game.zombies.fight.status?.name).toBe('The Butcher');
   expect(element('boss-label').textContent).toContain('BUTCHER');
-  const box=game.collision.dynamicBox('cover_-8_-9')!;
+  const {box,prop}=game['movable'].find(m=>m.prop.cover&&m.box.active)!;
   expect(box.active).toBe(true);
-  game['explodeGrenade'](game.player.position.clone().set(-8,0,-9));
+  game['explodeGrenade'](game.player.position.clone().set(prop.x,0,prop.z));
   tick();
   expect(box.active).toBe(false);
   game.restart();
@@ -318,4 +322,553 @@ it('gives mines a lethal core against late shamblers while preserving grenade fa
   z.hp=200;
   game['explodeGrenade'](center,true);
   expect(z.hp).toBe(0);
+});
+
+it('lands a fully aimed opening shot on a distant head and confirms the killing hit',()=>{
+  const {game,tick,element}=setupGame();
+  game.input.mouse.right=true;
+  for(let i=0;i<25;i++) tick();
+  const z=game.zombies.spawn('shambler',0,-9)!;
+  z.parts.root.rotation.set(0,0,0);
+  z.hp=80;
+  game.player.pitch=Math.atan2(1.8-game.player.camera.position.y,9);
+  game.input.mouse.left=true;
+  tick();
+  expect(z.hp).toBe(0);
+  expect(game.headshots).toBe(1);
+  expect(element('hitmarker').classList.add).toHaveBeenCalledWith('show');
+});
+
+it('buffers a landing jump, cancels sprint on aim and requires a stamina recovery',()=>{
+  const {game,tick}=setupGame();
+  const p=game.player;
+  game.input.keys.add('ShiftLeft');
+  game.input.keys.add('KeyW');
+  tick();
+  expect(p.isSprinting).toBe(true);
+  game.input.mouse.right=true;
+  tick();
+  expect(p.isSprinting).toBe(false);
+  game.input.mouse.right=false;
+  p['stamina']=0.1;
+  tick();
+  expect(p.winded).toBe(true);
+  for(let i=0;i<25;i++) tick();
+  expect(p.isSprinting).toBe(false);
+  p.position.y=0.02;
+  p.grounded=false;
+  p.vel.y=-2;
+  game.input.justPressed.add('Space');
+  tick();
+  tick();
+  expect(p.vel.y).toBeGreaterThan(0);
+  game.restart();
+  expect(p.winded).toBe(false);
+});
+
+it('telegraphs a swipe and lets the player dodge during windup',()=>{
+  const {game,tick}=setupGame();
+  const z=game.zombies.spawn('shambler',0,-1)!;
+  z.state='pursue';
+  for(let i=0;i<20;i++) tick();
+  expect(z.state).toBe('attack');
+  expect(z.parts.root.position.z).toBeGreaterThan(z.pos.z);
+  expect(game.player.health).toBe(100);
+  game.player.position.z=3;
+  for(let i=0;i<6;i++) tick();
+  expect(game.player.health).toBe(100);
+  expect(z.attackCooldown).toBeGreaterThan(0);
+});
+
+it('restores severed parts on pool reuse and respects the effects switch',()=>{
+  const {game}=setupGame();
+  const h=game.zombies;
+  const z=h.spawn('shambler',0,-3)!;
+  const shot={dir:z.pos.clone().normalize(),low:false,surface:z.parts.armL.children[0]};
+  h.damage(z.id,150,false,0,0,false,shot);
+  expect(z.parts.armL.visible).toBe(false);
+  expect(h.debris.children).toHaveLength(1);
+  h.clearAll();
+  expect(h.debris.children).toHaveLength(0);
+  game.settingsStoreSet('dismemberment',false);
+  game.applySettings();
+  const next=h.spawn('shambler',0,-3)!;
+  expect(next.parts.armL.visible).toBe(true);
+  h.damage(next.id,150,true,0,0,false,shot);
+  expect(next.parts.head.visible).toBe(true);
+  expect(h.debris.children).toHaveLength(0);
+});
+
+it('opens both flank routes, resets them and respects the campaign gate on skip',()=>{
+  const {game,tick}=setupGame();
+  for(const id of ['breach_depot','breach_motor']){
+    const box=game.collision.dynamicBox(id)!;
+    const cell=game.nav.cellIndex((box.minX+box.maxX)/2,(box.minZ+box.maxZ)/2);
+    expect(game.nav.blocked[cell]).toBe(1);
+    game['destruction'].hit(id,500);
+    tick();
+    expect(box.active).toBe(false);
+    expect(game.nav.blocked[cell]).toBe(0);
+    game.restart();
+    expect(box.active).toBe(true);
+  }
+  game.wave=5;
+  game.input.justPressed.add('KeyN');
+  tick();
+  expect(game.wave).toBe(5);
+  game.operation!.step=2;
+  game.input.justPressed.add('KeyN');
+  tick();
+  expect(game.wave).toBe(6);
+});
+
+it('can fire the first shell during a shotgun reload without conjuring ammunition',()=>{
+  const {game,tick}=setupGame();
+  game.weapons.addWeapon('shotgun');
+  for(let i=0;i<20;i++) tick();
+  const gun=game.weapons.current!;
+  gun.mag=0;
+  gun.reserve=5;
+  game.input.justPressed.add('KeyR');
+  for(let i=0;i<30;i++) tick();
+  expect(gun.mag).toBe(1);
+  expect(gun.reserve).toBe(4);
+  game.input.mouse.left=true;
+  tick();
+  expect(game.weapons.snapshot()?.reloading).toBe(false);
+  expect(gun.mag).toBe(0);
+  expect(gun.reserve).toBe(4);
+});
+
+it('simulates the full campaign with accelerated kills, phase choices and a timed pickup',()=>{
+  const {game,tick,element}=setupGame();
+  const op=game.operation!;
+  const bosses:string[]=[];
+  let kills=0;
+  for(let wave=1;wave<=30;wave++){
+    game['waveTimer']=0;
+    tick();
+    expect(game.wave).toBe(wave);
+    while(op.target(wave)){
+      const step=op.step;
+      const target=op.target(wave)!;
+      game.player.position.set(target.x,0,target.z);
+      game['getNearestInteraction']()!.action();
+      game.player.position.set(0,0,0);
+      expect(op.step).toBe(step+1);
+    }
+    // Exercise each real spawn queue, skipping travel and death animations.
+    while(game['spawnBudget']>0){
+      if(!game['spawnNextZombie']()) throw Error('no approach on wave '+wave);
+      const enemy=game.zombies['zombies'].find(z=>z.active)!;
+      if(enemy.def.isBoss) bosses.push(game.zombies.fight.status!.name);
+      game.zombies.damage(enemy.id,100000,true,0,0);
+      kills++;
+      enemy.active=false;
+    }
+    tick();
+    if(game.phase==='choosing') element('upgrade-list').children[0].click();
+    if(op.decision){
+      game.input.justPressed.add('KeyN');
+      tick();
+    }
+  }
+  expect(game.kills).toBe(kills);
+  expect(bosses).toHaveLength(6);
+  expect(bosses.at(-1)).toBe('Patient Zero');
+  expect(op.step).toBe(objectives.length);
+  expect(op.multiplier).toBe(2);
+  expect(op.extraction).toBe('approach');
+  game.player.position.set(pad.x,3.5,pad.z);
+  game.input.justPressed.add('KeyF');
+  tick();
+  const before=game.career.xp;
+  for(let i=0;i<900 && game.phase==='playing';i++) game['updateWaves'](0.1);
+  expect(game.phase).toBe('gameover');
+  expect(game.career.xp).toBe(before+op.payout);
+},15000);
+
+it('uses the rescue hull as cover and keeps the opening objective lane clear',()=>{
+  const {game}=setupGame();
+  const shot=(x:number,y:number)=>game.collision.raycast({x,y,z:0},{x:0,y:0,z:-1},9).dist;
+  expect(shot(4.9,1.55)).toBeGreaterThan(3.8);
+  expect(shot(4.9,1.55)).toBeLessThan(4.5);
+  expect(shot(4.9,3.4)).toBeGreaterThan(8);
+  expect(shot(0,1.55)).toBeGreaterThan(8);
+  expect(game.nav.blocked[game.nav.cellIndex(4.9,-5.35)]).toBe(1);
+  game.nav.computeFlow(0,0);
+  expect(game.nav.dist[game.nav.cellIndex(0,-4)]).toBeLessThan(IMPASSABLE);
+});
+
+it('times footsteps by distance and cancels unfinished reload sounds on weapon switch',()=>{
+  const {game,tick}=setupGame();
+  const cue=vi.spyOn(game.audio,'play');
+  for(let i=0;i<32;i++)tick();
+  expect(cue).not.toHaveBeenCalledWith('footstep',expect.anything());
+  game.input.keys.add('KeyW');
+  for(let i=0;i<45;i++)tick();
+  expect(cue).toHaveBeenCalledWith('footstep',expect.anything());
+  game.weapons.current!.mag=0;
+  game.input.justPressed.add('KeyR');
+  tick();
+  expect(cue).toHaveBeenCalledWith('reload',expect.anything());
+  game.weapons.switchTo(1);
+  for(let i=0;i<100;i++)tick();
+  expect(cue).not.toHaveBeenCalledWith('insert');
+  expect(cue).not.toHaveBeenCalledWith('bolt');
+});
+
+it('rerolls deployed loot and cover while retaining playable routes and correct collision',()=>{
+  const {game}=setupGame();
+  const signature=()=>({
+    barrels:game['barrels'].map(b=>[b.pos.x,b.pos.z]),
+    cover:game['movable'].filter(m=>!m.barrel).map(m=>[m.prop.x,m.prop.z]),
+    guns:game['stations'].filter(s=>s.weapon).map(s=>[s.x,s.z,s.weapon])
+  });
+  const seen=signature();
+  const seeds=vi.spyOn(Math,'random');
+  const count=Number(process.env.LAYOUT_SAMPLES??32);
+  try{
+    for(let i=0;i<count;i++){
+      seeds.mockReturnValueOnce((i+.5)/count);
+      game.restart();
+      const next=signature();
+      for(const key of ['barrels','cover','guns'] as const)expect(next[key]).not.toEqual(seen[key]);
+      expect(game.powerups.activeCount).toBe(0);
+      expect(game.collision.clearSegment(0,1.5,0,0,0,-9)).toBe(true);
+      for(const {box,prop,barrel} of game['movable']){
+        const {x,z}=prop;
+        expect(box.active).toBe(true);
+        expect((box.minX+box.maxX)/2).toBeCloseTo(x);
+        expect((box.minZ+box.maxZ)/2).toBeCloseTo(z);
+        expect(game.nav.blocked[game.nav.cellIndex(x,z)]).toBe(1);
+        expect(game.collision.clearSegment(x,.28,z,0,.12,0)).toBe(false);
+        expect((prop.cover??prop.barrel)!.position.x).toBe(x);
+        if(barrel)expect(barrel.pos.z).toBe(z);
+      }
+      game['unlockDoor']('bunker_door',true);
+      game['unlockDoor']('annex_door',true);
+      game['unlockDoor']('east_gate',true);
+      game.nav.computeFlow(0,0);
+      for(const task of [...objectives,pad]){
+        expect([-1,0,1].some(dx=>[-1,0,1].some(dz=>
+          game.nav.dist[game.nav.cellIndex(task.x+dx,task.z+dz)]<IMPASSABLE)),task.label).toBe(true);
+      }
+      for(const s of game['stations'].filter(s=>s.weapon)){
+        const x=s.x+Math.sin(s.rot),z=s.z+Math.cos(s.rot);
+        expect(game.nav.dist[game.nav.cellIndex(x,z)],s.id+' '+x+','+z).toBeLessThan(IMPASSABLE);
+        game.player.position.set(x,0,z);
+        game.player.camera.position.set(x,1.6,z);
+        expect(game['getNearestInteraction']()?.prompt,s.id+' '+x+','+z).toContain(String(s.cost));
+      }
+    }
+  }finally{seeds.mockRestore();}
+},30000);
+
+it('only rolls for confirmed kills, never elapsed time, wave starts or nonlethal hits',()=>{
+  const {game}=setupGame();
+  const random=vi.fn(()=>0);
+  const loot=game.powerups=new PowerUpManager(game.scene,game.nav,game.collision,random);
+  loot.update(120,0,0,()=>{});
+  game.wave=9;
+  game['startWave']();
+  const zombie=game.zombies.spawn('shambler',0,-4)!;
+  game.zombies.damage(zombie.id,1,false,0,0);
+  expect(random).not.toHaveBeenCalled();
+  expect(loot.activeCount).toBe(0);
+  game.zombies.damage(zombie.id,1000,false,0,0);
+  expect(loot.activeCount).toBe(1);
+  const {pos,mesh}=loot.pickups[0];
+  expect(Math.hypot(pos.x,pos.z+4)).toBeLessThan(1);
+  expect(loot.update(.1,pos.x,pos.z,()=>{})).toEqual(['resupply']);
+  expect(mesh.parent).toBeNull();
+  game.restart();
+  expect(loot.activeCount).toBe(0);
+});
+
+it('uses a 5% cutoff, selects all six rewards and caps drops until expiry',()=>{
+  const {game}=setupGame();
+  const random=vi.fn(()=>0);
+  const loot=new PowerUpManager(game.scene,game.nav,game.collision,random);
+  random.mockReturnValueOnce(.05);
+  loot.onKill(0,-4);
+  expect(loot.activeCount).toBe(0);
+  const kinds=Object.keys(POWERUP_INFO);
+  for(const [i,kind] of kinds.entries()){
+    random.mockReturnValueOnce(.04999).mockReturnValueOnce((i+.5)/kinds.length);
+    loot.onKill(0,-4);
+    expect(loot.pickups[0].kind).toBe(kind);
+    loot.clear();
+  }
+  loot.onKill(0,-4);
+  loot.onKill(0,4);
+  loot.onKill(0,0);
+  expect(loot.activeCount).toBe(2);
+  loot.update(45,0,0,()=>{});
+  expect(loot.activeCount).toBe(0);
+});
+
+it('replays the layout, attack rolls and opening horde after a different run',()=>{
+  const {game,tick}=setupGame();
+  const sample=(seed:number)=>{
+    game.start('endless',seed);
+    expect(game.runSeed).toBe(seed);
+    expect(game.debugPerf().window.frames).toBe(0);
+    game.input.mouse.left=true;
+    tick();
+    game.input.mouse.left=false;
+    const yaw=game.player.yaw;
+    for(let i=0;i<720;i++)tick();
+    return {
+      yaw,
+      guns:game['stations'].filter(s=>s.weapon).map(s=>[s.weapon,s.x,s.z]),
+      props:game['movable'].map(({prop})=>[prop.x,prop.z,prop.rot]),
+      actors:game.zombies.actors.map(z=>[z.id,z.parts.root.name,z.pos.x,z.pos.z,z.animPhase])
+    };
+  };
+  const a=sample(0);
+  expect(a.actors.length).toBeGreaterThan(0);
+  const b=sample(42);
+  expect(b.guns).not.toEqual(a.guns);
+  expect(b.props).not.toEqual(a.props);
+  expect(b.yaw).not.toBe(a.yaw);
+  game.zombies.spawn('brute',5,6);
+  game['unlockDoor']('bunker_door',true);
+  expect(sample(0)).toEqual(a);
+});
+
+it('uses seeded off-camera sleepers inside the wave budget and rallies the last one',()=>{
+  const {game,tick}=setupGame();
+  const deploy=()=>{
+    game.start('endless',1842);
+    tick();
+    game['startWave']();
+    while(game['spawnBudget']>0)expect(game['spawnNextZombie']()).toBe(true);
+    expect(game.zombies.activeCount).toBe(8);
+    const sleepers=game.zombies.actors.filter(z=>z.state==='dormant');
+    expect(sleepers).toHaveLength(1);
+    return sleepers[0];
+  };
+  const first=deploy();
+  const body=deploy();
+  expect(body.pos.toArray()).toEqual(first.pos.toArray());
+  expect(body.yaw).toBe(first.yaw);
+  expect(body.pos.distanceTo(game.player.position)).toBeGreaterThanOrEqual(8);
+  for(const z of game.zombies.actors)if(z!==body)game.zombies.damage(z.id,1000,true,0,0);
+  expect(game.kills).toBe(7);
+  expect(game.zombies.activeCount).toBe(1);
+  for(let i=0;i<430;i++)tick();
+  expect(body.state).toBe('rising');
+  expect(game['waveActive']).toBe(true);
+  game.zombies.damage(body.id,1000,true,0,0);
+  tick();
+  expect(game.kills).toBe(8);
+  expect(game['waveActive']).toBe(false);
+});
+
+it('wakes a sleeper with a real gunshot while leaving quiet movement unnoticed',()=>{
+  const {game,tick}=setupGame();
+  game.start('endless',1842);
+  const z=game.zombies.spawn('shambler',0,-5)!;
+  game.zombies.layDormant(z,0);
+  game.input.keys.add('KeyC');
+  game.input.keys.add('KeyW');
+  for(let i=0;i<30;i++)tick();
+  expect(z.state).toBe('dormant');
+  game.input.mouse.left=true;
+  tick();
+  expect(z.state).toBe('rising');
+});
+
+function grabScene(){
+  const scene=setupGame();
+  const h=scene.game.zombies;
+  const z=h.spawn('shambler',0,-1.25)!;
+  z.state='pursue';
+  z.trauma.attempts=2;
+  const step=(n:number)=>{for(let i=0;i<n;i++)scene.tick();};
+  return {...scene,h,z,step};
+}
+
+it('warns before a grab and lets the player back away before contact',()=>{
+  const {game,h,step,element}=grabScene();
+  step(5);
+  expect(h.grab.actor).toBeDefined();
+  expect(h.grab.held).toBe(false);
+  expect(element('grab-text').textContent).toContain('BACK AWAY');
+  game.input.keys.add('KeyS');
+  step(32);
+  expect(h.grab.actor).toBeUndefined();
+  expect(game.player.health).toBe(100);
+});
+
+it('restrains movement, permits aim and shoves once with protection from repeat grabs',()=>{
+  const {game,h,z,step}=grabScene();
+  step(43);
+  expect(h.grab.held).toBe(true);
+  const start=game.player.position.clone();
+  game.input.keys.add('KeyW');
+  game.input.justPressed.add('Space');
+  game.input.mouse.dx=25;
+  step(3);
+  expect(game.player.position.equals(start)).toBe(true);
+  expect(game.player.yaw).not.toBe(0);
+  game.input.keys.clear();
+  game.input.keys.add('KeyE');
+  step(1);
+  expect(game.player.staminaFraction).toBeCloseTo(.8,1);
+  expect(h.grab.actor).toBeUndefined();
+  expect(z.state).toBe('stagger');
+  const second=h.spawn('shambler',1,0)!;
+  second.trauma.attempts=1;
+  second.state='pursue';
+  step(5);
+  expect(h.grab.actor).toBeUndefined();
+  expect(z.pos.z).toBeLessThan(-1.25);
+});
+
+it('bites only once at the deadline and releases on a killing shot or restart',()=>{
+  const {game,h,z,step}=grabScene();
+  step(131);
+  expect(h.grab.held).toBe(true);
+  expect(game.player.health).toBe(100);
+  step(12);
+  expect(h.grab.actor).toBeUndefined();
+  expect(game.player.health).toBe(80);
+  expect(game['session'].pack?.infected).toBe(true);
+  h.clearAll();
+  game.player.reset(0,0,0);
+  const next=h.spawn('shambler',0,-1.25)!;
+  next.state='pursue';
+  next.trauma.attempts=2;
+  step(44);
+  expect(h.grab.held).toBe(true);
+  h.damage(z.id,400,true,0,0);
+  expect(h.grab.actor).toBeUndefined();
+  game.restart();
+  expect(h.grab.held).toBe(false);
+});
+
+it('a real M9 hit on the grabbing shambler interrupts its hold',()=>{
+  const {game,h,step,z}=grabScene();
+  step(43);
+  expect(h.grab.held).toBe(true);
+  game.player.pitch=-.25;
+  game.input.mouse.left=true;
+  step(1);
+  expect(z.hp).toBeLessThan(100);
+  expect(h.grab.actor).toBeUndefined();
+  expect(game.player.health).toBe(100);
+});
+
+it('escapes a hold with the equipped knife and restores movement',()=>{
+  const {game,h,step,z}=grabScene();
+  game.weapons.switchTo(1);
+  step(43);
+  expect(h.grab.held).toBe(true);
+  game.player.pitch=-.25;
+  game.input.justPressed.add('KeyV');
+  step(1);
+  expect(z.hp).toBe(0);
+  expect(h.grab.actor).toBeUndefined();
+  game.input.keys.add('KeyS');
+  step(5);
+  expect(game.player.z).toBeGreaterThan(0);
+});
+
+it('opens a field case, treats wounds from the pack and resets on switching modes',()=>{
+  const {game,element,tick}=setupGame();
+  game.start('operation',1842);
+  const c=game['sites'].cases[0];
+  game.player.position.set(c.x,0,c.z+1.3);
+  tick();
+  const search=game['getNearestInteraction']()!;
+  expect(search.prompt).toContain('SEARCH');
+  search.action();
+  expect(c.items).toHaveLength(0);
+  const pack=game['session'].pack!;
+  expect(pack.items.ammo).toBeGreaterThan(0);
+  game.player.health=60;
+  pack.bleeding=true;
+  game.input.justPressed.add('KeyI');
+  tick();
+  expect(game.phase).toBe('choosing');
+  element('upgrade-list').children[0].click();
+  expect(game.player.health).toBe(80);
+  expect(pack.bleeding).toBe(false);
+  expect(game.phase).toBe('playing');
+  game.start('endless',1842);
+  expect(game['session'].pack).toBeUndefined();
+  expect(game['sites'].visible).toBe(false);
+});
+
+it('opens shortcuts only from inside and updates collision, navigation and shutters',()=>{
+  const {game,tick}=setupGame();
+  for(const [id,x,z,side] of [['freight',-31.5,14,1],['decon',21.5,-13,-1]] as const){
+    const cell=game.nav.cellIndex(x,z);
+    const active=()=>game.collision.dynamicBox(id)?.active;
+    game.player.position.set(x,0,z-side);
+    tick();
+    game['getNearestInteraction']()!.action();
+    expect(active()).toBe(true);
+    expect(game.nav.blocked[cell]).toBe(1);
+    game.player.position.set(x,0,z+side);
+    tick();
+    game['getNearestInteraction']()!.action();
+    expect(active()).toBe(false);
+    expect(game.nav.blocked[cell]).toBe(0);
+    for(let i=0;i<20;i++)tick();
+    expect(game['builtMap']!.doorMeshes.get(id)!.visible).toBe(false);
+  }
+  game.restart();
+  expect(game.collision.dynamicBox('freight')?.active).toBe(true);
+  expect(game['builtMap']!.doorMeshes.get('decon')!.visible).toBe(true);
+});
+
+it('requires power for a decoy, pulses locally and enforces its cooldown',()=>{
+  const {game,tick}=setupGame();
+  game.player.position.set(-31.5,0,11);
+  tick();
+  expect(game['getNearestInteraction']()?.prompt).toContain('NO POWER');
+  game['restorePower']();
+  const noise=vi.spyOn(game['zombies'],'noise');
+  game['getNearestInteraction']()!.action();
+  tick();
+  expect(noise).toHaveBeenCalledWith(game['alarms'][0].button.position,'generator',game.collision);
+  expect(game['alarms'][0].cooldown).toBeGreaterThan(44);
+  game['grid'].reset();
+  tick();
+  expect(game['alarms'][0].remaining).toBe(0);
+});
+
+it('spends stamina for a gun bash and a heavy knife attack',()=>{
+  const {game,tick}=setupGame();
+  const initial=game.player.staminaPoints;
+  game.input.justPressed.add('KeyV');
+  tick();
+  expect(game.player.staminaPoints).toBeCloseTo(initial-16);
+  game.input.endFrame();
+  game.weapons.switchTo(1);
+  for(let i=0;i<60;i++)tick();
+  const before=game.player.staminaPoints;
+  game.input.mouse.right=true;
+  tick();
+  expect(game.player.staminaPoints).toBeLessThan(before-27);
+});
+
+it('leaves a usable approach to every supply case across different cover layouts',()=>{
+  const {game}=setupGame();
+  for(const seed of [0,18,42,1842,4294967295]){
+    game.start('operation',seed);
+    for(const c of game['sites'].cases){
+      const access=[-1,1].some(sign=>{
+        const z=c.z+sign*1.4;
+        if(game.nav.blocked[game.nav.cellIndex(c.x,z)])return false;
+        game.player.position.set(c.x,0,z);
+        game.player.camera.position.set(c.x,1.6,z);
+        return game['getNearestInteraction']()?.prompt.includes('SEARCH');
+      });
+      expect(access,seed+' at '+c.x+','+c.z).toBe(true);
+    }
+  }
 });

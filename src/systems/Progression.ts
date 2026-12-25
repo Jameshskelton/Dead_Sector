@@ -47,8 +47,12 @@ export class RunSkills {
   rank(id:Skill) { return this.ranks.get(id) ?? 0; }
   entries() { return [...this.ranks]; }
 
+  available(exclude:Skill[]){
+    return (Object.keys(skills) as Skill[]).filter(id => this.rank(id)<3 && !exclude.includes(id));
+  }
+
   draw(exclude:Skill[] = [], random = Math.random): Skill[] {
-    const pool = (Object.keys(skills) as Skill[]).filter(id => this.rank(id)<3 && !exclude.includes(id));
+    const pool=this.available(exclude);
     const result:Skill[] = [];
     while (pool.length && result.length<3)
       result.push(pool.splice(Math.floor(random()*pool.length),1)[0]);

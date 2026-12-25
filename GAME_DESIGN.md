@@ -54,7 +54,7 @@ Wave N size interpolates 6→350 (w1→w30) then scales `350*(1+(w-30)*0.08)`. 1
 
 ## Perks & power-ups
 
-Perks: Iron Blood, Rapid Hands, Overdrive, Marathon, Last Stand (revive), Deadeye (+20% damage). Power-ups drop near the player (max 2 active): Full Resupply, Double Credits, Critical Mass, Shockwave, Emergency Repair, Adrenaline.
+Perks: Iron Blood, Rapid Hands, Overdrive, Marathon, Last Stand (revive), Deadeye (+20% damage). Power-ups drop near killed zombies (5% chance, max 2 active, expire after 45 seconds): Full Resupply, Double Credits, Critical Mass, Shockwave, Emergency Repair, Adrenaline.
 
 ## Health & feedback
 

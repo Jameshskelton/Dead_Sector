@@ -1,6 +1,11 @@
+import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {buildWeaponModel} from '../entities/WeaponModels';
+import { WEAPONS } from '../entities/weapons';
+import { buildAftermath } from './Aftermath';
+import { patina } from '../render/Patina';
 import { buildExpansion } from './Expansion';
 import * as THREE from 'three';
-import { OUTPOST_13, type MapData, type PropDef, type StationDef } from './MapData';
+import { links, OUTPOST_13, type MapData, type PropDef, type StationDef } from './MapData';
 import * as TX from './Textures';
 
 export interface FlickerLight {
@@ -20,7 +25,7 @@ export interface BuiltMap {
   doorMeshes: Map<string, THREE.Group>;
   barricadeMeshes: Map<string, THREE.Group>;
   stationGroups: Map<string, THREE.Group>;
-  propColliders: Array<{ x: number; z: number; hx: number; hz: number; rot: number; top?: number; barrel?: THREE.Group; cover?: THREE.Group }>;
+  propColliders: Array<{ wood?:boolean; x: number; z: number; hx: number; hz: number; rot: number; top?: number; barrel?: THREE.Group; cover?: THREE.Group }>;
 }
 
 const sharedGeo = {
@@ -49,13 +54,13 @@ function addBox(parent: THREE.Object3D, mat: THREE.Material, x: number, y: numbe
   return m;
 }
 
-function buildTruck(_parent: THREE.Object3D): THREE.Group {
+function buildTruck(_parent: THREE.Object3D, fitted: boolean): THREE.Group {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshLambertMaterial({ color: 0x4a5240 });
   const darkMat = new THREE.MeshLambertMaterial({ color: 0x222522 });
   addBox(g, bodyMat, 0, 0.9, 0, 2.2, 1.1, 5.4); // body
-  addBox(g, bodyMat, 0, 1.7, 2.2, 2.0, 0.7, 1.6); // cab
-  addBox(g, darkMat, 0, 2.35, 2.2, 1.8, 0.5, 1.4); // cab top
+  if(!fitted)addBox(g, bodyMat, 0, 1.7, 2.2, 2.0, 0.7, 1.6); // cab
+  if(!fitted)addBox(g, darkMat, 0, 2.35, 2.2, 1.8, 0.5, 1.4); // cab top
   for (const [wx, wz] of [[-1.1, 1.8], [1.1, 1.8], [-1.1, -1.6], [1.1, -1.6]]) {
     const wheel = new THREE.Mesh(sharedGeo.cyl, darkMat);
     wheel.position.set(wx, 0.45, wz);
@@ -64,17 +69,17 @@ function buildTruck(_parent: THREE.Object3D): THREE.Group {
     g.add(wheel);
   }
   // cargo canvas
-  addBox(g, new THREE.MeshLambertMaterial({ color: 0x5c6152 }), 0, 2.05, -1.2, 2.1, 1.1, 3.2);
+  addBox(g, new THREE.MeshLambertMaterial({ color: 0x5c6152 }), 0, fitted?1.85:2.05, -1.2, 2.1, fitted?.82:1.1, 3.2);
   return g;
 }
 
-function buildJeep(_parent: THREE.Object3D): THREE.Group {
+function buildJeep(_parent: THREE.Object3D, fitted: boolean): THREE.Group {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshLambertMaterial({ color: 0x555c46 });
   const darkMat = new THREE.MeshLambertMaterial({ color: 0x1e211e });
   addBox(g, bodyMat, 0, 0.75, 0, 1.8, 0.8, 3.4);
-  addBox(g, bodyMat, 0, 1.35, 0.9, 1.6, 0.5, 1.2);
-  addBox(g, darkMat, 0, 1.75, 0.9, 1.5, 0.35, 1.0); // open top frame
+  if(!fitted)addBox(g, bodyMat, 0, 1.35, 0.9, 1.6, 0.5, 1.2);
+  if(!fitted)addBox(g, darkMat, 0, 1.75, 0.9, 1.5, 0.35, 1.0); // open top frame
   for (const [wx, wz] of [[-0.9, 1.2], [0.9, 1.2], [-0.9, -1.2], [0.9, -1.2]]) {
     const wheel = new THREE.Mesh(sharedGeo.cyl, darkMat);
     wheel.position.set(wx, 0.4, wz);
@@ -115,9 +120,35 @@ function buildCrate(_parent: THREE.Object3D, stacked: boolean): THREE.Group {
   return g;
 }
 
+// Paint the warning label into the drum skin so it travels with the collider.
+let fuelPaint:THREE.CanvasTexture|undefined;
+function drumSkin(){
+  if(fuelPaint)return fuelPaint;
+  const canvas=document.createElement('canvas');
+  canvas.width=512;canvas.height=256;
+  const c=canvas.getContext('2d')!;
+  c.fillStyle='#bc3528';c.fillRect(0,0,512,256);
+  for(let i=0;i<1600;i++){
+    c.fillStyle=i%2?'#4f211c69':'#ff9a6755';
+    c.fillRect((i*113)%512,(i*59+i*i)%256,1+i%4,1+i%5);
+  }
+  for(let x=0;x<512;x+=128){
+    c.fillStyle='#281c17';c.fillRect(x+16,96,96,64);
+    c.fillStyle='#ffd682';c.font='bold 29px monospace';
+    c.fillText('FUEL',x+29,126);
+    c.font='bold 14px monospace';c.fillText('DANGER',x+38,148);
+    for(let i=0;i<8;i++)for(const y of [26,213]){
+      c.fillStyle=i%2?'#301e15':'#fba838';c.fillRect(x+16*i,y,16,16);
+    }
+  }
+  fuelPaint=new THREE.CanvasTexture(canvas);
+  fuelPaint.colorSpace=THREE.SRGBColorSpace;
+  return fuelPaint;
+}
+
 function buildBarrel(_parent: THREE.Object3D): THREE.Group {
   const g = new THREE.Group();
-  const mat = new THREE.MeshLambertMaterial({ color: 0x9e2b25 });
+  const mat = new THREE.MeshLambertMaterial({ map:drumSkin(),emissive:0x270603 });
   const band = new THREE.MeshLambertMaterial({ color: 0x5a1a16 });
   const barrel = new THREE.Mesh(sharedGeo.cyl, mat);
   barrel.position.y = 0.55;
@@ -290,16 +321,40 @@ function buildMysteryCrate(_parent: THREE.Object3D): THREE.Group {
   return g;
 }
 
-function buildWallBuy(_parent: THREE.Object3D): THREE.Group {
+function buildWallBuy(station:StationDef): THREE.Group {
   const g = new THREE.Group();
   const plate = addBox(g, new THREE.MeshStandardMaterial({ color: 0x1a1a14, emissive: 0xffb02e, emissiveIntensity: 0.5 }), 0, 1.4, 0, 1.4, 0.9, 0.08);
   plate.name = 'buy-glow';
-  const gun = new THREE.Group();
-  const gunMat = new THREE.MeshLambertMaterial({ color: 0x33352e });
-  addBox(gun, gunMat, 0, 0, 0, 0.9, 0.12, 0.06);
-  addBox(gun, gunMat, -0.25, -0.1, 0, 0.12, 0.22, 0.05);
-  gun.position.set(0, 1.4, 0.1);
+  // Flatten the unheld rig into a single draw for each mounted weapon.
+  const weapon=WEAPONS[station.weapon!];
+  const rig=buildWeaponModel(weapon.model,weapon.id,false);
+  rig.group.rotation.y=-Math.PI/2;
+  rig.group.updateMatrixWorld();
+  const parts:THREE.BufferGeometry[]=[];
+  rig.group.traverse(o=>{
+    if(o instanceof THREE.Mesh){
+      const geo=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();
+      parts.push(geo.applyMatrix4(o.matrixWorld));
+    }
+  });
+  const geometry=mergeGeometries(parts).center();
+  const size=geometry.boundingBox!.getSize(new THREE.Vector3());
+  const gun=new THREE.Mesh(geometry,new THREE.MeshLambertMaterial({color:0x424a43,map:patina('gunmetal')}));
+  gun.scale.setScalar(Math.min(1.24/size.x,.72/size.y));
+  gun.position.set(0,1.4,.16);
   g.add(gun);
+  const canvas=document.createElement('canvas');
+  canvas.width=512;canvas.height=104;
+  const ctx=canvas.getContext('2d')!;
+  ctx.fillStyle='#121914';ctx.fillRect(0,0,512,104);
+  ctx.fillStyle='#ffd47c';ctx.fillRect(0,0,10,104);
+  ctx.font='bold 47px monospace';ctx.textAlign='center';
+  ctx.fillText(WEAPONS[station.weapon!].name+' / '+station.cost,258,68,466);
+  const map=new THREE.CanvasTexture(canvas);
+  map.colorSpace=THREE.SRGBColorSpace;
+  const label=new THREE.Mesh(new THREE.PlaneGeometry(1.78,.362),new THREE.MeshBasicMaterial({map}));
+  label.position.set(0,2.09,.11);
+  g.add(label);
   return g;
 }
 
@@ -316,7 +371,7 @@ function buildStation(s: StationDef, parent: THREE.Object3D): THREE.Group {
     case 'perk': return buildPerkMachine(parent);
     case 'reforge': return buildReforge(parent);
     case 'crate': return buildMysteryCrate(parent);
-    case 'wallbuy': return buildWallBuy(parent);
+    case 'wallbuy': return buildWallBuy(s);
     case 'ammo': return buildAmmoPack(parent);
     default: return new THREE.Group();
   }
@@ -328,8 +383,8 @@ function buildProp(p: PropDef, parent: THREE.Object3D): { group: THREE.Group; hx
   let hx = 0.45;
   let hz = 0.45;
   switch (p.type) {
-    case 'truck': group = buildTruck(parent); hx = 1.1; hz = 2.7; break;
-    case 'jeep': group = buildJeep(parent); hx = 0.9; hz = 1.7; break;
+    case 'truck': group = buildTruck(parent,p.z < -12); hx = 1.1; hz = 2.7; break;
+    case 'jeep': group = buildJeep(parent,p.z < -12); hx = 0.9; hz = 1.7; break;
     case 'sandbags': group = buildSandbags(parent); hx = 1.45; hz = 0.3; break;
     case 'crate': group = buildCrate(parent, false); hx = 0.45; hz = 0.45; break;
     case 'crate_stack': group = buildCrate(parent, true); hx = 1.35; hz = 0.55; break;
@@ -357,35 +412,29 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
   const doorMeshes = new Map<string, THREE.Group>();
   const barricadeMeshes = new Map<string, THREE.Group>();
   const stationGroups = new Map<string, THREE.Group>();
-  const propColliders: Array<{ x: number; z: number; hx: number; hz: number; rot: number; top?: number; barrel?: THREE.Group; cover?: THREE.Group }> = [];
+  const propColliders: BuiltMap['propColliders'] = [];
 
   // Ground: asphalt base + courtyard slab
   const expansion = buildExpansion(scene);
-  const court = new THREE.Mesh(new THREE.PlaneGeometry(25, 21), new THREE.MeshLambertMaterial({ map: TX.concreteTexture(0.7) }));
+  buildAftermath(scene,data);
+  const court = new THREE.Mesh(new THREE.PlaneGeometry(25, 21), new THREE.MeshStandardMaterial({ roughness:0.68 }));
+  court.name='Apron';
   court.rotation.x = -Math.PI / 2;
   court.position.set(0, 0.005, 0);
   court.receiveShadow = true;
   scene.add(court);
 
   // Interior floors
-  const floors: Array<[number, number, number, number, THREE.Material]> = [
-    [18, -34, 37, -13, new THREE.MeshLambertMaterial({ map: TX.floorTileTexture() })],
-    [-14, -30, 14, -12, new THREE.MeshLambertMaterial({ map: TX.floorTileTexture() })],
-    [-38, -8, -16, 8, new THREE.MeshLambertMaterial({ map: TX.concreteTexture(0.4) })],
-    [16, -8, 38, 8, new THREE.MeshLambertMaterial({ map: TX.floorTileTexture() })],
-    [-14, 12.5, 14, 30, new THREE.MeshLambertMaterial({ map: TX.concreteTexture(0.3) })],
-    [-34, 14, -20, 22, new THREE.MeshLambertMaterial({ map: TX.concreteTexture(0.3) })],
+  // Surface geometry is in sectors.glb. Keep the structural roofs for rain and shadows.
+  const roofs: BuiltMap['roofs'] = [
+    ...links.map(({x,n,s}):[number,number,number,number]=>[x-1.8,n,x+1.8,s]),
+    [18,-34,37,-13],[-14,-30,14,-12],[-38,-8,-16,8],
+    [16,-8,38,8],[-14,12.5,14,30],[-34,14,-20,22],
   ];
   const ceiling = new THREE.MeshLambertMaterial({color: 0x495360});
-  const roofs = floors.map(([x1,z1,x2,z2]): [number,number,number,number] => [x1,z1,x2,z2]);
-  for (const [x1, z1, x2, z2, mat] of floors) {
-    addBox(scene, ceiling, (x1+x2)/2, 3.66, (z1+z2)/2, x2-x1, 0.14, z2-z1);
-    const f = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, z2 - z1), mat);
-    f.rotation.x = -Math.PI / 2;
-    f.position.set((x1 + x2) / 2, 0.01, (z1 + z2) / 2);
-    f.receiveShadow = true;
-    scene.add(f);
-  }
+  for(const [x1,z1,x2,z2] of roofs)
+    addBox(scene,ceiling,(x1+x2)/2,3.68,(z1+z2)/2,x2-x1,.14,z2-z1);
+  roofs.push([-39,-24,-18,-14.55]);
 
   // Walls
   const panels = new Map<string,THREE.Group>();
@@ -408,24 +457,61 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
   // One draw call per surface, including the stepped retaining walls.
   for (const kind of new Set(data.walls.map(w => w.mat))) {
     const walls = data.walls.filter(w => !w.breach && w.mat === kind);
-    const batch = new THREE.InstancedMesh(sharedGeo.box, materialFor(kind), walls.length);
+    const wallMaterial=materialFor(kind);
+    // Scale the horizontal UVs with wall length to avoid stretching a tile over 40 m.
+    wallMaterial.onBeforeCompile=shader=>{
+      shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`
+        #include <uv_vertex>
+        #ifdef USE_MAP
+          float span=abs(normal.x)>.5?length(instanceMatrix[2].xyz):length(instanceMatrix[0].xyz);
+          vMapUv.x*=max(1.,span/3.6);
+        #endif
+      `);
+    };
+    const batch = new THREE.InstancedMesh(sharedGeo.box, wallMaterial, walls.length);
     walls.forEach((w,i) => batch.setMatrixAt(i, new THREE.Matrix4()
       .makeScale(w.w,w.h,w.d).setPosition(w.x,(w.y ?? 0)+w.h/2,w.z)));
     batch.castShadow = batch.receiveShadow = true;
     scene.add(batch);
   }
 
-  // Doors
+  // Shutters retract into a fixed motor housing.
+  const trim=new THREE.MeshLambertMaterial({color:0x242c2e});
+  const stripe=new THREE.MeshLambertMaterial({color:0xe29a38});
+  const shutter=new THREE.MeshStandardMaterial({map:patina('gunmetal'),color:0x87918d,metalness:.45,roughness:.61});
   for (const d of data.doors) {
     const g = new THREE.Group();
-    const slab = addBox(g, new THREE.MeshStandardMaterial({ color: 0x4a4f58, metalness: 0.6, roughness: 0.5, emissive: 0xffb02e, emissiveIntensity: 0.25 }), 0, d.h / 2, 0, d.w, d.h, d.d);
-    slab.name = 'door-slab';
-    addBox(g, new THREE.MeshLambertMaterial({ color: 0x22252a }), 0, d.h + 0.15, 0, d.w + 0.3, 0.3, d.d + 0.1);
+    const wide=d.w>d.d, span=Math.max(d.w,d.d);
+    const frame=new THREE.Group();
+    frame.position.set(d.x,0,d.z);
+    frame.rotation.y=wide?0:Math.PI/2;
+    scene.add(frame);
+    frame.add(g);
+    addBox(g,shutter,0,d.h/2,0,span,d.h,.57).name='door-slab';
+    addBox(frame,trim,0,d.h+.12,0,span+.28,.32,.86);
+    for(const side of [-1,1]){
+      addBox(frame,trim,side*(span/2+.06),d.h/2,0,.14,d.h,.81);
+      addBox(g,stripe,side*(span/2-.19),d.h/2,0,.115,d.h,.6);
+      addBox(g,trim,0,1.16,side*.32,.83,.14,.1);
+      addBox(g,hazard,0,1.18,side*.38,.62,.05,.035);
+    }
+    for(let y=.14;y<d.h;y+=.41)addBox(g,trim,0,y,0,span,.032,.62);
+    // Merge repeated slats and rails in local space so the shutter stays animatable.
+    for(const parent of [g,frame]){
+      const bars=parent.children.filter((m):m is THREE.Mesh=>m instanceof THREE.Mesh && m.material===trim);
+      const sections=bars.map(bar=>{
+        bar.updateMatrix();
+        parent.remove(bar);
+        return bar.geometry.clone().applyMatrix4(bar.matrix);
+      });
+      const rails=new THREE.Mesh(mergeGeometries(sections),trim);
+      rails.castShadow=rails.receiveShadow=true;
+      parent.add(rails);
+      for(const section of sections)section.dispose();
+    }
     const light = new THREE.PointLight(0xffb02e, 2, 4);
     light.position.set(0, d.h + 0.3, 0);
-    g.add(light);
-    g.position.set(d.x, 0, d.z);
-    scene.add(g);
+    frame.add(light);
     doorMeshes.set(d.id, g);
   }
 
@@ -453,9 +539,18 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
   // Props
   for (const p of data.props) {
     const built = buildProp(p, scene);
+    if(built) built.group.traverse(part=>{
+      if(!(part instanceof THREE.Mesh)) return;
+      const mat=part.material;
+      if(mat.isMeshLambertMaterial && !mat.map && !mat.transparent)
+        mat.map=patina(p.type==='bed'?'shell':p.type==='tree'?'rubber':'gunmetal');
+    });
     if (built) propColliders.push({
       x: p.x, z: p.z, hx: built.hx, hz: built.hz, rot: p.rot ?? 0,
-      top: new THREE.Box3().setFromObject(built.group).max.y,
+      // The motor pool's sloped cab and canvas are batched in sectors.glb.
+      top: p.z < -12 && p.type==='truck' ? 2.69 : p.z < -12 && p.type==='jeep' ? 2.02 :
+        new THREE.Box3().setFromObject(built.group).max.y,
+      wood: p.type==='crate'||p.type==='crate_stack',
       cover: ['crate','crate_stack','sandbags'].includes(p.type) ? built.group : undefined,
       barrel: p.type === 'barrel' ? built.group : undefined,
     });

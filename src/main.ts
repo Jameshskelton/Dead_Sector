@@ -1,3 +1,5 @@
+import {endings,chapter,chapters,objectives,recordings} from './systems/Operation';
+import {parseSeed} from './core/SeededRandom';
 import { kits } from './systems/Progression';
 import { Game, type GamePhase } from './Game';
 import { loadScores, type ScoreEntry } from './core/Settings';
@@ -10,7 +12,7 @@ function showFatal(msg: string): void {
   el.textContent = msg;
 }
 
-function boot(): void {
+async function boot(): Promise<void> {
   const canvas = $<HTMLCanvasElement>('game-canvas');
   const menuMain = $('menu-main');
   const panelSettings = $('panel-settings');
@@ -35,6 +37,11 @@ function boot(): void {
   const kit = $<HTMLSelectElement>('kit');
   const syncCareer = () => {
     if (!game) return;
+    const save=game.campaign.read();
+    $('continue-run').hidden=!save;
+    if(save)$('continue-run').textContent='CONTINUE '+(save.plus?'NG+ ':'')+'· '+chapters[chapter(save.wave)][0]+' · W'+save.wave;
+    const plus=$<HTMLOptionElement>('plus-mode');
+    plus.disabled=plus.hidden=!game.campaign.unlocked;
     const career = game.career;
     $('kit-label').textContent = 'STARTING KIT   /   '+career.xp+' XP';
     kit.replaceChildren(...kits.map((k,i)=>{
@@ -50,16 +57,37 @@ function boot(): void {
 
   const onPhaseChange = (phase: GamePhase): void => {
     if (phase === 'menu') syncCareer();
+    if(phase==='paused'){
+      const op=game!.operation;
+      $('archive').hidden=!op;
+      if(op){
+        $('archive').querySelector('summary')!.textContent='RADIO LOG · '+op.tapes.length+'/3 RECORDINGS';
+        $('transcript').textContent=chapters.slice(0,chapter(game!.wave)+1).map(([title,brief],i)=>
+          title.toUpperCase()+' — '+brief+'\n'+objectives.slice(0,op.step).filter(t=>chapter(t.wave)===i).map(t=>t.log).join('\n')
+        ).concat(recordings.map((t,i)=>op.tapes.includes(i)?t.log:'Missing • Search '+t.log.split(' •')[0])).join('\n\n');
+      }
+    }
+    if (phase === 'paused') $('pause-seed').textContent='RUN SEED  /  '+game!.runSeed;
     setPanels(phase === 'menu' ? 'main' : phase === 'paused' ? 'pause' : phase === 'gameover' ? 'gameover' : 'none');
   };
 
   const onGameOver = (stats: { wave: number; kills: number; headshots: number; points: number; duration: number; escaped:boolean; banked:number; lost:number }): void => {
     $('outcome').textContent=game!.mode==='siege' && stats.escaped ? 'SIEGE BROKEN' : stats.escaped ? (game!.operation?.zeroDead?'MISSION COMPLETE':'EXTRACTED') : 'SECTOR OVERRUN';
+    const op=game!.operation;
+    $('load-death').hidden=stats.escaped||!op||!game!.campaign.read();
+    $('epilogue').textContent='';
+    if(op){
+      const [title,text]=endings[op.ending(stats.escaped)];
+      $('outcome').textContent=title.toUpperCase();
+      $('epilogue').textContent=text+'  /  '+game!.campaign.seen.size+' of 5 endings'+
+        (stats.escaped&&op.zeroDead?' · NEW GAME PLUS AVAILABLE':'');
+    }
     $('outcome').classList.toggle('danger',!stats.escaped);
     const mm = Math.floor(stats.duration / 60);
     const ss = Math.floor(stats.duration % 60).toString().padStart(2, '0');
     const best = loadScores()[0];
     const rows: Array<[string, string]> = [
+      ['RUN SEED',String(game!.runSeed)],
       ['WAVE REACHED', String(stats.wave)],
       ['KILLS', String(stats.kills)],
       ['HEADSHOTS', String(stats.headshots)],
@@ -75,10 +103,18 @@ function boot(): void {
         : `<div class="go-best">NEW BEST: WAVE ${stats.wave}!</div>`);
   };
 
+  const start=$<HTMLButtonElement>('btn-start');
+  start.disabled=true;
+  start.textContent='LOADING OUTPOST 13…';
+  menuMain.inert=true;
   try {
     game = new Game(canvas, { onPhaseChange, onGameOver });
+    await game.loadCourtyard();
     syncCareer();
     game.run();
+    menuMain.inert=false;
+    start.disabled=false;
+    start.textContent='START GAME';
   } catch (err) {
     showFatal(`Failed to start game: ${err instanceof Error ? err.message : String(err)}`);
     return;
@@ -89,12 +125,29 @@ function boot(): void {
   const operationBrief=$('brief').textContent!;
   mode.onchange=()=>{
     $('brief').textContent=({
+      plus:'New Game Plus · Start with an M4, 1,200 credits and ×1.25 mission XP. Expect 12% larger waves, 18% tougher infected and 8% faster pursuit.',
       siege:'Hold for 10 waves of reinforced assaults. Start with 2,000 points. Press B to build. Earn 250 bonus XP for victory.',
       nightmare:'65 starting HP. Faster infected, rolling blackouts and five seconds between waves. Earn 1.5× wave XP.',
       endless:'Survive as long as possible. Press B to build defenses anywhere on clear level ground.',
     } as Record<string,string>)[mode.value] ?? operationBrief;
   };
-  $('btn-start').addEventListener('click', () => game!.start(mode.value as Game['mode']));
+  const seed=$<HTMLInputElement>('run-seed');
+  seed.oninput=()=>seed.setCustomValidity('');
+  start.addEventListener('click',()=>{
+    let value:number|undefined;
+    try {value=parseSeed(seed.value);}
+    catch(error){
+      seed.setCustomValidity((error as Error).message);
+      seed.reportValidity();
+      return;
+    }
+    seed.blur();
+    const plus=mode.value==='plus';
+    game!.start(plus?'operation':mode.value as Game['mode'],value,plus);
+  });
+  for(const id of ['continue-run','load-death'])$(id).onclick=()=>game!.continueCampaign();
+  for(const id of ['btn-retry','btn-replay'])
+    $(id).addEventListener('click',()=>game!.start(game!.mode,game!.runSeed,game!.plus));
   $('btn-settings').addEventListener('click', () => setPanels('settings'));
   $('btn-controls').addEventListener('click', () => setPanels('controls'));
   $('btn-scores').addEventListener('click', () => {
@@ -125,6 +178,7 @@ function boot(): void {
   const gfx = $<HTMLSelectElement>('set-graphics');
   const volMaster = $<HTMLInputElement>('set-vol-master');
   const volMusic = $<HTMLInputElement>('set-vol-music');
+  const volAmbient = $<HTMLInputElement>('set-vol-ambient');
   const volSfx = $<HTMLInputElement>('set-vol-sfx');
   const grain = $<HTMLInputElement>('set-grain');
 
@@ -135,6 +189,7 @@ function boot(): void {
     gfx.value = s.graphics;
     volMaster.value = String(s.masterVolume);
     volMusic.value = String(s.musicVolume);
+    volAmbient.value = String(s.ambienceVolume);
     volSfx.value = String(s.sfxVolume);
     grain.checked = s.filmGrain;
   };
@@ -144,10 +199,11 @@ function boot(): void {
   gfx.addEventListener('change', () => { game!.settingsStoreSet('graphics', gfx.value as never); game!.applySettings(); });
   volMaster.addEventListener('input', () => { game!.settingsStoreSet('masterVolume', parseFloat(volMaster.value)); game!.applySettings(); });
   volMusic.addEventListener('input', () => { game!.settingsStoreSet('musicVolume', parseFloat(volMusic.value)); game!.applySettings(); });
+  volAmbient.addEventListener('input', () => { game!.settingsStoreSet('ambienceVolume',parseFloat(volAmbient.value)); game!.applySettings(); });
   volSfx.addEventListener('input', () => { game!.settingsStoreSet('sfxVolume', parseFloat(volSfx.value)); game!.applySettings(); });
   grain.addEventListener('change', () => { game!.settingsStoreSet('filmGrain', grain.checked); game!.applySettings(); });
 
-  for(const key of ['reducedMotion','reducedFlashes','largeReticle'] as const){
+  for(const key of ['nightMix','reducedMotion','reducedFlashes','largeReticle','dismemberment','distortion'] as const){
     const box=$<HTMLInputElement>(key);
     box.checked=game!.settings[key];
     box.onchange=()=>{

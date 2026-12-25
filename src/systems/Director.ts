@@ -13,8 +13,8 @@ export interface Situation {
 }
 
 export function waveSize(wave: number) {
-  if (wave <= 3) return [0,6,16,26][wave];
-  if (wave <= 10) return 26 + (wave-3)*7;
+  if (wave <= 3) return [0,8,14,22][wave];
+  if (wave <= 10) return Math.round(22+(wave-3)*53/7);
   if (wave <= 30) return 75 + (wave-10)*5;
   return 175 + (wave-30)*3;
 }
@@ -63,6 +63,7 @@ export function chooseApproach(sites: Approach[], player: SpawnDef, target: numb
 }
 
 export class Director {
+  constructor(private random = Math.random){}
   encounter: Encounter = 'Patrol';
   phase: Phase = 'quiet';
   pressure = 0;
@@ -82,7 +83,7 @@ export class Director {
   private pendingShot = false;
 
   start(wave:number, player:Situation) {
-    this.encounter = encounterFor(wave,this.encounter);
+    this.encounter = encounterFor(wave,this.encounter,this.random());
     this.wave = wave;
     this.elapsed = this.camp = this.reliefCooldown = this.injury = this.momentum = 0;
     this.shotCount = this.hitCount = 0;
@@ -92,7 +93,7 @@ export class Director {
     this.origin = {x:player.x,z:player.z};
     this.pressure = 0;
     if (wave <= 2) this.enter('build',5);
-    else this.enter('quiet', 2 + Math.random()*3);
+    else this.enter('quiet', 2 + this.random()*3);
   }
 
   shot() { this.shotCount++; this.pendingShot = true; }
@@ -129,9 +130,9 @@ export class Director {
     if (this.phaseTime < this.duration) return;
     switch (this.phase) {
       case 'quiet': this.enter('build',5); break;
-      case 'build': this.enter('assault',8+Math.random()*4); break;
-      case 'assault': this.enter('peak',4+Math.random()*3); break;
-      case 'peak': this.enter('recovery',this.pressure > 0.5 ? 8 : 4); break;
+      case 'build': this.enter('assault',8+this.random()*4); break;
+      case 'assault': this.enter('peak',4+this.random()*3); break;
+      case 'peak': this.enter('recovery',this.pressure > 0.5 ? 8 : this.wave>=10?3:4); break;
       case 'recovery': this.enter('build',4); break;
     }
   }

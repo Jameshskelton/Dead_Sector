@@ -82,7 +82,9 @@ it('heals the Matron only while nests remain and cleans up on reuse',()=>{
   horde.clearAll();
   expect(horde.fight.status).toBeNull();
   const reused=horde.spawn('shambler',0,0)!;
-  expect(reused.parts.root.children.length).toBeLessThan(13);
+  const fresh=horde.spawn('shambler',4,0)!;
+  expect(reused.parts.root.children.length).toBe(fresh.parts.root.children.length);
+  expect(reused.hasHelmet).toBe(false);
   expect(horde.fight.hitboxes()).toHaveLength(0);
 });
 

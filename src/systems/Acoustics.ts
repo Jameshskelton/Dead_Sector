@@ -1,0 +1,115 @@
+import {lanes,inTunnel,serviceLink} from '../world/Elevation';
+import type {Surface} from './Foley';
+
+type Room={floor:Surface; reflections:number; wind:number; plant:number; hiss:number; detail:string};
+const rooms:Record<string,Room>={
+  yard:{floor:'concrete',reflections:.045,wind:1,plant:0,hiss:0,detail:''},
+  garage:{floor:'metal',reflections:.14,wind:.64,plant:.32,hiss:0,detail:'pipe'},
+  roof:{floor:'metal',reflections:.024,wind:1.5,plant:0,hiss:0,detail:''},
+  ramp:{floor:'metal',reflections:.19,wind:.54,plant:.18,hiss:.16,detail:''},
+  research:{floor:'metal',reflections:.45,wind:.03,plant:.33,hiss:.72,detail:'drip'},
+  tunnel:{floor:'metal',reflections:.5,wind:.04,plant:.84,hiss:.22,detail:'pipe'},
+  ward:{floor:'tile',reflections:.31,wind:.09,plant:.1,hiss:.58,detail:'drip'},
+  lab:{floor:'tile',reflections:.24,wind:.1,plant:.43,hiss:.97,detail:'drip'},
+  armory:{floor:'metal',reflections:.21,wind:.14,plant:.22,hiss:.14,detail:'pipe'},
+  barracks:{floor:'wood',reflections:.108,wind:.21,plant:0,hiss:.091,detail:'pipe'},
+  bunker:{floor:'metal',reflections:.3,wind:.09,plant:.51,hiss:.13,detail:'pipe'},
+  annex:{floor:'metal',reflections:.26,wind:.04,plant:1.42,hiss:.51,detail:'pipe'}
+};
+
+export function acoustics(x:number,z:number):Room{
+  const link=serviceLink(x,z);
+  if(link)return link.id==='decon'?rooms.research:rooms.tunnel;
+  if(inTunnel(x,z))return x>0?rooms.research:rooms.tunnel;
+  for(const l of lanes)if(x>=l.left&&x<=l.right&&z>=l.north&&z<=l.south)
+    return l.height>0?rooms.roof:rooms.ramp;
+  if(x>=18&&x<=37&&z>=-34&&z<=-13)return rooms.ward;
+  if(x>=-39&&x<=-18&&z>=-24&&z<=-13)return rooms.garage;
+  if(Math.abs(x)<=14&&z>=-30&&z<=-12)return rooms.barracks;
+  if(Math.abs(z)<=8&&Math.abs(x)>=16&&Math.abs(x)<=38)return x>0?rooms.lab:rooms.armory;
+  if(x>=-34&&x<=-20&&z>=14&&z<=22)return rooms.annex;
+  if(Math.abs(x)<=14&&z>=12.5&&z<=30)return rooms.bunker;
+  return rooms.yard;
+}
+
+const layers=['wind','rain','hiss','plant','rotor','fire','drone'] as const;
+type Layer=typeof layers[number];
+
+// Pre-render periodic beds with a short wraparound splice to avoid loop clicks.
+export function texture(kind:Layer,length=4,rate=16000){
+  const samples=length*rate;
+  const out=new Float32Array(samples);
+  let low=0,slow=0,fast=0,seed=811+layers.indexOf(kind)*271;
+  const wave=(cycles:number)=>Math.sin(2*Math.PI*cycles);
+  for(let i=0;i<samples+800;i++){
+    const t=i/rate,n=((seed=Math.imul(seed,1664525)+1013904223>>>0)/2147483648)-1;
+    low+=.083*(n-low);slow+=.019*(n-slow);fast+=.54*(n-fast);
+    let v=0;
+    switch(kind){
+      case 'wind':v=(low-slow)*(.51+.25*wave(.25*t)+.12*wave(.75*t));break;
+      case 'rain':v=(fast-low)*.32+low*.29;break;
+      case 'hiss':v=(fast-low)*.14+.023*wave(891*t)*(.61+.39*wave(.5*t));break;
+      case 'plant':v=low*.31+.12*wave(59*t)+.063*wave(118*t+.061*wave(3*t))+.04*wave(177*t);break;
+      case 'rotor':v=(.51*low+.24*wave(47*t)+.092*wave(94*t))*(.62+.38*wave(12*t+.08*wave(.5*t)));break;
+      case 'fire':v=.51*low+.18*fast+(n>.991 ? 0.59:0);break;
+      case 'drone':v=.12*(wave(45*t)+wave(46.5*t))+.031*wave(91*t);break;
+    }
+    if(i<samples)out[i]=v;
+    else{
+      const j=i-samples;
+      out[j]=out[j]*j/800+v*(1-j/800);
+    }
+  }
+  return out;
+}
+
+export class Soundscape{
+  private levels=new Map<Layer,GainNode>();
+  private wet:GainNode;
+  private next=0;
+  private duckUntil=0;
+  constructor(private ctx:AudioContext,fx:GainNode,output:GainNode,ambience:GainNode,music:GainNode){
+    // One stereo impulse response shared by all world sounds. The dry path
+    // keeps the initial transient localizable even in a long concrete corridor.
+    const impulse=ctx.createBuffer(2,Math.ceil(ctx.sampleRate*.74),ctx.sampleRate);
+    for(let ch=0;ch<2;ch++){
+      const a=impulse.getChannelData(ch);
+      for(let i=Math.round(ctx.sampleRate*.014);i<a.length;i++)
+        a[i]=(Math.random()*2-1)*Math.exp(-6*i/a.length)*.021;
+      for(const ms of [22,49,87,131])a[Math.floor((ms+ch*4)*ctx.sampleRate/1000)]+=.46;
+    }
+    const echo=ctx.createConvolver();
+    echo.normalize=false;
+    echo.buffer=impulse;
+    const damp=ctx.createBiquadFilter();
+    damp.frequency.value=3600;
+    this.wet=ctx.createGain();
+    this.wet.gain.value=.04;
+    fx.connect(damp).connect(echo).connect(this.wet).connect(output);
+    for(const kind of layers){
+      const samples=texture(kind),buffer=ctx.createBuffer(1,samples.length,16000);
+      buffer.getChannelData(0).set(samples);
+      const src=ctx.createBufferSource();
+      const level=ctx.createGain();
+      level.gain.value=0;
+      this.levels.set(kind,level);
+      src.loop=true;src.buffer=buffer;
+      src.connect(level).connect(kind==='drone'?music:ambience);
+      src.start();
+    }
+  }
+  duck(){this.duckUntil=this.ctx.currentTime+.19;this.next=0;}
+  update(room:Room,weather:number,powered:boolean,rotor:number,fire:number,pressure:number){
+    const t=this.ctx.currentTime;
+    if(t<this.next)return;
+    this.next=t+.1;
+    const duck=t<this.duckUntil ? 0.56:1;
+    const levels:Record<Layer,number>={
+      wind:.215*room.wind,rain:weather*(.049+.184*room.wind),plant:room.plant*(powered ? 0.249:.041),
+      hiss:room.hiss*(powered ? 0.172:.086),fire:.156*fire,rotor:.38*rotor,drone:.127+.193*pressure,
+    };
+    for(const [kind,node] of this.levels)
+      node.gain.setTargetAtTime(levels[kind]*duck,t,duck<1 ? 0.048:.38);
+    this.wet.gain.setTargetAtTime(room.reflections,t,.12);
+  }
+}

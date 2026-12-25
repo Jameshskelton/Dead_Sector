@@ -1,28 +1,41 @@
+import {FieldSites} from './world/FieldSites';
+import {supplies,type Supply} from './systems/FieldPack';
+import {ImpactMarks} from './combat/Ballistics';
+import { rollStations,rollCover } from './world/RunLayout';
+import { LightBudget } from './render/LightBudget';
+import { TitleShot } from './render/TitleShot';
+import { Horde } from './render/Horde';
+import { Signal } from './render/Signal';
 import { Defenses, plans } from './systems/Defenses';
-export type GameMode = 'operation'|'endless'|'siege'|'nightmare';
-import { Operation } from './systems/Operation';
+import { GameSession, type GameMode } from './core/GameSession';
+export type {GameMode} from './core/GameSession';
+import { freshSeed } from './core/SeededRandom';
+import { FrameProfiler } from './core/FrameProfiler';
+import {Transmission} from './systems/Transmission';
+import {CampaignSave} from './core/CampaignSave';
+import { Operation,pad,chapters,chapter,objectives,recordings } from './systems/Operation';
 import { MissionMarkers } from './world/MissionMarkers';
-import { bossFor, patientZero } from './systems/Bosses';
 import { Destruction, distanceToBox } from './world/Destruction';
 import { UpgradePanel, type Choice } from './ui/UpgradePanel';
-import { Career, kits, RunSkills, skills, attachments, branches, type Skill, type Attachment, type Branch } from './systems/Progression';
+import { Career, kits, skills, attachments, branches, type Skill, type Attachment, type Branch } from './systems/Progression';
 import { spreadImpact } from './systems/BranchEffects';
 import type { Shot } from './entities/WeaponSystem';
-import { Director, waveSize, briefing, type Situation } from './systems/Director';
-import { Approaches } from './systems/Approaches';
+import { briefing, type Situation } from './systems/Director';
 import { PowerGrid, hospital, generator } from './systems/PowerGrid';
 import { FieldMap } from './ui/FieldMap';
 import { floorAt } from './world/Elevation';
-import { Storm } from './systems/Storm';
+import {dormantSite} from './world/DormantSite';
+import { Storm,stormLevel } from './systems/Storm';
 import { Brass } from './systems/Brass';
-import { composeWave } from './systems/Waves';
 import * as THREE from 'three';
 import type { Settings } from './core/Settings';
 import { SettingsStore, graphicsProfileFor } from './core/Settings';
 import { saveScore } from './core/Settings';
 import { InputState } from './core/Input';
-import { OUTPOST_13, type BarricadeDef, type DoorDef, type StationDef } from './world/MapData';
+import { links, OUTPOST_13, type BarricadeDef, type DoorDef, type StationDef } from './world/MapData';
 import { CollisionWorld, aabbFromWall, aabbFromDoor, aabbFromBarricade, type DynamicBox } from './world/Collision';
+import { loadCourtyard } from './world/Courtyard';
+import solids from './world/CourtSolids.json';
 import { buildMap, type BuiltMap } from './world/MapBuilder';
 import { NavigationGrid, BARRICADE_COST } from './systems/Navigation';
 import { AudioSystem } from './systems/Audio';
@@ -36,7 +49,6 @@ import { WEAPONS, REFORGE_TIERS } from './entities/weapons';
 
 export type GamePhase = 'choosing' | 'menu' | 'playing' | 'paused' | 'gameover';
 
-const SIM_DT = 1 / 60;
 const INTERMISSION = 12;
 const BARREL_ID_BASE = 1_000_000;
 const FLOW_RECOMPUTE_INTERVAL = 0.5;
@@ -84,10 +96,20 @@ export interface GameCallbacks {
 }
 
 export class Game {
+  private impacts=new ImpactMarks();
+  private lights=new LightBudget();
+  private titleShot=new TitleShot();
+  private horde=new Horde();
+  readonly signal=new Signal();
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   input = new InputState();
   audio = new AudioSystem();
+  private stepDistance=0;
+  private soundOccluded(pos:THREE.Vector3){
+    const p=this.player.camera.position;
+    return !this.collision.clearSegment(p.x,p.y,p.z,pos.x-p.x,pos.y+1-p.y,pos.z-p.z);
+  }
   hud: HUD;
   settings: Settings;
   private settingsStore = new SettingsStore();
@@ -96,13 +118,30 @@ export class Game {
   private canvas: HTMLCanvasElement;
   private builtMap: BuiltMap | null = null;
   private grid = new PowerGrid();
-  mode:GameMode='operation';
+  readonly campaign=new CampaignSave();
+  private attempt='';
+  private paid=0;
+  get plus(){return this.session.plus;}
+  private session=new GameSession('operation',0);
+  get mode(){return this.session.mode;}
+  get runSeed(){return this.session.seed;}
+  get operation(){return this.session.operation;}
+  get wave(){return this.session.wave;}
+  set wave(value:number){this.session.wave=value;}
   private defenses=new Defenses();
-  operation?:Operation;
   private markers = new MissionMarkers();
   private missionHud = document.getElementById('mission')!;
+  private signal=new Transmission();
+  private sites=new FieldSites();
+  private alarms=links.map(({x,n,s})=>{
+    const button=new THREE.Mesh(new THREE.BoxGeometry(.09,.19,.24),new THREE.MeshBasicMaterial());
+    button.position.set(x-1.21,1.34,(n+s)/2);
+    return {button,remaining:0,cooldown:0,pulse:0};
+  });
+  private packStatus=document.getElementById('pack-status')!;
   private fieldMap = new FieldMap();
   private storm!: Storm;
+  private beam=new THREE.Vector3();
   private brass: Brass;
   private moon: THREE.DirectionalLight | null = null;
   collision: CollisionWorld;
@@ -114,7 +153,6 @@ export class Game {
   powerups: PowerUpManager;
 
   points = 0;
-  wave = 0;
   kills = 0;
   headshots = 0;
   private creditsMult = 1;
@@ -122,29 +160,28 @@ export class Game {
   private reviveUsed = false;
   private doubleCreditsTimer = 0;
   private adrenalineTimer = 0;
-  private survivalSeconds = 0;
 
   private barricadeBoxes:BarricadeState[]=[];
   private barricades = new Map<string, BarricadeState>();
   private doors = new Map<string, DoorState>();
   private barrels: BarrelState[] = [];
+  private stations:StationDef[]=OUTPOST_13.stations;
+  private movable:{prop:BuiltMap['propColliders'][number];box:DynamicBox;barrel?:BarrelState}[]=[];
   private waveTimer = 0;
   private waveActive = false;
-  private director = new Director();
-  private approaches = new Approaches();
+  private get director(){return this.session.director;}
+  private get approaches(){return this.session.approaches;}
   private exits = 4;
   private spawnBudget = 0;
   private spawnTimer = 0;
-  private spawnQueue: string[] = [];
   private flowTimer = 0;
   private time = 0;
-  private fpsSamples: number[] = [];
+  private profiler=new FrameProfiler();
   private lastFrameTime = performance.now();
-  private accumulator = 0;
   private rafId = 0;
   private debugEnabled = false;
   private debugInvuln = false;
-  private perf = { sim: 0, visuals: 0, render: 0, simSteps: 0, player: 0, weapons: 0, zombies: 0, flow: 0, waves: 0, other: 0 };
+  private get perf(){return this.profiler.frame;}
   private destruction!: Destruction;
   private fixedCells!: Uint8Array;
   private spitProjectiles: Array<{ mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; active: boolean }> = [];
@@ -152,8 +189,7 @@ export class Game {
   private flickerBase = new Map<string, number>();
   readonly career = new Career();
   private panel = new UpgradePanel();
-  private build = new RunSkills();
-  private waveKills = 0;
+  private get build(){return this.session.build;}
   private crateTimer = 0;
 
   constructor(canvas: HTMLCanvasElement, callbacks: GameCallbacks) {
@@ -164,7 +200,7 @@ export class Game {
     const profile = graphicsProfileFor(this.settings.graphics);
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: profile.antialias,
+      antialias: false,
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, profile.pixelRatio));
@@ -172,7 +208,7 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
-    this.scene.add(this.markers,this.defenses);
+    this.scene.add(this.markers,this.defenses,this.horde,this.titleShot);
     this.hud = new HUD();
     this.collision = new CollisionWorld();
     this.nav = new NavigationGrid(OUTPOST_13.perimeter.minX - 10, OUTPOST_13.perimeter.minZ - 10, OUTPOST_13.perimeter.maxX + 10, OUTPOST_13.perimeter.maxZ + 10);
@@ -182,11 +218,16 @@ export class Game {
     this.scene.add(this.player.camera);
     this.brass = new Brass(this.scene);
     this.particles = new ParticleSystem(this.scene, profile.maxParticles);
-    this.powerups = new PowerUpManager(this.scene);
+    this.powerups = new PowerUpManager(this.scene,this.nav,this.collision,()=>this.session.random.drops());
 
     this.weapons = new WeaponSystem({
       onHit: (id, dmg, isHead, point, shot) => this.handleHit(id, dmg, isHead, point, false, shot),
-      onFire: (soundId, origin) => { this.director.shot(); this.audio.play(soundId, { pos: origin }); },
+      onFire: (soundId,_origin,_dir,id) => {
+        this.director.shot();
+        const heavy=id==='shotgun'||id==='lmg'||id==='hammer'||id==='marksman';
+        this.zombies.noise(this.player.position,id==='m9'?'pistol':heavy?'heavy':'gun',this.collision);
+        this.audio.play(id==='hammer'||id==='viper'?id:soundId);
+      },
       onMuzzleFlash: (origin, fwd, color) => {
         if(this.settings.reducedFlashes) return;
         this.particles.muzzleFlash(
@@ -196,21 +237,29 @@ export class Game {
       },
       onTracer: (from, to, color) => this.particles.tracer(from.x, from.y, from.z, to.x, to.y, to.z, color),
       onShell: (pos, vel) => this.brass.eject(pos, vel),
-      onCoverHit: (id,dmg) => this.destruction.hit(id,dmg),
-      onWallImpact: (point, normal) => {
+      onCoverHit: (id,dmg) => {
+        if(this.barricades.has(id))this.handleBarricadeBreak(id,dmg);
+        else this.destruction.hit(id,dmg);
+      },
+      onWallImpact: (point, normal, permanent) => {
+        if(permanent)this.impacts.addMark(point,normal);
         this.particles.impactSparks(point.x, point.y, point.z, normal.x, normal.y, normal.z);
         this.audio.play('impact', { pos: point, volume: 0.35 });
       },
-      onMeleeSwing: () => this.audio.play('melee'),
-      onMeleeHit: (id, dmg) => this.handleHit(id, dmg, false, this.player.camera.getWorldPosition(new THREE.Vector3()), true),
+      onMeleeSwing: () => {
+        this.zombies.noise(this.player.position,'knife',this.collision);
+        this.audio.play('melee');
+      },
+      onMeleeHit: (id,dmg,shot) => this.handleHit(id,dmg,false,shot.point!,true,shot),
       onGrenade: (pos) => this.explodeGrenade(pos),
       onEmptyClick: () => this.audio.play('empty'),
       onReloadStart: () => this.audio.play('reload', { volume: 0.8 }),
+      onReloadAction: action=>this.audio.play(action),
       onShotgunEmpty: () => this.audio.play('empty', { volume: 0.5 }),
-    });
+    },()=>this.session.random.weapons());
 
     this.zombies = new ZombieSystem({
-      onAttackPlayer: (_zid, dmg, fx, fz) => this.handleZombieAttack(dmg, fx, fz),
+      onAttackPlayer: (_zid, dmg, fx, fz,bite) => this.handleZombieAttack(dmg, fx, fz,bite),
       onZombieKilled: (_id, wasHead, isMelee, pos, type) => this.handleZombieKilled(type, wasHead, isMelee, pos),
       onBreakBarricade: (bid, dmg) => this.handleBarricadeBreak(bid, dmg),
       onLink: (p,z) => this.particles.tracer(p.x,p.y+0.8,p.z,z.x,z.y+1.4,z.z,0xdf75ff),
@@ -222,19 +271,30 @@ export class Game {
         }
       },
       onSpit: (from, to) => this.spawnSpit(from, to),
-      onGroan: (pos) => this.audio.play('groan', { pos, volume: 0.45 }),
-      onFootstep: (pos, sprint) => this.audio.play('zombie_footstep', { pos, volume: sprint ? 0.28 : 0.14 }),
+      onGroan: (pos,type) => {
+        if(pos.distanceToSquared(this.player.position)>34*34)return;
+        const heavy=type==='brute'||type==='boss';
+        this.audio.play('groan',{pos,volume:heavy ? 0.97:.64,rate:heavy ? 0.68:type==='runner'?1.32:1,blocked:this.soundOccluded(pos)});
+      },
+      onFootstep: (pos,sprint)=>{
+        const dx=pos.x-this.player.x,dz=pos.z-this.player.z;
+        if(dx*dx+dz*dz>22*22) return;
+        const behind=dx*Math.sin(this.player.yaw)+dz*Math.cos(this.player.yaw)>0;
+        this.audio.play('zombie_footstep',{pos,volume:(sprint ? 0.93:.72)*(behind?1.36:1),
+          rate:sprint?1.12:.83,blocked:this.soundOccluded(pos)});
+      },
       onBurn: pos => this.particles.impactSparks(pos.x,pos.y+1,pos.z,0,1,0),
       onScream: (pos) => {
         this.audio.play('scream', { pos });
         this.hud.showKillfeed('SCREAMER!', '#ff8844');
       },
-    }, this.scene);
+    }, this.scene,()=>this.session.random.zombies());
 
+    this.scene.add(this.impacts);
     this.buildWorld();
     this.applyGraphicsPreset();
     this.applyComfort();
-    this.audio.setVolumes(this.settings.masterVolume,this.settings.musicVolume,this.settings.sfxVolume);
+    this.audio.setVolumes(this.settings.masterVolume,this.settings.musicVolume,this.settings.sfxVolume,this.settings.ambienceVolume,this.settings.nightMix);
     this.setupInput();
     this.resize();
     window.addEventListener('resize', this.resize);
@@ -242,8 +302,15 @@ export class Game {
 
   // --- World construction ----------------------------------------------------
 
+  private updateCourt?: Awaited<ReturnType<typeof loadCourtyard>>;
+
+  async loadCourtyard(){
+    this.updateCourt=await loadCourtyard(this.scene);
+  }
+
   private buildWorld(): void {
     const map = OUTPOST_13;
+    this.scene.add(this.signal.figure.root,this.sites,...this.alarms.map(a=>a.button));
     this.builtMap = buildMap(this.scene, map);
 
     // Base night lighting: cool hemisphere fill + directional moonlight w/ shadows.
@@ -272,20 +339,20 @@ export class Game {
     });
     for (const w of map.walls) {
       if (w.breach) {
-        this.destruction.add(w.breach,aabbFromWall(w),this.builtMap.panels.get(w.breach)!,280);
+        this.destruction.add(w.breach,{...aabbFromWall(w),material:'metal'},this.builtMap.panels.get(w.breach)!,280);
         continue;
       }
-      this.collision.addStatic(aabbFromWall(w));
+      this.collision.addStatic({...aabbFromWall(w),material:w.mat==='metal'?'metal':'masonry'});
       if ((w.y ?? 0) < 2) this.nav.markSolid(aabbFromWall(w));
     }
     for (const d of map.doors) {
       const box = aabbFromDoor(d);
-      this.collision.addDynamic({ ...box, id: d.id, active: true });
+      this.collision.addDynamic({ ...box, id: d.id, active: true,material:'metal' });
       this.doors.set(d.id, { def: d, unlocked: false });
     }
     for (const b of map.barricades) {
       const box = aabbFromBarricade(b);
-      this.collision.addDynamic({ ...box, id: b.id, active: true, breakable:true });
+      this.collision.addDynamic({ ...box, id: b.id, active: true, breakable:true,material:'wood' });
       this.nav.markCost(box, BARRICADE_COST);
       const state={id:b.id,box:this.collision.dynamicBox(b.id)!,def:b,hp:b.maxHp,maxHp:b.maxHp,alive:true};
       this.barricades.set(b.id,state);
@@ -300,17 +367,27 @@ export class Game {
       const hz = s * p.hx + c * p.hz;
       const box = { minX: p.x - hx, maxX: p.x + hx, minZ: p.z - hz, maxZ: p.z + hz, minY: 0, maxY: p.top ?? 3 };
       if (p.cover) {
-        this.destruction.add('cover_'+p.x+'_'+p.z,box,p.cover,p.hx<1 ? 100 : 180);
+        const id='cover_'+this.movable.length;
+        this.destruction.add(id,{...box,material:p.wood?'wood':'masonry'},p.cover,p.hx<1 ? 100 : 180);
+        this.movable.push({prop:p,box:this.collision.dynamicBox(id)!});
         continue;
       }
       if (p.barrel) {
         const id = BARREL_ID_BASE + this.barrels.length;
-        this.barrels.push({id, mesh:p.barrel, pos:new THREE.Vector3(p.x,0.5,p.z), alive:true});
-        this.collision.addDynamic({...box, id:String(id), active:true, separateHitbox:true});
+        const barrel={id,mesh:p.barrel,pos:new THREE.Vector3(p.x,.5,p.z),alive:true};
+        this.barrels.push(barrel);
+        const dynamic={...box,id:String(id),active:true,separateHitbox:true};
+        this.collision.addDynamic(dynamic);
+        this.movable.push({prop:p,box:dynamic,barrel});
       } else {
         this.collision.addStatic(box);
         this.nav.markSolid(box);
       }
+    }
+    for(const box of solids){
+      this.collision.addStatic(box);
+      if(box.minY<1.8)this.nav.markSolid(box);
+      if(box.minY>2.9)this.builtMap.roofs.push([box.minX,box.minZ,box.maxX,box.maxZ]);
     }
     this.fixedCells = this.nav.blocked.slice();
     this.refreshGeometry();
@@ -355,7 +432,8 @@ export class Game {
     const p = graphicsProfileFor(this.settings.graphics);
     this.renderer.shadowMap.enabled = p.shadowsEnabled;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, p.pixelRatio));
-    this.storm.configure(p.fogDensity, p.shadowsEnabled);
+    this.storm.configure(p.fogDensity,p.shadowsEnabled,
+      {low:0.25,medium:0.5,high:0.8,ultra:1}[this.settings.graphics]);
     this.scene.fog = new THREE.FogExp2(0x0a0d12, p.fogDensity);
     if (this.moon) {
       const size = p.shadowsEnabled ? p.shadowMapSize : 512;
@@ -366,6 +444,7 @@ export class Game {
     this.particles.setDecalCap(p.bloodDecalCap);
     this.zombies.setAnimDistance(p.zombieAnimDistance);
     this.hud.setDebugVisible(this.debugEnabled);
+    this.signal.resize(window.innerWidth,window.innerHeight,this.settings.graphics);
     this.appliedGraphics=this.settings.graphics;
   }
 
@@ -374,6 +453,7 @@ export class Game {
     const {reducedMotion,reducedFlashes,largeReticle,filmGrain}=this.settings;
     this.player.reducedMotion=reducedMotion;
     this.particles.reducedFlashes=reducedFlashes;
+    this.zombies.dismemberment=this.settings.dismemberment;
     document.body.classList.toggle('grain',filmGrain);
     document.body.classList.toggle('steady',reducedMotion);
     document.body.classList.toggle('dim-flashes',reducedFlashes);
@@ -395,6 +475,7 @@ export class Game {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setSize(w, h);
+    this.signal.resize(w,h,this.settings.graphics);
     this.player.camera.aspect = w / h;
     this.player.camera.updateProjectionMatrix();
   };
@@ -405,8 +486,8 @@ export class Game {
   }
 
   /** QA: frame timing split (sim / visuals / render, ms). */
-  debugPerf(): { sim: number; visuals: number; render: number; steps: number; player: number; weapons: number; zombies: number; flow: number; waves: number; other: number } {
-    return { sim: this.perf.sim, visuals: this.perf.visuals, render: this.perf.render, steps: this.perf.simSteps, player: this.perf.player, weapons: this.perf.weapons, zombies: this.perf.zombies, flow: this.perf.flow, waves: this.perf.waves, other: this.perf.other };
+  debugPerf(){
+    return {...this.perf,seed:this.runSeed,window:this.profiler.summary()};
   }
 
   /** QA: camera world position + orientation (for screenshot diagnostics). */
@@ -432,16 +513,32 @@ export class Game {
 
   // --- Lifecycle ---------------------------------------------------------------
 
-  start(mode:GameMode='operation'): void {
-    this.mode=mode;
+  start(mode:GameMode='operation',seed=freshSeed(this.runSeed),plus=false): void {
+    this.attempt=Date.now()+'-'+Math.random();
+    this.paid=0;
+    this.session=new GameSession(mode,seed,plus&&mode==='operation'&&this.campaign.unlocked);
+    this.signal.reset();
+    this.sites.reset(!!this.session.pack,this.session.random.loot);
+    this.packStatus.textContent='';
+    this.player.wounded=false;
+    this.profiler=new FrameProfiler();
+    this.time=this.flowTimer=0;
+    this.debugInvuln=false;
     const campaign=mode==='operation';
     this.defenses.reset();
-    this.operation = campaign ? new Operation() : undefined;
     this.markers.visible = campaign;
     this.markers.track();
     this.missionHud.textContent='';
+    this.audio.stop();
     this.audio.init();
+    this.stepDistance=0;
     this.resetRun();
+    if(this.plus){
+      this.weapons.addWeapon('m4');
+      this.points=1200;
+      this.operation!.multiplier=1.25;
+    }
+    this.lastFrameTime=performance.now();
     this.phase = 'playing';
     this.callbacks.onPhaseChange(this.phase);
     try {
@@ -451,27 +548,53 @@ export class Game {
       /* pointer lock unavailable (headless / unsupported) — keyboard/mouse still work */
     }
     this.audio.play('wave_start', { volume: 0.6 });
-    this.hud.showWaveBanner('GET READY');
+    this.hud.showWaveBanner('GET READY',`Seed ${this.runSeed} · Hold M to scout`);
     this.hud.setHudVisible(true);
     this.waveTimer = 3;
     this.waveActive = false;
-    this.survivalSeconds = 0;
+  }
+
+  private rollLayout(){
+    const random=this.session.random.layout;
+    this.stations=rollStations(random);
+    for(const st of this.stations){
+      if(st.type!=='wallbuy')continue;
+      const group=this.builtMap!.stationGroups.get(st.id)!;
+      group.position.set(st.x,0,st.z);
+      group.rotation.y=st.rot;
+    }
+    // Restore the immutable footprint before planning, ignoring the previous run.
+    this.nav.blocked.set(this.fixedCells);
+    for(const w of OUTPOST_13.walls)if(w.breach)this.nav.markSolid(aabbFromWall(w));
+    for(const door of OUTPOST_13.doors)this.nav.markSolid(aabbFromDoor(door));
+    const layout=rollCover(this.nav,this.movable.map(({prop,barrel})=>({
+      hx:prop.hx,hz:prop.hz,barrel:!!barrel
+    })),this.stations,random,this.session.pack?this.sites.cases:[]);
+    this.movable.forEach(({prop,box,barrel},i)=>{
+      const spot=layout[i];
+      prop.x=spot.x;prop.z=spot.z;prop.rot=spot.rot;
+      const mesh=(prop.cover??prop.barrel)!;
+      mesh.position.set(spot.x,0,spot.z);
+      mesh.rotation.y=spot.rot;
+      barrel?.pos.set(spot.x,.5,spot.z);
+      Object.assign(box,spot.box);
+    });
+    this.collision.reindexDynamics();
+    this.refreshGeometry();
   }
 
   private resetRun(): void {
     this.panel.close();
+    this.input.setEnabled(false);
     this.input.setEnabled(true);
     this.input.endFrame();
-    this.build = new RunSkills();
-    this.waveKills = 0;
-    this.director = new Director();
     this.exits = 4;
     this.grid.reset();
+    for(const a of this.alarms)a.cooldown=a.remaining=a.pulse=0;
     this.setGridLighting();
     this.storm.reset();
     this.brass.reset();
     this.points = this.mode==='siege'?2000:0;
-    this.wave = 0;
     this.kills = 0;
     this.headshots = 0;
     this.creditsMult = 1;
@@ -481,7 +604,6 @@ export class Game {
     this.adrenalineTimer = 0;
     this.waveActive = false;
     this.spawnBudget = 0;
-    this.spawnQueue = [];
     this.spawnTimer = 0;
     this.crateTimer = 0;
 
@@ -497,11 +619,13 @@ export class Game {
     this.weapons.reloadSpeedMult = 1;
     this.weapons.fireRateMult = 1;
     this.weapons.damageMult = 1;
-    this.zombies.clearAll();
+    this.zombies.resetRun();
     this.powerups.clear();
     for (const sp of this.spitProjectiles) sp.active = sp.mesh.visible = false;
+    this.impacts.reset();
     this.destruction.reset();
     this.hud.setBoss(null);
+    this.hud.showGrab(null);
 
     for (const b of this.barrels) this.setBarrelActive(b,true);
     // Reset barricades
@@ -525,13 +649,12 @@ export class Game {
       const mesh = this.builtMap!.doorMeshes.get(id);
       if (mesh) {
         mesh.visible = true;
-        mesh.position.x = d.def.x;
+        mesh.position.y = 0;
+        mesh.scale.y=1;
         mesh.rotation.set(0, 0, 0);
       }
     }
-    this.refreshGeometry();
-
-
+    this.rollLayout();
 
     this.hud.setPerks([]);
     this.hud.setPowerUps([]);
@@ -540,6 +663,7 @@ export class Game {
     this.hud.setPoints(this.points);
     this.hud.setHealth(this.player.health, this.player.maxHealth);
     this.hud.setWeapon(this.weapons.snapshot());
+    this.hud.setStamina(this.player.staminaFraction,this.player.winded);
     this.hud.setGrenades(this.player.grenades);
     this.hud.setPrompt(null);
     this.hud.showRevive(null);
@@ -555,6 +679,7 @@ export class Game {
     if (gun?.branch) summary.unshift(branches[gun.branch].name+' — '+branches[gun.branch].detail);
     document.getElementById('build-summary')!.textContent = summary.join('\n');
     this.phase = 'paused';
+    this.audio.pause(true);
     this.callbacks.onPhaseChange(this.phase);
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
   }
@@ -562,6 +687,7 @@ export class Game {
   resume(): void {
     if (this.phase !== 'paused') return;
     this.input.setEnabled(true);
+    this.audio.pause(false);
     this.phase = 'playing';
     this.callbacks.onPhaseChange(this.phase);
     try {
@@ -572,12 +698,93 @@ export class Game {
     }
   }
 
+  checkpointData(){
+    const p=this.player;
+    const random=Object.entries(this.session.random).map(([name,r])=>[name,r.state()] as const);
+    return {
+      attempt:this.attempt,paid:this.paid,plus:this.plus,seed:this.runSeed,wave:this.wave,
+      points:this.points,kills:this.kills,headshots:this.headshots,elapsed:this.session.elapsed,
+      op:{...this.operation!},pack:this.session.pack!.snapshot(),grid:this.grid.snapshot(),
+      player:{x:p.x,z:p.z,yaw:p.yaw,pitch:p.pitch,health:p.health,max:p.maxHealth,grenades:p.grenades},
+      guns:this.weapons.loadout(),perks:[...this.perksOwned],revived:this.reviveUsed,
+      ranks:this.build.entries(),buildKills:this.build.kills,crate:this.crateTimer,
+      doors:[...this.doors].filter(([,d])=>d.unlocked).map(([id])=>id),
+      boards:[...this.barricades.values()].map(b=>b.hp),barrels:this.barrels.map(b=>b.alive),
+      cover:this.destruction.snapshot(),units:this.defenses.snapshot(),
+      cases:this.sites.cases.map(c=>c.items),encounter:this.director.encounter,random
+    };
+  }
+
+  private saveCheckpoint(){
+    if(!this.operation||this.waveActive||!this.wave||this.player.dead||this.phase!=='playing')return;
+    const persisted=this.campaign.write(this.checkpointData());
+    this.hud.showKillfeed(persisted?'CHECKPOINT SAVED · W'+this.wave:'CHECKPOINT IN MEMORY ONLY','#95e4ce');
+  }
+
+  continueCampaign(){
+    const s=this.campaign.read();
+    if(!s)return false;
+    this.start('operation',s.seed,s.plus);
+    this.attempt=s.attempt;
+    this.paid=s.paid;
+    this.wave=s.wave;
+    this.waveTimer=INTERMISSION;
+    this.session.elapsed=s.elapsed;
+    this.director.encounter=s.encounter;
+    this.points=s.points;
+    this.kills=s.kills;
+    this.headshots=s.headshots;
+    Object.assign(this.operation!,s.op);
+    Object.assign(this.session.pack!,s.pack);
+    Object.assign(this.grid,s.grid);
+    this.setGridLighting();
+    for(const perk of s.perks){this.perksOwned.add(perk);this.applyPerk(perk);}
+    for(const [id,n] of s.ranks)for(let i=0;i<n;i++)this.build.take(id);
+    this.build.kills=s.buildKills;
+    this.reviveUsed=s.revived;
+    this.crateTimer=s.crate;
+    this.weapons.restoreLoadout(s.guns);
+    this.refreshBuild();
+    const p=s.player;
+    this.player.position.set(p.x,floorAt(p.x,p.z),p.z);
+    this.player.yaw=p.yaw;
+    this.player.pitch=p.pitch;
+    this.player.setMaxHealth(p.max);
+    this.player.health=p.health;
+    this.player.grenades=p.grenades;
+    this.sites.cases.forEach((c,i)=>{
+      c.items=s.cases[i];
+      c.lid.rotation.x=c.items.length?0:-1.75;
+      c.tag.visible=!!c.items.length;
+    });
+    for(const id of s.doors){
+      this.doors.get(id)!.unlocked=true;
+      this.collision.setDynamicActive(id,false);
+      this.builtMap!.doorMeshes.get(id)!.visible=false;
+    }
+    this.barrels.forEach((b,i)=>this.setBarrelActive(b,s.barrels[i]));
+    [...this.barricades.values()].forEach((b,i)=>{
+      b.hp=s.boards[i];
+      b.alive=b.hp>0;
+      this.collision.setDynamicActive(b.id,b.alive);
+      this.builtMap!.barricadeMeshes.get(b.id)!.visible=b.alive;
+    });
+    this.destruction.restore(s.cover);
+    this.defenses.restore(s.units);
+    this.refreshGeometry();
+    for(const [name,value] of s.random)this.session.random[name as keyof typeof this.session.random].restore(value);
+    this.hud.setWave(s.wave);
+    this.hud.showWaveBanner('CHECKPOINT · '+s.wave,chapters[chapter(s.wave)][0]);
+    return true;
+  }
+
   restart(): void {
-    this.start(this.mode);
+    this.start(this.mode,undefined,this.plus);
   }
 
   quitToMenu(): void {
     this.phase = 'menu';
+    this.audio.stop();
     this.callbacks.onPhaseChange(this.phase);
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
     this.zombies.clearAll();
@@ -588,20 +795,22 @@ export class Game {
   private gameOver(escaped=false): void {
     if (this.phase==='gameover') return;
     const pool=this.operation?.payout ?? 0;
-    const banked=escaped ? pool : Math.floor(pool/2);
+    const banked=Math.max(0,(escaped?pool:Math.floor(pool/2))-this.paid);
+    if(this.operation)this.campaign.finish(this.operation.ending(escaped),this.attempt,this.paid+banked);
     if (banked) this.career.bank(banked);
     this.phase = 'gameover';
+    this.audio.stop();
     this.callbacks.onPhaseChange(this.phase);
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
     this.hud.setPrompt(null);
     this.hud.showRevive(null);
     const stats = {
-      escaped,banked,lost:pool-banked,
+      escaped,banked,lost:Math.max(0,pool-this.paid-banked),
       wave: this.wave,
       kills: this.kills,
       headshots: this.headshots,
       points: this.points,
-      duration: this.survivalSeconds,
+      duration: this.session.elapsed,
     };
     saveScore({
       wave: stats.wave, kills: stats.kills, headshots: stats.headshots,
@@ -612,68 +821,77 @@ export class Game {
 
   // --- Main loop ---------------------------------------------------------------
 
+  private tick=(dt:number)=>{
+    this.update(dt);
+    return this.phase==='playing';
+  };
+
   run(): void {
     const loop = (): void => {
       this.rafId = requestAnimationFrame(loop);
       const now = performance.now();
-      let frameDt = (now - this.lastFrameTime) / 1000;
+      const rawMs=now-this.lastFrameTime;
+      const frameDt=Math.min(.25,rawMs/1000);
+      const playing=this.phase==='playing';
+      const clock=this.session.clock;
+      this.profiler.begin();
       this.lastFrameTime = now;
-      if (frameDt > 0.25) frameDt = 0.25;
-
-      this.trackFps(frameDt);
 
       let t0 = performance.now();
-      let steps = 0;
-      if (this.phase === 'playing') {
-        this.accumulator += frameDt;
-        while (this.phase === 'playing' && this.accumulator >= SIM_DT && steps < 5) {
-          this.update(SIM_DT);
-          this.accumulator -= SIM_DT;
-          steps++;
-        }
-        if (steps === 5) this.accumulator = 0;
+      if(playing){
+        clock.advance(rawMs,this.tick);
+        this.perf.steps=clock.steps;
       }
       this.perf.sim = performance.now() - t0;
-      this.perf.simSteps = steps;
       t0 = performance.now();
       this.updateVisuals(frameDt);
       this.perf.visuals = performance.now() - t0;
       t0 = performance.now();
-      this.renderer.render(this.scene, this.player.camera);
+      const menu=this.phase==='menu';
+      this.titleShot.visible=menu;
+      this.player.camera.visible=!menu;
+      const camera=menu?this.titleShot.frame(this.player.camera.aspect,this.settings.reducedMotion?0:frameDt):this.player.camera;
+      this.horde.prepare(this.zombies.actors,camera);
+      try {
+        this.lights.prepare(this.scene,camera,this.settings.graphics);
+        this.signal.draw(this.renderer,this.scene,camera,this.settings,
+          this.phase==='playing'||menu?frameDt:0,menu?1:this.player.health/this.player.maxHealth);
+      } finally {
+        this.lights.restore();
+        this.horde.restore();
+      }
       this.perf.render = performance.now() - t0;
+      if(playing && this.profiler.record(rawMs,clock.droppedMs) && this.debugEnabled) this.updateDebug();
     };
     loop();
   }
 
-  private trackFps(dt: number): void {
-    if(!this.debugEnabled) return;
-    this.fpsSamples.push(dt);
-    if (this.fpsSamples.length === 15) {
-      const avg = this.fpsSamples.reduce((a, b) => a + b, 0) / this.fpsSamples.length;
-      this.fpsSamples.length=0;
-      const info = this.renderer.info;
-      this.hud.updateDebug({
-        fps: 1 / avg,
-        frameMs: avg * 1000,
-        zombieCount: this.zombies.activeCount,
-        drawCalls: info.render.calls,
-        triangles: info.render.triangles,
-        particles: this.particles.activeParticleCount,
-        director: this.waveActive ? this.director : undefined,
-      });
-    }
+  private updateDebug(){
+    const {calls,triangles}=this.getRenderInfo();
+    this.hud.updateDebug({
+      senses:this.zombies.senses(),seed:this.runSeed,profile:this.profiler.summary(),
+      raster:this.signal.buffer.width+"×"+this.signal.buffer.height,
+      zombieCount:this.zombies.activeCount,drawCalls:calls,triangles,
+      particles:this.particles.activeParticleCount,
+      director:this.waveActive?this.director:undefined,
+    });
   }
 
   private updateVisuals(dt: number): void {
     const activeDt = this.phase === 'playing' ? dt : 0;
     const weather = this.waveActive ? this.director.weather : 0;
-    const blackout = this.director.encounter === 'Blackout' ? weather : 0;
+    const blackout = Math.max(this.signal.dim,this.director.encounter === 'Blackout' ? weather : 0);
+    this.updateCourt?.(activeDt,this.settings.reducedMotion,this.settings.reducedFlashes,blackout,this.grid.online);
     this.storm.update(activeDt, this.wave);
+    const beacon=this.builtMap!.expansion.beacon;
+    const pickup=this.operation?.extraction;
+    beacon.intensity=pickup==='approach'||pickup==='assault'?
+      (this.settings.reducedFlashes?14:14+4*Math.sin(this.time*2)):0;
     if (this.moon) this.moon.intensity *= 1 - blackout * 0.76;
     if (this.director.encounter === 'Whiteout' && this.scene.fog instanceof THREE.FogExp2)
       this.scene.fog.density += weather * 0.044;
     this.fieldMap.update(this.player.x,this.player.z,this.player.yaw,this.grid,
-      this.phase === 'playing' && this.input.isDown('KeyM'), id => this.collision.dynamicBox(id)?.active ?? false,this.operation?.target(this.wave));
+      this.phase === 'playing' && this.input.isDown('KeyM'), id => this.collision.dynamicBox(id)?.active ?? false,this.operation?.target(this.wave),this.stations,this.powerups.pickups,this.sites.cases);
     this.destruction.update(activeDt);
     this.brass.update(activeDt);
     this.time += activeDt;
@@ -690,13 +908,51 @@ export class Game {
     }
     this.particles.update(dt);
     this.hud.update(dt);
-    this.audio.update(dt, this.player.health);
+    if(activeDt>0)this.audio.update(activeDt,this.player.health,{
+      weather:this.storm.intensity,powered:this.grid.online&&blackout<.5,
+      pickup:pickup==='assault'?1-.86*this.operation!.remaining/90:0
+    });
   }
 
   // --- Core update --------------------------------------------------------------
 
   private update(dt: number): void {
-    this.survivalSeconds += dt;
+    this.session.elapsed += dt;
+    if(this.operation){
+      const event=this.signal.update(dt,this.player.camera,this.collision);
+      if(event){
+        this.broadcast(event.line);
+        if(event.point)this.zombies.noise(event.point,'generator',this.collision);
+        if(event.cue!=='radio')this.audio.play(event.cue,{pos:event.point});
+      }
+      if(this.operation.zeroDead && this.operation.extraction==='approach' &&
+        Math.hypot(this.player.x-pad.x,this.player.z-pad.z)<2.1){
+        if(this.input.pressed('KeyY'))this.operation.choice='ashes';
+        if(this.input.pressed('KeyU')&&this.operation.tapes.length===3)this.operation.choice='silence';
+        if(this.input.pressed('KeyP'))this.operation.choice='carrier';
+      }
+    }
+    for(const [id,d] of this.doors){
+      if(!d.unlocked)continue;
+      const door=this.builtMap!.doorMeshes.get(id)!;
+      if(!door.visible)continue;
+      door.scale.y=Math.max(.001,door.scale.y-dt*3.6);
+      door.position.y=d.def.h*(1-door.scale.y);
+      door.visible=door.scale.y>.001;
+    }
+    for(const a of this.alarms){
+      a.cooldown=Math.max(0,a.cooldown-dt);
+      if(!this.grid.online)a.remaining=0;
+      if(a.remaining>0){
+        if((a.pulse-=dt)<=0){
+          a.pulse=1.5;
+          this.audio.play('alarm',{pos:a.button.position});
+          this.zombies.noise(a.button.position,'generator',this.collision);
+        }
+        a.remaining=Math.max(0,a.remaining-dt);
+      }
+      a.button.material.color.setHex(a.remaining?0xffb03e:!this.grid.online||a.cooldown?0xaf3324:0x7affe2);
+    }
     this.flowTimer += dt;
     if (this.crateTimer>0 && (this.crateTimer-=dt)<=0) this.resolveMysteryCrate();
     if (this.doubleCreditsTimer>0 && (this.doubleCreditsTimer-=dt)<=0) this.creditsMult=1;
@@ -707,26 +963,71 @@ export class Game {
 
     if (this.input.pressed('KeyT')) this.storm.toggle();
     this.handleDebugKeys();
+    const pack=this.session.pack;
+    if(pack){
+      if(this.input.pressed('KeyI')&&!this.zombies.grab.actor){
+        this.openChoice();
+        this.showPack();
+        return;
+      }
+      pack.tick(dt,this.player);
+      this.player.wounded=pack.bleeding||pack.infected;
+      this.player.speedMult*=pack.speed;
+      const line='[I] '+pack.used+'/'+pack.capacity+' · '+pack.condition;
+      if(this.packStatus.textContent!==line){
+        this.packStatus.textContent=line;
+        this.packStatus.classList.toggle('hurt',pack.condition!=='STABLE');
+      }
+    }
 
     let t = performance.now();
     // Player
-    this.player.update(dt, this.input, this.collision);
+    const prevX=this.player.x,prevZ=this.player.z,ground=this.player.grounded;
+    const grab=this.zombies.grab;
+    if(grab.held && (this.input.isDown('KeyE')||this.input.pressed('KeyE')) && this.player.spendStamina(20)){
+      this.zombies.shove(this.player.x,this.player.z);
+      this.audio.play('melee');
+      this.hud.showKillfeed('SHOVED FREE','#98e7c7');
+    }
+    this.player.update(dt,this.input,this.collision,grab.held);
+    this.audio.follow(this.player.camera);
+    if(this.player.grounded){
+      const stride=this.player.isSprinting?2.04:this.player.isCrouching?1.21:1.64;
+      this.stepDistance+=Math.hypot(this.player.x-prevX,this.player.z-prevZ);
+      if(!ground||this.stepDistance>=stride){
+        const sound=!ground?'landing':this.player.isCrouching?'crouch':this.player.isSprinting?'sprint':'walk';
+        this.zombies.noise(this.player.position,sound,this.collision);
+        this.audio.play('footstep',{volume:!ground?1.33:this.player.isCrouching ? 0.23:this.player.isSprinting ? 0.95:.62,
+          rate:!ground ? 0.72:this.player.isSprinting?1.08:1});
+        this.stepDistance=ground?this.stepDistance%stride:0;
+      }
+    }
     if (this.debugInvuln) this.player.invulnerable = true;
-    this.perf.player = performance.now() - t;
+    this.perf.player += performance.now() - t;
     t = performance.now();
     // Weapons
     this.weapons.update(dt, this.input, this.player, this.collision);
+    this.hud.setStamina(this.player.staminaFraction,this.player.winded);
     this.hud.setGrenades(this.player.grenades);
-    this.perf.weapons = performance.now() - t;
+    this.perf.weapons += performance.now() - t;
     t = performance.now();
     // Interaction (F)
-    if(this.input.pressed('KeyB')) this.buildDefense();
+    if(!grab.held && this.input.pressed('KeyB')) this.buildDefense();
     if(this.phase!=='playing') return;
-    this.handleInteraction();
+    if(grab.held)this.hud.setPrompt(null);
+    else this.handleInteraction();
     if (this.phase !== 'playing') return;
     this.defenses.update(dt,this.zombies,this.collision,this.particles,p=>this.explodeGrenade(p,true));
     // Zombies
     this.zombies.update(dt, {
+      allowGrab:this.player.grounded && !this.player.invulnerable && !this.player.dead,
+      signal:{
+        crouching:this.player.isCrouching,sprinting:this.player.isSprinting,
+        moving:Math.hypot(this.player.x-prevX,this.player.z-prevZ)>.002,
+        darkness:Math.max(stormLevel(this.wave,this.session.elapsed)*(this.grid.online ? .48 : .8),
+          this.signal.dim,this.waveActive?this.director.weather:0),
+        beam:this.storm.flashlight?this.player.camera.getWorldDirection(this.beam):undefined,
+      },
       playerY: this.player.position.y,
       velocity: this.player.vel,
       siege: this.waveActive && this.director.encounter === 'Siege',
@@ -735,11 +1036,12 @@ export class Game {
       nav: this.nav,
       collision: this.collision,
       barricadeBoxes: this.barricadeBoxes,
-      time: this.time,
+      time: this.session.elapsed,
     });
+    this.hud.showGrab(grab.actor?grab.held?'held':'warning':null,grab.progress,this.player.staminaPoints);
     this.hud.setBoss(this.zombies.fight.status);
     if (this.destruction.changed) this.refreshGeometry();
-    this.perf.zombies = performance.now() - t;
+    this.perf.zombies += performance.now() - t;
     t = performance.now();
     // Flow field recompute
     if (this.flowTimer >= FLOW_RECOMPUTE_INTERVAL) {
@@ -750,13 +1052,13 @@ export class Game {
       }
       this.nav.computeFlow(this.player.x, this.player.z);
     }
-    this.perf.flow = performance.now() - t;
+    this.perf.flow += performance.now() - t;
     t = performance.now();
     // Waves
     if (this.phase !== 'playing') return;
     this.updateWaves(dt);
+    this.perf.waves += performance.now() - t;
     if (this.phase !== 'playing') return;
-    this.perf.waves = performance.now() - t;
     t = performance.now();
     // Power-ups
     this.powerups.update(dt, this.player.x, this.player.z, (kind) => this.applyPowerUp(kind));
@@ -778,8 +1080,9 @@ export class Game {
       this.hud.setZombiesRemaining(0,'HOLD');
     else this.hud.setZombiesRemaining(Math.ceil(this.waveTimer),'NEXT IN · S');
     this.input.endFrame();
-    this.audio.setMusicIntensity(Math.min(1, this.wave / 25));
-    this.perf.other = performance.now() - t;
+    this.audio.setMusicIntensity(op?.extraction==='assault'?1:this.waveActive?
+      .14+this.zombies.activeCount/48+this.wave/80:0);
+    this.perf.other += performance.now() - t;
   }
 
   // --- Waves --------------------------------------------------------------------
@@ -790,6 +1093,13 @@ export class Game {
       if (w.def.magSize) ammo += (w.mag + w.reserve)/w.def.magSize;
     return { x:this.player.x,z:this.player.z,health:this.player.health/this.player.maxHealth,
       ammo, kills:this.kills, nearby:this.zombies.nearby(this.player.x,this.player.z,9), exits:this.exits };
+  }
+
+  private broadcast(message:string){
+    if(!this.operation)return;
+    this.operation.message=message;
+    this.operation.messageTime=8;
+    this.audio.play('radio');
   }
 
   private updateOperation(op:Operation,dt:number):boolean {
@@ -810,12 +1120,14 @@ export class Game {
       this.spawnTimer-=dt;
       if (this.spawnTimer<=0 && this.zombies.activeCount<Math.min(72,24+this.wave)) {
         const site=this.approaches.pick(this.player.camera,this.nav,this.zombies,this.director);
-        if (site) this.zombies.spawn('shambler',site.x,site.z,1+this.wave*0.025,1.35);
+        if (site) this.zombies.spawn('shambler',site.x,site.z,1+this.wave*0.025,1.35)?.mind.remember(pad.x,pad.z,90);
         this.spawnTimer=site ? 0.25+op.remaining/300 : 0.2;
       }
       hold=true;
     } else if (op.extraction==='approach') {
       line='Call pickup · '+line;
+      if(op.zeroDead && distance<2.1)line='[P] Keep sample · [Y] Burn'+
+        (op.tapes.length===3?' · [U] Countertone':' · Countertone '+op.tapes.length+'/3');
       hold=true;
     } else if (!this.waveActive && this.wave>0 && this.wave%5===0) {
       if (target) {
@@ -823,12 +1135,13 @@ export class Game {
         hold=true;
       } else if (op.decision) {
         line='[X] Extract · 90s   [N] Continue · ×'+(op.multiplier+0.25);
-        if (this.input.pressed('KeyX')) op.choose(true);
-        else if (this.input.pressed('KeyN')) op.choose(false);
+        if (this.input.pressed('KeyX')) {op.choose(true);this.saveCheckpoint();}
+        else if (this.input.pressed('KeyN')) {op.choose(false);this.saveCheckpoint();}
         hold=true;
       }
     }
-    const readout=line+'\n'+op.payout+' XP pending · ×'+op.multiplier+
+    const section=chapter(this.wave);
+    const readout=(this.plus?'NG+ · ':'')+'CH '+(section+1)+' / '+chapters[section][0].toUpperCase()+'\n'+line+'\n'+op.payout+' XP pending · ×'+op.multiplier+' · REC '+op.tapes.length+'/3'+
       (op.messageTime>0?'\n'+op.message:'');
     if (this.missionHud.textContent!==readout) this.missionHud.textContent=readout;
     return hold;
@@ -837,86 +1150,105 @@ export class Game {
   private updateWaves(dt: number): void {
     if (this.operation && this.updateOperation(this.operation,dt)) return;
     if (!this.waveActive) {
+      if(this.wave>0 && this.input.pressed('KeyN')) this.waveTimer=0;
       this.waveTimer -= dt;
       if (this.waveTimer <= 0) this.startWave();
       return;
     }
     this.director.update(dt,this.situation());
     const cap = this.director.cap;
+    // A quiet last group or a full, stalled wave cannot hold the run hostage.
+    if(this.spawnBudget===0 || (cap>0 && this.zombies.activeCount>=cap)){
+      this.session.rallyTimer+=dt;
+      if(this.session.rallyTimer>=7){
+        const senses=this.zombies.senses();
+        if(!senses.hunting && (senses.sleeping+senses.idle>0 || this.session.rallyTimer>=18)){
+          this.zombies.rally(this.player.position);
+          this.audio.play('objective');
+        this.audio.play('radio');
+          this.hud.showKillfeed('RADIO PING · INFECTED DRAWN TO SIGNAL','#ecbd75');
+          this.session.rallyTimer=0;
+        }else if(senses.hunting)this.session.rallyTimer=0;
+      }
+    }else this.session.rallyTimer=0;
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && this.spawnBudget > 0 && this.zombies.activeCount < cap) {
       this.spawnTimer = this.spawnNextZombie() ? this.director.interval : 0.25;
     }
     if (this.spawnBudget === 0 && this.zombies.activeCount === 0) {
       this.waveActive = false;
+      this.signal.reset();
       this.waveTimer = this.mode==='nightmare'?5:INTERMISSION;
-      this.audio.play('wave_start', { volume: 0.4 });
-      const xp = this.mode==='nightmare' ? this.career.bank(Math.floor((25+this.waveKills)*1.5)) : this.career.clearWave(this.waveKills);
+      this.audio.play('wave_end');
+      const xp = this.mode==='nightmare' ? this.career.bank(Math.floor((25+this.session.waveKills)*1.5)) : this.career.clearWave(this.session.waveKills);
       if(this.mode==='siege' && this.wave===10){
         this.career.bank(250);
         this.gameOver(true);
         return;
       }
       this.hud.showWaveBanner(`WAVE ${this.wave} COMPLETE`,`+${xp} XP   /   ${this.career.xp} CAREER XP`);
-      if (this.operation && this.wave===30 && this.operation.zeroDead) {
+      if (this.operation && this.wave===30 && this.operation.zeroDead && this.operation.step===objectives.length) {
         this.operation.extraction='approach';
+        this.saveCheckpoint();
         this.hud.showWaveBanner('SIGNAL SILENT','Reach the depot roof for pickup');
+        this.broadcast('PILOT / The sample is still listening. Decide on the roof.');
         return;
       }
+      if(this.wave===30&&this.operation){this.saveCheckpoint();return;}
       if (this.wave % 5 === 0) {
         if (this.operation && this.wave>=10) this.operation.decision=true;
         this.openChoice();
         this.offerSkills();
-      }
+      } else this.saveCheckpoint();
     }
   }
 
   private startWave(): void {
-    this.wave++;
+    this.session.beginWave(this.situation());
+    if(this.operation){
+      this.signal.schedule(this.wave,this.session.random.events);
+      if(this.wave%5===1)this.broadcast('CONTROL / '+chapters[chapter(this.wave)][1]);
+    }
     if (this.operation && this.wave===6) {
       // Keep the mandatory generator accessible even after spending all credits.
       this.unlockDoor('bunker_door',true);
       this.unlockDoor('annex_door',true);
     }
-    this.waveKills=0;
     if (this.grid.advance(this.wave)) {
+      this.audio.play('grid_off');
       this.setGridLighting();
       this.hud.showKillfeed('GRID TRIPPED — RESET AT TRIAGE OR ANNEX', '#ff7755');
     } else if (this.grid.online && this.grid.tripWave === this.wave + 1) {
       this.hud.showKillfeed('OVERLOAD WARNING — POWER FAILS NEXT WAVE', '#ffcc66');
     }
     this.waveActive = true;
-    this.approaches.reset();
-    this.director.start(this.wave,this.situation());
-    if(this.mode==='siege') this.director.encounter='Siege';
-    if(this.mode==='nightmare') this.director.encounter='Blackout';
-    this.spawnBudget = Math.ceil(waveSize(this.wave)*(this.mode==='siege'?1.4:1));
-    this.spawnQueue = composeWave(this.wave, this.spawnBudget, this.director.encounter);
+    this.spawnBudget=this.session.queue.length;
     this.spawnTimer = 0.5;
     this.hud.setWave(this.wave);
-    const isSupply = this.wave % 10 === 0;
-    this.hud.showWaveBanner(isSupply ? `WAVE ${this.wave} — SUPPLY DROP` : `WAVE ${this.wave}`,
-      (this.operation && this.wave===30 ? patientZero : bossFor(this.wave))?.name.toUpperCase() ?? briefing[this.director.encounter]);
+    this.hud.showWaveBanner(`WAVE ${this.wave}`,
+      this.session.boss?.name.toUpperCase() ?? briefing[this.director.encounter]);
     this.audio.play('wave_start');
-    if (isSupply) {
-      this.powerups.forceSpawn('resupply', this.player.x + 6, this.player.z + 6);
-    }
   }
 
   private spawnNextZombie(): boolean {
-    const site = this.approaches.pick(this.player.camera,this.nav,this.zombies,this.director);
-    if (!site) return false;
-    const id = this.spawnQueue[this.spawnQueue.length-1];
-    const hp = Math.min(2,1+this.wave*0.025);
-    const rush = this.director.encounter === 'Stampede' && id === 'shambler';
-    const speed = Math.min(1.32,1+this.wave*0.01)*(rush ? 1.28 : 1)*(this.mode==='nightmare'?1.25:1);
-    const spec = (this.operation && this.wave===30 ? patientZero : bossFor(this.wave));
-    if (!this.zombies.spawn(id,site.x,site.z,hp,speed,spec)) return false;
+    const spawn=this.session.nextSpawn();
+    if(!spawn) return false;
+    const {id,hp,speed,spec}=spawn;
+    const sleeper=id==='shambler' && this.session.sleepers>0
+      ? dormantSite(this.player.camera,this.nav,this.zombies,this.session.random.dormant) : undefined;
+    const site=sleeper??this.approaches.pick(this.player.camera,this.nav,this.zombies,this.director);
+    if(!site) return false;
+    const actor=this.zombies.spawn(id,site.x,site.z,hp,speed,spec);
+    if(!actor)return false;
+    if(sleeper){
+      this.session.sleepers--;
+      this.zombies.layDormant(actor,sleeper.yaw);
+    }else actor.mind.remember(this.session.waveOrigin.x,this.session.waveOrigin.z,35);
     if (id==='boss' && spec) {
       this.hud.showWaveBanner(spec.name.toUpperCase(),spec.hint);
       this.audio.play('scream',{pos:new THREE.Vector3(site.x,1,site.z)});
     }
-    this.spawnQueue.pop();
+    this.session.queue.pop();
     this.spawnBudget--;
     return true;
   }
@@ -957,24 +1289,26 @@ export class Game {
     if (!isMelee) this.director.hit();
     dmg *= this.build.damage(isHead,isMelee,shot?.low ?? false);
     if (isHead && shot?.branch==='precision') dmg*=1.5;
-    const wasKilled = this.zombies.damage(id, dmg, isHead, this.player.x, this.player.z, isMelee);
+    const wasKilled = this.zombies.damage(id, dmg, isHead, this.player.x, this.player.z, isMelee,shot);
     if (shot?.branch==='fire' && !wasKilled) this.zombies.ignite(id,dmg*0.6);
     if (shot?.branch && shot.branch!=='fire')
       spreadImpact(shot,id,point,dmg,this.zombies,this.collision,this.particles);
+    this.particles.bloodBurst(point.x,point.y,point.z,isHead,shot?.dir);
+    this.hud.showHitmarker(isHead);
+    if(!isHead)this.audio.play('flesh',{pos:point,volume:.73});
     if (!wasKilled) {
       this.addPoints(10, 10);
-      this.hud.showHitmarker(isHead);
-      this.particles.bloodBurst(point.x, point.y, point.z, isHead);
+
       if (isHead) this.audio.play('headshot', { pos: point, volume: 0.4 });
     }
   }
 
   private handleZombieKilled(type: string, wasHead: boolean, isMelee: boolean, pos: THREE.Vector3): void {
     this.kills++;
-    this.waveKills++;
+    this.session.waveKills++;
     this.build.kills++;
     if (this.build.rank('adrenaline')) this.build.rush=4;
-    if (Math.random()<0.12*this.build.rank('scavenger')) this.weapons.recoverAmmo();
+    if (this.session.random.scavenger()<0.12*this.build.rank('scavenger')) this.weapons.recoverAmmo();
     if (this.build.kills%15===0) this.player.grenades=Math.min(4,this.player.grenades+this.build.rank('grenade'));
     const second = type==='shambler' ? 0 : this.build.rank('second');
     this.player.restoreStamina(25*second);
@@ -1009,9 +1343,7 @@ export class Game {
     this.hud.showKillfeed(label, color);
     if (wasHead) this.audio.play('headshot', { pos: pos, volume: 0.4 });
 
-    if (Math.random() < 0.02 && this.powerups.activeCount < 2) {
-      this.powerups.forceSpawn('resupply', pos.x + 2, pos.z + 2);
-    }
+    this.powerups.onKill(pos.x,pos.z);
   }
 
   private addPoints(base: number, delta = base): void {
@@ -1023,22 +1355,25 @@ export class Game {
 
   // --- Zombie attack on player ------------------------------------------------------
 
-  private handleZombieAttack(dmg: number, fx: number, fz: number): void {
+  private handleZombieAttack(dmg: number, fx: number, fz: number,bite=false): void {
     if (this.phase !== 'playing') return;
     const took = this.player.takeDamage(dmg, fx, fz);
     if (took) {
+      this.session.pack?.wound(dmg,bite);
       this.hud.damageFlash();
-      this.audio.play('zombie_attack', { pos: new THREE.Vector3(this.player.x, 1.5, this.player.z) });
+      this.audio.play('zombie_attack', { pos: new THREE.Vector3(fx,floorAt(fx,fz)+1.5,fz) });
       const dx = fx - this.player.x;
       const dz = fz - this.player.z;
       const worldAngle = Math.atan2(dx, -dz) * (180 / Math.PI);
-      const relAngle = worldAngle - this.player.yaw * (180 / Math.PI);
+      const relAngle = worldAngle + this.player.yaw * (180 / Math.PI) - 90;
       this.hud.showDamageDirection(relAngle);
       if (this.player.health <= 0) this.handlePlayerDeath();
     }
   }
 
   private handlePlayerDeath(): void {
+    this.zombies.grab.release();
+    this.hud.showGrab(null);
     if (this.perksOwned.has('last_stand') && !this.reviveUsed) {
       this.reviveUsed = true;
       this.player.setMaxHealth(this.player.maxHealth);
@@ -1064,6 +1399,7 @@ export class Game {
 
   private openChoice(): void {
     this.phase = 'choosing';
+    this.audio.pause(true);
     this.callbacks.onPhaseChange(this.phase);
     this.input.setEnabled(false);
     this.input.endFrame();
@@ -1080,10 +1416,35 @@ export class Game {
     this.hud.setWeapon(this.weapons.snapshot());
     this.phase = 'paused';
     this.resume();
+    this.saveCheckpoint();
   };
 
+  private showPack(discard=false,message=''){
+    const pack=this.session.pack!;
+    const cards:Choice[]=[];
+    for(const id of Object.keys(supplies) as Supply[]){
+      const item=supplies[id];
+      if(!pack.items[id])continue;
+      cards.push({
+        name:item.name+' ×'+pack.items[id],category:item.size+' SPACE EACH',
+        color:discard?'#ff8064':'#95ead3',detail:discard?'Discard one permanently':item.detail,
+        pick:()=>{
+          if(discard){pack.items[id]--;this.showPack(false,'Discarded '+item.name);return;}
+          const error=pack.use(id,this.player,()=>this.weapons.recoverAmmo());
+          if(error){this.showPack(false,error);return;}
+          this.finishChoice();
+          this.audio.play('purchase');
+        }
+      });
+    }
+    const status=Math.ceil(this.player.health)+' HP · '+pack.condition+' · '+pack.used+'/'+pack.capacity+' SPACE';
+    this.panel.show(discard?'Discard one item':'Field pack',status+' — '+(message||
+      (cards.length?'Bleeding and infection prevent regeneration. Triage treats all wounds.':'Search S markers on the map.')),
+      cards,this.finishChoice,cards.length?()=>this.showPack(!discard):undefined,true,discard);
+  }
+
   private offerSkills(previous:Skill[] = []): void {
-    const drawn = this.build.draw(previous);
+    const drawn = this.build.draw(previous,this.session.random.skills);
     const choices:Choice[] = drawn.map(id=>({
       ...skills[id],category:skills[id].category+' · rank '+(this.build.rank(id)+1)+'/3',
       pick:()=>{
@@ -1104,7 +1465,7 @@ export class Game {
       {name:'Fortify',category:'Supply',color:'#81e4c1',detail:'Restore health and gain 15 maximum HP for this run.',pick:()=>{this.player.setMaxHealth(this.player.maxHealth+15);this.player.health=this.player.maxHealth;this.finishChoice();}},
     ];
     choices.push(...supplies.slice(0,3-choices.length));
-    const roll = !previous.length && this.points>=500 && this.build.draw(drawn).length===3
+    const roll = !previous.length && this.points>=500 && this.build.available(drawn).length>=3
       ? ()=>{this.points-=500;this.offerSkills(drawn);} : undefined;
     this.panel.show('Choose a field skill',
       `WAVE ${this.wave} CLEARED   /   ${this.points} PTS   /   LASTS THIS RUN`,choices,undefined,roll);
@@ -1176,6 +1537,8 @@ export class Game {
 
   private restorePower(): void {
     this.grid.start(this.wave);
+    this.zombies.noise(this.player.position,'generator',this.collision);
+    this.audio.play('grid_on');
     this.setGridLighting();
     this.unlockDoor('east_gate');
     this.audio.play('purchase');
@@ -1188,8 +1551,11 @@ export class Game {
     const op=this.operation;
     const target=op?.target(this.wave);
     if (op && target && Math.hypot(px-target.x,pz-target.z)<2.1) {
-      if (op.extraction==='approach') return {prompt:'[F] CALL PICKUP · HOLD 90 SECONDS',action:()=>{
+      if (op.extraction==='approach') return {prompt:'[F] CALL PICKUP · '+(op.zeroDead?({carrier:'KEEP SAMPLE',ashes:'BURN SAMPLE',silence:'SEND COUNTERTONE'})[op.choice]:'HOLD 90 SECONDS'),action:()=>{
+        this.saveCheckpoint();
         op.extraction='assault';
+        this.broadcast(op.zeroDead?({carrier:'CONTROL / Package authorized. Keep it sealed.',ashes:'PILOT / Watch it burn. Do not answer the radio.',silence:'PILOT / I can hear my own thoughts again.'})[op.choice]:'CONTROL / We can take you. We cannot hold the sector.');
+        this.audio.play('inbound');
         this.weapons.resupplyAll();
         this.hud.showKillfeed('PICKUP CACHE · AMMO REFILLED','#85ffdc');
         this.waveActive=true;
@@ -1200,6 +1566,9 @@ export class Game {
       if (op.extraction==='none') return {prompt:'[F] '+target.label.toUpperCase(),action:()=>{
         if (target.x===generator.x && target.z===generator.z && !this.grid.online) this.restorePower();
         op.complete(this.wave,this.waveActive);
+        if(!this.waveActive && this.wave===30 && op.zeroDead && op.step===objectives.length)op.extraction='approach';
+        this.saveCheckpoint();
+        this.audio.play('objective');
       }};
     }
     const candidates: Array<{ prompt: string; action: () => void; dist: number }> = [];
@@ -1208,6 +1577,37 @@ export class Game {
       if (dist < 2.6) candidates.push({ prompt, action, dist });
     };
 
+    const pack=this.session.pack;
+    if(pack)for(const c of this.sites.cases){
+      const dist=Math.hypot(px-c.x,pz-c.z);
+      const eye=this.player.camera.position.y;
+      if(!c.items.length||dist>=2.3||!this.collision.clearSegment(px,eye,pz,c.x-px,c.y-eye,c.z-pz))continue;
+      const tape=recordings.findIndex(t=>Math.hypot(c.x-t.x,c.z-t.z)<.5);
+      const recorded=tape>=0&&!op!.tapes.includes(tape);
+      consider(dist,(recorded?'[F] REC + ':'[F] SEARCH · ')+c.items.map(id=>supplies[id].name).join(' + '),()=>{
+        this.hud.showKillfeed(this.sites.search(c,pack),'#94ffdb');
+        if(recorded){
+          op!.tapes.push(tape);
+          this.broadcast(recordings[tape].log);
+          op!.bonus+=75;
+        }
+        this.saveCheckpoint();
+        this.audio.play('purchase');
+        this.zombies.noise(new THREE.Vector3(c.x,c.y,c.z),'door',this.collision);
+      });
+    }
+
+    for(const a of this.alarms){
+      const {x,y,z}=a.button.position;
+      const dist=Math.hypot(px-x,pz-z),eye=this.player.camera.position.y;
+      if(dist>1.65||!this.collision.clearSegment(px,eye,pz,x-px,y-eye,z-pz))continue;
+      const prompt=!this.grid.online?'ALARM · NO POWER':a.remaining?'ALARM SOUNDING':
+        a.cooldown?'RESET IN '+Math.ceil(a.cooldown)+'s':'[F] SOUND DECOY ALARM · 9s';
+      consider(dist,prompt,()=>{
+        if(!this.grid.online||a.cooldown)return;
+        a.remaining=9;a.pulse=0;a.cooldown=45;
+      });
+    }
     const atGenerator = Math.hypot(px-generator.x,pz-generator.z);
     const atHospital = Math.hypot(px-hospital.x,pz-hospital.z);
     if (!this.grid.online) {
@@ -1217,6 +1617,7 @@ export class Game {
       const available = this.grid.canTreat(this.wave);
       consider(atHospital, available ? '[F] TRIAGE — HEAL & RESTOCK GRENADES' : 'TRIAGE RECHARGING', () => {
         if (!this.grid.treat(this.wave)) return;
+        this.session.pack?.treat();
         this.player.health = this.player.maxHealth;
         this.player.grenades = 4;
         this.audio.play('purchase');
@@ -1238,6 +1639,15 @@ export class Game {
     for (const [id, d] of this.doors) {
       if (d.unlocked) continue;
       const dd = Math.hypot(px - d.def.x, pz - d.def.z);
+      const link=links.find(l=>l.id===id);
+      if(link){
+        if(dd>2||Math.abs(px-d.def.x)>1.6)continue;
+        const inside=(pz-d.def.z)*link.side>0;
+        consider(dd,inside?'[F] UNLATCH '+link.label:link.label+' · LATCHED FROM INSIDE',()=>{
+          if(inside)this.unlockDoor(id,true);
+        });
+        continue;
+      }
       if (id === 'east_gate') {
         consider(dd, 'EAST SHUTTER — START GENERATOR', () => {});
         continue;
@@ -1246,10 +1656,12 @@ export class Game {
       consider(dd, `[F] UNLOCK ${d.def.label} (${d.def.cost})${afford ? '' : ' — DENIED'}`, () => this.unlockDoor(id));
     }
 
-    for (const st of OUTPOST_13.stations) {
+    for (const st of this.stations) {
       const group = this.builtMap!.stationGroups.get(st.id);
       if (!group) continue;
       const d = Math.hypot(px - group.position.x, pz - group.position.z);
+      if(st.type==='wallbuy' && (d>=2.6 || (px-st.x)*Math.sin(st.rot)+(pz-st.z)*Math.cos(st.rot)<0 ||
+        !this.collision.clearSegment(px,this.player.camera.position.y,pz,st.x-px,1.4-this.player.camera.position.y,st.z-pz)))continue;
       if ((st.type === 'perk' || st.type === 'reforge') && !this.grid.online) {
         consider(d, 'POWER REQUIRED — CHECK [M] MAP', () => {});
         continue;
@@ -1359,7 +1771,7 @@ export class Game {
     this.crateTimer = 0;
     const pool = ['mp5', 'm4', 'ak47', 'shotgun', 'lmg', 'marksman', 'viper', 'hammer', 'plasma'];
     const weighted = [...pool, ...pool.slice(0, -1)]; // plasma weighted lower
-    const pick = weighted[Math.floor(Math.random() * weighted.length)];
+    const pick = weighted[Math.floor(this.session.random.crate() * weighted.length)];
     this.weapons.addWeapon(pick);
     this.audio.play('powerup');
     this.hud.showKillfeed(`MYSTERY: ${WEAPONS[pick].name}`, '#ff88ff');
@@ -1405,9 +1817,8 @@ export class Game {
     this.collision.setDynamicActive(id, false);
     this.refreshGeometry();
     const mesh = this.builtMap!.doorMeshes.get(id);
-    if (mesh) {
-      mesh.visible = false;
-    }
+    if(mesh && this.settings.reducedMotion)mesh.visible=false;
+    this.zombies.noise(new THREE.Vector3(d.def.x,0,d.def.z),'door',this.collision);
     this.audio.play('door_unlock', { pos: new THREE.Vector3(d.def.x, 1.5, d.def.z) });
     this.hud.showKillfeed(!free && d.def.cost ? `${d.def.label} UNLOCKED (-${d.def.cost})` : `${d.def.label} OPEN`, '#7fb069');
   }
@@ -1443,6 +1854,7 @@ export class Game {
     const radius=4.5*(1+0.2*this.build.rank('demolition'));
     this.blastCover(pos,radius,300);
     this.particles.explosion(pos.x, pos.y, pos.z);
+    this.zombies.noise(pos,'blast',this.collision);
     this.audio.play('explosion', { pos: pos });
     for (const z of this.zombies.debugInfo()) {
       const d = Math.hypot(z.x - pos.x, z.z - pos.z, floorAt(z.x,z.z) - pos.y);
@@ -1450,7 +1862,7 @@ export class Game {
       // A mine fires at 1.6 m. Keep its triggering shambler in the lethal core
       // even at the late-wave health cap, then taper to zero at the edge.
       const falloff=mine ? Math.max(0,d-1.6)/(radius-1.6) : d/radius;
-      this.zombies.damage(z.id,200*(1-falloff),false,pos.x,pos.z,false);
+      this.zombies.blast(z.id,200*(1-falloff),pos);
     }
     for (const b of this.barrels) {
       if (!b.alive) continue;
@@ -1472,10 +1884,11 @@ export class Game {
   private explodeBarrel(pos: THREE.Vector3): void {
     this.blastCover(pos,4,350);
     this.particles.barrelExplosion(pos.x, pos.y, pos.z);
+    this.zombies.noise(pos,'blast',this.collision);
     this.audio.play('explosion', { pos: pos });
     for (const z of this.zombies.debugInfo()) {
       const d = Math.hypot(z.x - pos.x, z.z - pos.z, floorAt(z.x,z.z) - pos.y);
-      if (d < 4) this.zombies.damage(z.id, 300 * (1 - d / 4), false, pos.x, pos.z, false);
+      if (d < 4) this.zombies.blast(z.id,300*(1-d/4),pos);
     }
     const pd = Math.hypot(pos.x - this.player.x, pos.z - this.player.z);
     if (pd < 3.5) {
@@ -1607,7 +2020,7 @@ export class Game {
     this.player.sensitivity = BASE_SENSITIVITY * this.settings.sensitivity;
     this.player.setFOV(this.settings.fov);
     this.player.camera.userData.baseFov = this.settings.fov;
-    this.audio.setVolumes(this.settings.masterVolume, this.settings.musicVolume, this.settings.sfxVolume);
+    this.audio.setVolumes(this.settings.masterVolume, this.settings.musicVolume, this.settings.sfxVolume,this.settings.ambienceVolume,this.settings.nightMix);
     if(this.appliedGraphics!==this.settings.graphics) this.applyGraphicsPreset();
     this.applyComfort();
   }
@@ -1621,6 +2034,8 @@ export class Game {
     this.input.dispose();
     this.audio.stop();
     this.particles.dispose();
+    this.horde.dispose();
+    this.signal.dispose();
     this.renderer.dispose();
   }
 }

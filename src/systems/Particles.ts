@@ -184,13 +184,13 @@ export class ParticleSystem {
     this.spawn('normal', x, y, z, nx, ny + 0.5, nz, 0.5, 0.06, 0.4, 0.38, 0.35, 2);
   }
 
-  bloodBurst(x: number, y: number, z: number, isHead: boolean): void {
+  bloodBurst(x: number, y: number, z: number, isHead: boolean, direction?:THREE.Vector3): void {
     const count = isHead ? 14 : 8;
     for (let i = 0; i < count; i++) {
       const vx = (Math.random() - 0.5) * 4;
       const vy = Math.random() * 3;
       const vz = (Math.random() - 0.5) * 4;
-      this.spawn('normal', x, y, z, vx, vy, vz, 0.4 + Math.random() * 0.3, 0.05, 0.55, 0.08, 0.08, 9);
+      this.spawn('normal', x, y, z, vx+(direction?.x??0)*2, vy+(direction?.y??0)*2, vz+(direction?.z??0)*2, 0.4 + Math.random() * 0.3, 0.05, 0.55, 0.08, 0.08, 9);
     }
   }
 

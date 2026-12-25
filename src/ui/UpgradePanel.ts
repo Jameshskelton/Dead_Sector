@@ -2,12 +2,17 @@ import type { Card } from '../systems/Progression';
 
 export interface Choice extends Card { pick: () => void }
 export class UpgradePanel {
+  private pack=false;
   private root = document.getElementById('upgrade-panel')!;
   private list = document.getElementById('upgrade-list')!;
   private back = document.getElementById('upgrade-back')!;
   private reroll = document.getElementById('upgrade-roll')!;
 
-  show(title:string, note:string, choices:Choice[], cancel?:()=>void, roll?:()=>void) {
+  show(title:string, note:string, choices:Choice[], cancel?:()=>void, roll?:()=>void, pack=false,discard=false) {
+    this.pack=pack;
+    this.list.classList.toggle('pack',pack);
+    document.getElementById('choice-kind')!.textContent=pack?'FIELD PACK':'FIELD UPGRADES';
+    this.reroll.textContent=pack?(discard?'[R] USE MODE':'[R] DISCARD MODE'):'[R] REROLL · 500 PTS';
     document.getElementById('upgrade-title')!.textContent = title;
     document.getElementById('upgrade-note')!.textContent = note;
     this.list.replaceChildren();
@@ -34,9 +39,9 @@ export class UpgradePanel {
 
   private key = (event:KeyboardEvent) => {
     if (event.repeat) return;
-    const index = ['Digit1','Digit2','Digit3'].indexOf(event.code);
+    const index = /^Digit[1-9]$/.test(event.code)?Number(event.code.slice(-1))-1:-1;
     if (index >= 0) (this.list.children[index] as HTMLButtonElement)?.click();
-    if (event.code === 'Escape' && !this.back.hidden) this.back.click();
+    if ((event.code === 'Escape'||this.pack&&event.code==='KeyI') && !this.back.hidden) this.back.click();
     if (event.code === 'KeyR' && !this.reroll.hidden) this.reroll.click();
   };
 

@@ -14,6 +14,7 @@ export const sites = [...OUTPOST_13.spawns,
 ];
 
 export class Approaches {
+  constructor(private random = Math.random){}
   private frustum = new THREE.Frustum();
   private matrix = new THREE.Matrix4();
   private volume = new THREE.Sphere(new THREE.Vector3(), 3);
@@ -37,7 +38,7 @@ export class Approaches {
       return {x,z,path,visible:!screened && this.frustum.intersectsSphere(this.volume),
         occupied:zombies.nearby(x,z,2.2)>0};
     });
-    const next = chooseApproach(candidates,camera.position,director.targetDistance,this.anchor,director.spread);
+    const next = chooseApproach(candidates,camera.position,director.targetDistance,this.anchor,director.spread,this.random);
     if (next && (!this.anchor || director.spread || director.encounter !== 'Horde')) this.anchor = next;
     return next;
   }

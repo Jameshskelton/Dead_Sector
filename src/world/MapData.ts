@@ -1,4 +1,5 @@
-import { lanes, floorAt } from './Elevation';
+import { lanes, floorAt, links } from './Elevation';
+export {links} from './Elevation';
 /**
  * Outpost 13 — handcrafted military research facility layout.
  * Units: meters. Ground plane y=0. x east, z south.
@@ -117,7 +118,10 @@ walls.push(wall(-12.5,1.4,-12.5,4,H,'concrete'),
   wall(-12.5,7,-12.5,10,H,'concrete'));
 // East wall (x=12.5): gap z -1.4..1.4 (lab door)
 walls.push(wall(12.5, -10, 12.5, -1.4, H, 'concrete'));
-walls.push(wall(12.5, 1.4, 12.5, 10, H, 'concrete'));
+// Optional flank to the depot ramps. Both sides can use the breach.
+walls.push(wall(12.5,1.4,12.5,3,H,'concrete'),
+  {...wall(12.5,3,12.5,6,H,'metal'),breach:'breach_depot'},
+  wall(12.5,6,12.5,10,H,'concrete'));
 
 // === Doorway corridors (short walls flanking each gap) ======================
 // North corridor (courtyard <-> barracks): x -1.9..1.9, z -12.5..-10
@@ -146,7 +150,9 @@ walls.push(wall(1.4, -12, 6.25 - BW, -12, H, 'brick'));
 walls.push(wall(6.25 + BW, -12, 14, -12, H, 'brick'));
 // West wall x=-14: window gap z -22.7..-19.3
 walls.push(wall(-14, -30, -14, -21 - BW, H, 'brick'));
-walls.push(wall(-14, -21 + BW, -14, -12, H, 'brick'));
+walls.push(wall(-14,-21+BW,-14,-18,H,'brick'),
+  {...wall(-14,-18,-14,-15,H,'metal'),breach:'breach_motor'},
+  wall(-14,-15,-14,-12,H,'brick'));
 walls.push(wall(14,-30,14,-27,H,'brick'),
   {...wall(14,-27,14,-23,H,'metal'),breach:'breach_barracks'},
   wall(14,-23,14,-12,H,'brick'));                       // east
@@ -160,7 +166,7 @@ walls.push(wall(-1.4, -21.25, 1.4, -20.75, 1, 'brick', 2.6)); // lintel above do
 walls.push(wall(-38, -8, -27 - BW, -8, H, 'metal'));
 walls.push(wall(-27 + BW, -8, -16, -8, H, 'metal'));
 // South wall z=8: window gap x -28.7..-25.3
-walls.push(wall(-38, 8, -27 - BW, 8, H, 'metal'));
+walls.push(wall(-38,8,-33,8,H,'metal'),wall(-30,8,-27-BW,8,H,'metal'));
 walls.push(wall(-27 + BW, 8, -16, 8, H, 'metal'));
 walls.push(wall(-38, -8, -38, -2, H, 'metal'));
 walls.push(wall(-38, 2, -38, 8, H, 'metal'));
@@ -170,7 +176,7 @@ walls.push(wall(-16, 1.4, -16, 8, H, 'metal'));
 
 // === Laboratory (x 16..38, z -8..8), concrete w/ metal accents =============
 // North wall z=-8: window gap x 25.3..28.7
-walls.push(wall(16, -8, 27 - BW, -8, H, 'concrete'));
+walls.push(wall(16,-8,20,-8,H,'concrete'),wall(23,-8,27-BW,-8,H,'concrete'));
 walls.push(wall(27 + BW, -8, 32, -8, H, 'concrete'));
 walls.push(wall(35, -8, 38, -8, H, 'concrete'));
 walls.push(wall(16, 8, 26, 8, H, 'concrete'));
@@ -193,7 +199,7 @@ walls.push(wall(1.4, 12.5, 14, 12.5, BH, 'bunker'));
 walls.push(wall(-1.4, 12.25, 1.4, 12.75, 1.4, 'bunker', 2.8)); // lintel
 
 // === Generator annex (x -34..-20, z 14..22), bunker =========================
-walls.push(wall(-34, 14, -20, 14, 3.8, 'bunker'));
+walls.push(wall(-34,14,-33,14,3.8,'bunker'),wall(-30,14,-20,14,3.8,'bunker'));
 walls.push(wall(-34, 22, -20, 22, 3.8, 'bunker'));
 walls.push(wall(-34, 14, -34, 22, 3.8, 'bunker'));
 // East wall x=-20 with door gap z 16.6..19.4
@@ -210,7 +216,7 @@ walls.push(
   {...wall(37,-26,37,-22,H,'metal'),breach:'breach_ward'},
   wall(37,-22,37,-13,H,'brick'),
   wall(18,-34,18,-29,H,'brick'), wall(18,-25,18,-13,H,'brick'),
-  wall(18,-13,25,-13,H,'brick'), wall(29,-13,37,-13,H,'brick'),
+  wall(18,-13,20,-13,H,'brick'),wall(23,-13,25,-13,H,'brick'), wall(29,-13,37,-13,H,'brick'),
   wall(18,-22,23,-22,H,'concrete'), wall(27,-22,32,-22,H,'concrete'),
   wall(32,-30,32,-26,H,'concrete'),
   wall(-39,-24,-39,-16,H,'metal'), wall(-39,-13,-32,-13,H,'metal'),
@@ -229,8 +235,17 @@ for (const lane of lanes) {
   }
 }
 
+// Roofed service links with a side exit to the yard and an inside latch.
+for(const {x,n,s} of links){
+  walls.push(wall(x-1.8,n,x-1.8,s,H,'metal'),
+    wall(x+1.8,n,x+1.8,n+.95,H,'metal'),wall(x+1.8,s-.95,x+1.8,s,H,'metal'),
+    wall(x+1.8,n+.95,x+1.8,s-.95,.8,'metal',2.8));
+  for(const z of [n,s])walls.push(wall(x-1.5,z,x+1.5,z,.8,'metal',2.8));
+}
+
 // === Doors (locked, player-only) ============================================
 const doors: DoorDef[] = [
+  ...links.map(({id,x,n,s,label,side})=>({id,x,z:side>0?s:n,w:3,d:.6,h:2.8,cost:0,label})),
   { id: 'east_gate', x: 14, z: 23, w: 0.6, d: 4, h: 4.2, cost: 0, label: 'EAST SHUTTER' },
   { id: 'bunker_door', x: 0, z: 12.5, w: 2.8, d: 0.6, h: 2.8, cost: 1200, label: 'BUNKER' },
   { id: 'annex_door', x: -20, z: 18, w: 0.6, d: 2.8, h: 2.8, cost: 900, label: 'GENERATOR' },
@@ -268,7 +283,6 @@ const props: PropDef[] = [
   { type:'jeep', x:28, z:14 }, { type:'barrel', x:34, z:16 },
   // Courtyard vehicles
   { type: 'truck', x: -7, z: 5, rot: Math.PI / 2 },
-  { type: 'truck', x: 8, z: -4, rot: 0 },
   { type: 'jeep', x: 6, z: 7, rot: -0.4 },
   // Courtyard sandbags near doorways
   { type: 'sandbags', x: -8, z: -9 }, { type: 'sandbags', x: 8, z: -9 },
@@ -312,11 +326,12 @@ const props: PropDef[] = [
 
 // === Lights =================================================================
 const lights: LightDef[] = [
+  ...links.map(({x,n,s})=>({x,z:(n+s)/2,y:2.9,color:x<0?0xff9838:0x79efff,intensity:11,range:6})),
   { x: 25, y: 3.2, z: -17, color: 0x9effdf, intensity: 20, range: 16, flicker: true },
   { x: 29, y: 3.2, z: -29, color: 0xff4835, intensity: 18, range: 16, flicker: true },
-  // Courtyard floodlights (amber, flickering)
+  // Courtyard floodlights (sodium west, clinical east)
   { x: -11, y: 4.6, z: -9, color: 0xffb02e, intensity: 28, range: 22, flicker: true },
-  { x: 11, y: 4.6, z: -9, color: 0xffb02e, intensity: 24, range: 22, flicker: true },
+  { x: 11, y: 4.6, z: -9, color: 0x8bccc8, intensity: 24, range: 22, flicker: true },
   { x: -11, y: 4.6, z: 9, color: 0xffb02e, intensity: 20, range: 20 },
   { x: 11, y: 4.6, z: 9, color: 0xffb02e, intensity: 20, range: 20 },
   // Barracks room 1 (z -12..-21)
@@ -341,8 +356,8 @@ const stations: StationDef[] = [
   { type: 'perk', x: -9, z: -29.2, rot: 0, id: 'perk_ironblood', perk: 'iron_blood', cost: 2500 },
   { type: 'perk', x: 9, z: -29.2, rot: 0, id: 'perk_overdrive', perk: 'overdrive', cost: 3500 },
   { type: 'perk', x: -24, z: -7.2, rot: 0, id: 'perk_marathon', perk: 'marathon', cost: 2000 },
-  { type: 'perk', x: -30, z: 7.2, rot: Math.PI, id: 'perk_rapidhands', perk: 'rapid_hands', cost: 3000 },
-  { type: 'perk', x: 22, z: -7.2, rot: 0, id: 'perk_deadeye', perk: 'deadeye', cost: 3500 },
+  { type: 'perk', x: -35, z: 7.2, rot: Math.PI, id: 'perk_rapidhands', perk: 'rapid_hands', cost: 3000 },
+  { type: 'perk', x: 24.2, z: -7.2, rot: 0, id: 'perk_deadeye', perk: 'deadeye', cost: 3500 },
   { type: 'perk', x: 30, z: -7.2, rot: 0, id: 'perk_laststand', perk: 'last_stand', cost: 4000 },
   // Reforge station (annex)
   { type: 'reforge', x: -27, z: 21.2, rot: Math.PI, id: 'reforge', cost: 5000 },

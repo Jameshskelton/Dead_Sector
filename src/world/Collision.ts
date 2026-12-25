@@ -1,10 +1,11 @@
-import { floorAt, inTunnel } from './Elevation';
+import { floorAt, lanes, ramp } from './Elevation';
 /**
  * Collision world: static AABB walls (from MapData) + dynamic barricades + closed doors.
  * Uses a spatial hash grid for O(1) queries. Supports vertical extents (lintels).
  */
 
 export interface AABB {
+  material?:'wood'|'metal'|'masonry';
   minX: number; maxX: number; minZ: number; maxZ: number;
   minY: number; maxY: number;
 }
@@ -32,6 +33,12 @@ export class CollisionWorld {
   addDynamic(box: DynamicBox): void {
     this.dynamics.push(box);
     this.indexInto(this.gridDyn, box, this.dynamics.length - 1);
+  }
+
+  // Moving several objects at run start only needs one spatial hash rebuild.
+  reindexDynamics(){
+    this.gridDyn.clear();
+    this.dynamics.forEach((box,index)=>this.indexInto(this.gridDyn,box,index));
   }
 
   setDynamicActive(id: string, active: boolean): void {
@@ -161,48 +168,53 @@ export class CollisionWorld {
   }
 
   /** Raycast against static+dynamic walls. Returns hit distance or maxDist. */
-  raycast(origin: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, maxDist: number): { id?:string; dist: number; normal: { x: number; y: number; z: number } | null } {
-    const step = 0.25;
-    let t = 0;
-    while (t < maxDist) {
-      const px = origin.x + dir.x * t;
-      const py = origin.y + dir.y * t;
-      const pz = origin.z + dir.z * t;
-      if (py < floorAt(px,pz)) return {dist:t, normal:{x:0,y:1,z:0}};
-      if (inTunnel(px,pz) && py >= -0.12 && py <= 0.16) return {dist:t, normal:{x:0,y:-1,z:0}};
-      const r = 0.05;
-      for (const i of this.query(this.grid, px - r, px + r, pz - r, pz + r)) {
-        const b = this.statics[i];
-        if (b.maxY < py || b.minY > py) continue;
-        if (px + r > b.minX && px - r < b.maxX && pz + r > b.minZ && pz - r < b.maxZ) {
-          return { dist: t, normal: rayNormal(b, px, pz) };
+  raycast(origin: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, maxDist: number,ignoreId?:string): { id?:string; material?:AABB['material']; thickness?:number; dist: number; normal: { x: number; y: number; z: number } | null } {
+    let dist=maxDist;
+    let material:AABB['material'],thickness:number|undefined;
+    let id:string|undefined;
+    let normal:{x:number;y:number;z:number}|null=null;
+    // Intersect the full ray interval with each slab. Thin cover must also
+    // stop a projectile that crosses the whole slab in a single tick.
+    const test=(box:AABB,key?:string)=>{
+      let near=0, far=Infinity, axis=-1, sign=0;
+      for(let i=0;i<3;i++){
+        const o=i===0?origin.x:i===1?origin.y:origin.z;
+        const d=i===0?dir.x:i===1?dir.y:dir.z;
+        const min=i===0?box.minX:i===1?box.minY:box.minZ;
+        const max=i===0?box.maxX:i===1?box.maxY:box.maxZ;
+        if(d===0){
+          if(o<min || o>max) return;
+          continue;
         }
+        const enter=((d>0?min:max)-o)/d;
+        if(enter>near){ near=enter; axis=i; sign=d>0?-1:1; }
+        far=Math.min(far,((d>0?max:min)-o)/d);
+        if(near>far) return;
       }
-      for (const i of this.query(this.gridDyn, px - r, px + r, pz - r, pz + r)) {
-        const b = this.dynamics[i];
-        if (!b.active || b.separateHitbox) continue;
-        if (b.maxY < py || b.minY > py) continue;
-        if (px + r > b.minX && px - r < b.maxX && pz + r > b.minZ && pz - r < b.maxZ) {
-          return { id:b.id, dist: t, normal: rayNormal(b, px, pz) };
-        }
-      }
-      t += step;
+      if(near>dist || (near===dist && normal))return;
+      material=box.material;
+      thickness=far-near;
+      dist=near;
+      id=key;
+      normal=axis<0 ? {x:-dir.x,y:-dir.y,z:-dir.z} :
+        {x:axis===0?sign:0,y:axis===1?sign:0,z:axis===2?sign:0};
+    };
+    for(const b of this.statics) test(b);
+    for(const b of this.dynamics) if(b.active && b.id!==ignoreId && !b.separateHitbox) test(b,b.id);
+    // The two tunnel ceilings are thin enough to fall between terrain samples.
+    for(const roof of tunnelRoofs) test(roof);
+    for(let t=0;;t=Math.min(t+0.1,dist)){
+      const x=origin.x+dir.x*t,z=origin.z+dir.z*t;
+      if(origin.y+dir.y*t<floorAt(x,z)) return {dist:t,normal:{x:0,y:1,z:0}};
+      if(t>=dist) break;
     }
-    return { dist: maxDist, normal: null };
+    return {dist,normal,id,material,thickness};
   }
 }
 
-function rayNormal(b: AABB, px: number, pz: number): { x: number; y: number; z: number } {
-  const dxLeft = px - b.minX;
-  const dxRight = b.maxX - px;
-  const dzTop = pz - b.minZ;
-  const dzBot = b.maxZ - pz;
-  const m = Math.min(dxLeft, dxRight, dzTop, dzBot);
-  if (m === dxLeft) return { x: -1, y: 0, z: 0 };
-  if (m === dxRight) return { x: 1, y: 0, z: 0 };
-  if (m === dzTop) return { x: 0, y: 0, z: -1 };
-  return { x: 0, y: 0, z: 1 };
-}
+const tunnelRoofs=lanes.filter(l=>l.height<0).map(l=>({
+  minX:l.left+ramp,maxX:l.right-ramp,minZ:l.north,maxZ:l.south,minY:-0.12,maxY:0.16,
+}));
 
 export function aabbFromWall(w: { x: number; z: number; w: number; d: number; h: number; y?: number }): AABB {
   const y = w.y ?? 0;

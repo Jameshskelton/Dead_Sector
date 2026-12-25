@@ -40,11 +40,18 @@ export class Player {
   grounded = false;
   private crouching = false;
   private sprinting = false;
+  private exhausted=false;
+  private jumpBuffer=0;
+  private eye=EYE_STAND;
+  get staminaPoints(){return this.stamina;}
+  get staminaFraction(){return this.stamina/this.maxStamina;}
+  get winded(){return this.exhausted;}
   private stamina = 100;
   private maxStamina = 100;
   reducedMotion=false;
   private bobPhase = 0;
   private bobAmp = 0;
+  wounded=false;
   health = 100;
   maxHealth = 100;
   grenades = 2;
@@ -89,6 +96,9 @@ export class Player {
     this.vel.set(0, 0, 0);
     this.health = this.maxHealth;
     this.stamina = this.maxStamina;
+    this.exhausted=this.isSprinting=this.isCrouching=this.sprinting=false;
+    this.jumpBuffer=this.bobAmp=this.bobPhase=0;
+    this.eye=EYE_STAND;
     this.grenades = 2;
     this.grounded = true;
     this.crouching = false;
@@ -100,7 +110,7 @@ export class Player {
   }
 
   get eyeHeight(): number {
-    return this.crouching ? EYE_CROUCH : EYE_STAND;
+    return this.eye;
   }
 
   applyRecoil(pitchDeg: number, yawRad: number): void {
@@ -120,7 +130,14 @@ export class Player {
     this.camera.updateProjectionMatrix();
   }
 
-  update(dt: number, input: InputState, collision: CollisionWorld): void {
+  spendStamina(amount:number){
+    if(this.stamina<amount)return false;
+    this.stamina-=amount;
+    if(this.stamina===0)this.exhausted=true;
+    return true;
+  }
+
+  update(dt: number, input: InputState, collision: CollisionWorld, restrained=false): void {
     this.time += dt;
 
     // --- Look ---
@@ -135,10 +152,14 @@ export class Player {
     this.crouching = input.isDown('ControlLeft') || input.isDown('KeyC');
 
     // --- Sprint ---
-    const wantSprint = input.isDown('ShiftLeft') && !this.crouching;
-    this.sprinting = wantSprint && this.stamina > 5 && this.isMovingForward(input);
+    const eyeTarget=this.crouching?EYE_CROUCH:EYE_STAND;
+    this.eye=this.reducedMotion?eyeTarget:THREE.MathUtils.damp(this.eye,eyeTarget,18,dt);
+    if(this.stamina>=25) this.exhausted=false;
+    const wantSprint = !restrained && input.isDown('ShiftLeft') && !this.crouching && !input.mouse.right && !this.exhausted;
+    this.sprinting = wantSprint && this.stamina > 0 && this.isMovingForward(input);
     if (this.sprinting) {
       this.stamina = Math.max(0, this.stamina - SPRINT_DRAIN * dt * this.staminaMult);
+      if(this.stamina===0) this.exhausted=true;
     } else {
       this.stamina = Math.min(this.maxStamina, this.stamina + STAMINA_REGEN * dt * this.staminaMult);
     }
@@ -152,6 +173,9 @@ export class Player {
     if (input.isDown('KeyS')) mz -= 1;
     if (input.isDown('KeyA')) mx -= 1;
     if (input.isDown('KeyD')) mx += 1;
+    if(restrained){
+      mx=mz=this.vel.x=this.vel.z=0;
+    }
     const moving = mx !== 0 || mz !== 0;
     if (moving) {
       const len = Math.hypot(mx, mz);
@@ -163,14 +187,15 @@ export class Player {
       const dx = mx * cos - mz * sin;
       const dz = -mx * sin - mz * cos;
       const speed = (this.sprinting ? SPRINT_SPEED : this.crouching ? CROUCH_SPEED : WALK_SPEED) * this.speedMult;
+      const accel=ACCEL*(this.grounded?1:0.32);
       // Accelerate toward desired velocity
       const targetVx = dx * speed;
       const targetVz = dz * speed;
-      this.vel.x += THREE.MathUtils.clamp(targetVx - this.vel.x, -ACCEL * dt, ACCEL * dt);
-      this.vel.z += THREE.MathUtils.clamp(targetVz - this.vel.z, -ACCEL * dt, ACCEL * dt);
+      this.vel.x += THREE.MathUtils.clamp(targetVx - this.vel.x, -accel * dt, accel * dt);
+      this.vel.z += THREE.MathUtils.clamp(targetVz - this.vel.z, -accel * dt, accel * dt);
     } else {
       // Friction
-      const f = Math.max(0, 1 - FRICTION * dt);
+      const f = Math.max(0, 1 - FRICTION * dt*(this.grounded?1:0.1));
       this.vel.x *= f;
       this.vel.z *= f;
       if (Math.abs(this.vel.x) < 0.01) this.vel.x = 0;
@@ -178,7 +203,9 @@ export class Player {
     }
 
     // --- Jump ---
-    if (input.pressed('Space') && this.grounded && !this.crouching) {
+    this.jumpBuffer=restrained?0:input.pressed('Space')?0.12:Math.max(0,this.jumpBuffer-dt);
+    if (this.jumpBuffer>0 && this.grounded && !this.crouching) {
+      this.jumpBuffer=0;
       this.vel.y = JUMP_VELOCITY;
       this.grounded = false;
     }
@@ -195,6 +222,8 @@ export class Player {
 
     const height = this.crouching ? CROUCH_HEIGHT : STAND_HEIGHT;
     const resolved = collision.resolve(this.position.x, this.position.y, this.position.z, PLAYER_RADIUS, height, prevX, prevZ);
+    if(Math.abs(resolved.x-this.position.x)>1e-6) this.vel.x=0;
+    if(Math.abs(resolved.z-this.position.z)>1e-6) this.vel.z=0;
     this.position.x = resolved.x;
     this.position.z = resolved.z;
 
@@ -220,7 +249,7 @@ export class Player {
 
     // --- Health regen ---
     this.invulnerable = this.time < this.invulnUntil;
-    if (this.time - this.lastDamageTime > REGEN_DELAY && this.health < this.maxHealth && !this.dead) {
+    if (!this.wounded && this.time - this.lastDamageTime > REGEN_DELAY && this.health < this.maxHealth && !this.dead) {
       this.health = Math.min(this.maxHealth, this.health + REGEN_RATE * dt);
     }
 
@@ -236,12 +265,13 @@ export class Player {
   }
 
   private isMovingForward(input: InputState): boolean {
-    return input.isDown('KeyW') || input.isDown('KeyS') || input.isDown('KeyA') || input.isDown('KeyD');
+    return input.isDown('KeyW') && !input.isDown('KeyS');
   }
 
   takeDamage(amount: number, fromX: number, fromZ: number): boolean {
     if (this.invulnerable || this.dead) return false;
     this.health -= amount;
+    this.invulnerable=true;
     this.invulnUntil = this.time + INVULN_TIME;
     this.lastDamageTime = this.time;
     this.lastDamageDir = { x: fromX - this.position.x, z: fromZ - this.position.z };

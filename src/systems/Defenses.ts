@@ -43,6 +43,17 @@ export class Defenses extends THREE.Group {
   private units:{mesh:THREE.Group;kind:number;uses:number;cooldown:number}[]=[];
   reset(){ this.clear(); this.units=[]; }
 
+  snapshot(){
+    return this.units.map(({mesh,uses,kind})=>({kind,uses,x:mesh.position.x,z:mesh.position.z,yaw:mesh.rotation.y}));
+  }
+  restore(data:ReturnType<Defenses['snapshot']>){
+    this.reset();
+    for(const u of data){
+      this.deploy(u.kind,new THREE.Vector3(u.x,floorAt(u.x,u.z),u.z),u.yaw);
+      this.units[this.units.length-1].uses=u.uses;
+    }
+  }
+
   site(x:number,z:number,yaw:number,world:CollisionWorld){
     if(this.units.length>=6) return;
     const dx=-Math.sin(yaw)*1.8,dz=-Math.cos(yaw)*1.8;
@@ -79,6 +90,7 @@ export class Defenses extends THREE.Group {
           target.speedModTimer=1.1;
           u.cooldown=0.45;
         } else {
+          horde.noise(p,'sentry',world);
           const q=target.pos;
           u.mesh.rotation.y=Math.atan2(q.x-p.x,q.z-p.z);
           fx.tracer(p.x,p.y+0.84,p.z,q.x,q.y+0.85,q.z,0xffda72);

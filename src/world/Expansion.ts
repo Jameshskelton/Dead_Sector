@@ -85,32 +85,60 @@ export function buildExpansion(scene: THREE.Scene) {
   }
   for (const x of [-38,-32,-26,-20]) box(gold,x,0.006,-20,0.095,0.012,9);
   const red = new THREE.MeshBasicMaterial({color:0xef5141});
-  for (const [w,h] of [[1.8,0.52],[0.52,1.8]]) box(red,32,2,-12.65,w,h,0.05);
-  sign(scene,'FIELD HOSPITAL',22,2.4,-12.67,0,'#93ffe2');
-  sign(scene,'MOTOR POOL',-21,2.5,-12.67);
-  sign(scene,'M4   /   1500',-38.6,2.35,-18,Math.PI/2);
-  sign(scene,'TRIAGE',36.65,2.45,-20,-Math.PI/2,'#93ffe2');
-  sign(scene,'GENERATOR',-4,2.4,12.16,Math.PI);
-  sign(scene,'<  POWER',-5,2.25,29.65,Math.PI);
-  sign(scene,'MAIN BREAKER',-24.5,2.55,14.34);
+  for (const [w,h] of [[1.8,0.52],[0.52,1.8]]) box(red,32,2,-12.5,w,h,0.05);
+  sign(scene,'FIELD HOSPITAL',22,2.4,-12.53,0,'#93ffe2');
+  sign(scene,'MOTOR POOL',-21,2.5,-12.37);
+  sign(scene,'TRIAGE',36.48,2.45,-20,-Math.PI/2,'#93ffe2');
+  sign(scene,'GENERATOR',-4,2.4,12.02,Math.PI);
+  sign(scene,'<  POWER',-5,2.25,29.36,Math.PI);
+  sign(scene,'MAIN BREAKER',-24.5,2.55,15.18);
   box(status,-24.5,1.58,15.13,2.4,0.24,0.08);
   for (const x of [-25.4,-24.8,-24.2,-23.6]) box(steel,x,1.08,15.2,0.24,0.45,0.18);
-  sign(scene,'BARRACKS',-4,2.5,-9.66);
-  sign(scene,'LAB  /  MED',12.16,2.45,-4,-Math.PI/2);
-  sign(scene,'MED  >',30.4,2.45,-7.65);
-  sign(scene,'ARMORY',-12.16,2.45,-4,Math.PI/2);
-  // Flush-mounted containment panels keep the narrow service route walkable.
-  const cyan=new THREE.MeshBasicMaterial({color:0x69efd9});
-  for (const x of [14,19,24]) {
-    box(steel,x,-2,33.04,3.4,2.7,0.12);
-    for (const side of [-1,1]) box(cyan,x+side*1.54,-2,33.12,0.055,2.4,0.04);
-    sign(scene,x===24?'000  /  VACANT':'BIO  /  SEALED',x,-1.75,33.13,0,x===24?'#ff7357':'#69efd9');
-  }
-  sign(scene,'B1  /  RESEARCH',19,-1.8,36.92,Math.PI);
+  sign(scene,'BARRACKS',-4,2.5,-9.3);
+  sign(scene,'13   /   AIR MED',4,2.5,-9.3,0,'#b5ded2');
+  sign(scene,'POWER  /  04',-4,2.5,9.3,Math.PI);
+  sign(scene,'LAB  /  MED',11.8,2.45,-4,-Math.PI/2);
+  sign(scene,'MED  >',30.4,2.45,-7.49);
+  sign(scene,'ARMORY',-11.8,2.45,-4,Math.PI/2);
+  for(const x of [14,19,24])
+    sign(scene,x===24?'000  /  VACANT':'BIO  /  SEALED',x,-.74,33.69,0,x===24?'#ff7357':'#69efd9');
+  sign(scene,'B1  /  RESEARCH',19,-1.8,36.54,Math.PI);
+  sign(scene,'WEST  /  RELAY',-19,-.77,33.69,0,'#ffae56');
+  sign(scene,'ISSUE  /  03',-33.9,2.99,-7.45);
+  sign(scene,'ADMISSIONS',21,2.78,-13.53,Math.PI,'#85ffd9');
+  sign(scene,'SPECIMEN  000',34,2.79,-7.55,0,'#99f2ff');
+  sign(scene,'BUNK  /  A',-3.8,2.82,-20.39);
+  sign(scene,'BUNK  /  B',3.8,2.82,-21.59,Math.PI);
+  sign(scene,'SECTOR  CONTROL',0,3.14,29.31,Math.PI);
   // Radio aerial on the hospital exterior, visible from the north approach.
   box(steel,37.12,5,-31,0.23,10,0.23);
   for (const y of [6,7,8]) box(steel,37.12,y,-31,0.1,0.1,2.5);
   box(red,37.12,10,-31,0.28,0.32,0.28);
-  sign(scene,'COMMS',37.34,2,-31,Math.PI/2);
-  return {status,lamps};
+  sign(scene,'COMMS',37.49,2,-31,Math.PI/2);
+  // Inset route studs and reflective striping share a single draw call.
+  const marks=new THREE.InstancedMesh(cube,new THREE.MeshBasicMaterial(),128);
+  const stamp=new THREE.Object3D();
+  let count=0;
+  const mark=(x:number,y:number,z:number,w:number,d:number,angle:number,color:number)=>{
+    stamp.position.set(x,y,z);
+    stamp.rotation.y=angle;
+    stamp.scale.set(w,0.018,d);
+    stamp.updateMatrix();
+    marks.setMatrixAt(count,stamp.matrix);
+    marks.setColorAt(count++,new THREE.Color(color));
+  };
+  for(const side of [-1,1]){
+    for(let i=0;i<=8;i++) mark(25+i,3.53,23.5+3*side,0.28,0.14,0,0x83ffe2);
+    for(let i=0;i<9;i++) mark(10+i*2,-3.47,35+side*1.18,0.64,0.08,0,0x57d9c4);
+    for(let i=0;i<6;i++) mark(27+side*0.25,0.018,-9-i*1.4,0.68,0.1,side*-0.55,0x80dfca);
+  }
+  marks.count=count;
+  scene.add(marks);
+  sign(scene,'EVAC   /   ROOF',29,2.4,27.4,0,'#89ffe1');
+  sign(scene,'WARD  02',26,2.55,-33.48,0,'#a9ffed');
+  sign(scene,'NO RETURN',-17,2.35,16.97,0,'#ff8356');
+  const beacon = new THREE.PointLight(0x60ffcc,0,9);
+  beacon.position.set(29,5.1,23.5);
+  scene.add(beacon);
+  return {status,lamps,beacon};
 }

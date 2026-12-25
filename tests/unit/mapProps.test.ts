@@ -53,3 +53,13 @@ describe('map props', () => {
     expect(built.propColliders.length).toBeGreaterThan(OUTPOST_13.props.length);
   });
 });
+
+it('keeps skyline and incident detail inside their instance buffers',()=>{
+  const scene=new THREE.Scene();
+  buildMap(scene);
+  for(const name of ['Outpost / static detail','Outpost / skyline lights']){
+    const batch=scene.getObjectByName(name) as THREE.InstancedMesh;
+    expect(batch.count).toBeGreaterThan(50);
+    expect(batch.count).toBeLessThanOrEqual(batch.instanceMatrix.count);
+  }
+});

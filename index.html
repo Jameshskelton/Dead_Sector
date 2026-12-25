@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DEAD SECTOR — Zombie Survival FPS</title>
+    <title>DEAD SECTOR / Signal Lost</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
@@ -35,16 +35,18 @@
             <div id="hud-zombies-num" class="hud-big">0</div>
           </div>
           <div id="hud-points" class="hud-panel">
-            <div class="hud-label">POINTS</div>
+            <div class="hud-label">CREDITS</div>
             <div id="hud-points-num" class="hud-big">500</div>
           </div>
         </div>
 
         <div id="hud-bottom-left">
+          <div id="pack-status"></div>
           <div id="hud-health-wrap">
             <div id="hud-health-bar"><div id="hud-health-fill"></div></div>
             <div id="hud-health-text">100</div>
           </div>
+          <div id="stamina"><span id="stamina-fill"></span><small id="stamina-label">SPRINT</small></div>
           <div id="hud-perks"></div>
         </div>
 
@@ -56,6 +58,7 @@
         </div>
 
         <div id="hud-powerups"></div>
+        <div id="grab" hidden><span id="grab-text" role="status"></span><div id="grab-bar"></div></div>
         <div id="hud-prompt"></div>
         <div id="hud-killfeed"></div>
         <div id="damage-vignette"></div>
@@ -67,20 +70,23 @@
       <!-- ===================== MAIN MENU ===================== -->
       <div id="menu-main" class="menu">
         <div class="menu-bg-fog"></div>
+        <div class="filer">OUTPOST 13 &nbsp; / &nbsp; RECOVERED FOOTAGE</div>
         <div class="menu-title">DEAD<span>SECTOR</span></div>
-        <div class="menu-sub">OUTPOST 13 — BIOHAZARD CONTAINMENT BREACH</div>
+        <div class="menu-sub">SIGNAL LOST &nbsp; / &nbsp; 18:42:00</div>
         <div class="menu-buttons">
-          <select id="mode" aria-label="Game mode"><option value="operation">Operation Dead Sector</option><option value="endless">Endless survival</option><option value="siege">Siege · 10 waves</option><option value="nightmare">Nightmare · endless</option></select>
+          <select id="mode" aria-label="Game mode"><option value="operation">Operation Dead Sector</option><option id="plus-mode" value="plus" hidden disabled>Operation · New Game Plus</option><option value="endless">Endless survival</option><option value="siege">Siege · 10 waves</option><option value="nightmare">Nightmare · endless</option></select>
           <div id="brief">18:42 · Outpost 13 went silent. Your helicopter was shot down. You're the sole survivor. Something beneath the facility is still broadcasting.</div>
           <label id="kit-label" for="kit">STARTING KIT</label>
           <select id="kit" aria-describedby="kit-detail"></select>
           <span id="kit-detail"></span>
-          <button id="btn-start" class="menu-btn primary">START GAME</button>
+          <label class="seed-row">RUN SEED <input id="run-seed" inputmode="numeric" placeholder="Random" autocomplete="off" /></label>
+          <button id="continue-run" class="menu-btn" hidden>CONTINUE</button>
+          <button id="btn-start"  class="menu-btn primary">START GAME</button>
           <button id="btn-settings" class="menu-btn">SETTINGS</button>
           <button id="btn-controls" class="menu-btn">CONTROLS</button>
           <button id="btn-scores" class="menu-btn">HIGH SCORES</button>
         </div>
-        <div class="menu-version">v2.8 — HOLD THE LINE</div>
+        <div class="menu-version"><b>● REC</b> &nbsp; CAM 03 &nbsp; / &nbsp; V4.0</div>
       </div>
 
       <!-- Settings panel -->
@@ -94,9 +100,13 @@
         <div class="setting-row"><label for="set-vol-master">Master Volume</label><input type="range" id="set-vol-master" min="0" max="1" step="0.05" /></div>
         <div class="setting-row"><label for="set-vol-music">Music Volume</label><input type="range" id="set-vol-music" min="0" max="1" step="0.05" /></div>
         <div class="setting-row"><label for="set-vol-sfx">SFX Volume</label><input type="range" id="set-vol-sfx" min="0" max="1" step="0.05" /></div>
-        <div class="setting-row"><label for="set-grain">Film Grain</label><input type="checkbox" id="set-grain" /></div>
+        <div class="setting-row"><label for="set-vol-ambient">Atmosphere Volume</label><input type="range" id="set-vol-ambient" min="0" max="1" step="0.05" /></div>
+        <div class="setting-row"><label for="nightMix">Night mix · soften loud sounds</label><input type="checkbox" id="nightMix" /></div>
+        <div class="setting-row"><label for="set-grain">Film grain</label><input type="checkbox" id="set-grain" /></div>
+        <div class="setting-row"><label for="distortion">Analog distortion</label><input type="checkbox" id="distortion" /></div>
         <div class="setting-row"><label for="reducedMotion">Reduce camera bob and weapon sway</label><input type="checkbox" id="reducedMotion" /></div>
         <div class="setting-row"><label for="reducedFlashes">Reduce flashes and flicker</label><input type="checkbox" id="reducedFlashes" /></div>
+        <div class="setting-row"><label for="dismemberment">Zombie dismemberment</label><input type="checkbox" id="dismemberment" /></div>
         <div class="setting-row"><label for="largeReticle">Large high-contrast crosshair</label><input type="checkbox" id="largeReticle" /></div>
         <div class="panel-buttons"><button class="menu-btn" id="btn-settings-back">BACK</button></div>
       </div>
@@ -111,14 +121,17 @@
           <tr><td>Right Click</td><td>Aim Down Sights</td></tr>
           <tr><td>Shift</td><td>Sprint</td></tr>
           <tr><td>Space</td><td>Jump</td></tr>
-          <tr><td>Ctrl / C</td><td>Crouch</td></tr>
+          <tr><td>Ctrl / C</td><td>Crouch to move quietly</td></tr>
           <tr><td>R</td><td>Reload</td></tr>
           <tr><td>M</td><td>Hold for field map</td></tr>
-          <tr><td>T</td><td>Flashlight</td></tr>
-          <tr><td>F</td><td>Interact</td></tr>
-          <tr><td>V</td><td>Attack with equipped knife</td></tr>
+          <tr><td>T</td><td>Flashlight · can wake nearby bodies</td></tr>
+          <tr><td>F</td><td>Interact · call pickup (BURN with Y / transmit with U at final pad)</td></tr>
+          <tr><td>E</td><td>Shove free when grabbed · 20 stamina</td></tr>
+          <tr><td>H / I</td><td>Inspect / field pack (Operation)</td></tr>
+          <tr><td>V</td><td>Bash / knife slash · RMB heavy knife</td></tr>
           <tr><td>G</td><td>Throw Grenade</td></tr>
           <tr><td>1–9, 0, − / Wheel</td><td>Switch Weapon</td></tr>
+          <tr><td>N</td><td>Skip intermission or continue campaign</td></tr>
           <tr><td>B</td><td>Build wire, mine or sentry ahead</td></tr>
           <tr><td>1–3 / R</td><td>Choose skill / reroll for 500</td></tr>
           <tr><td>Esc</td><td>Pause, inspect build or cancel reforge</td></tr>
@@ -137,6 +150,8 @@
       <div id="menu-pause" class="menu hidden">
         <div class="menu-title small">PAUSED</div>
         <div class="menu-buttons">
+          <div id="pause-seed"></div>
+          <details id="archive"><summary>RADIO LOG</summary><div id="transcript"></div></details>
           <div id="build-summary"></div>
           <button id="btn-resume" class="menu-btn primary">RESUME</button>
           <button id="btn-pause-settings" class="menu-btn">SETTINGS</button>
@@ -149,21 +164,24 @@
       <!-- ===================== GAME OVER ===================== -->
       <div id="menu-gameover" class="menu hidden">
         <div id="outcome" class="menu-title small danger">SECTOR OVERRUN</div>
+        <div id="epilogue"></div>
         <div id="gameover-stats"></div>
         <div class="menu-buttons">
-          <button id="btn-again" class="menu-btn primary">PLAY AGAIN</button>
+          <button id="load-death" class="menu-btn" hidden>RELOAD CHECKPOINT</button>
+          <button id="btn-again"  class="menu-btn primary">NEW RANDOM RUN</button>
+          <button id="btn-replay" class="menu-btn">RETRY SAME SEED</button>
           <button id="btn-go-menu" class="menu-btn">MAIN MENU</button>
         </div>
       </div>
 
       <section id="upgrade-panel" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" class="hidden">
         <div class="upgrade-sheet">
-          <div class="upgrade-kicker">OUTPOST 13 &nbsp; // &nbsp; FIELD UPGRADES</div>
+          <div class="upgrade-kicker">OUTPOST 13 &nbsp; // &nbsp; <span id="choice-kind">FIELD UPGRADES</span></div>
           <h2 id="upgrade-title"></h2>
           <div id="upgrade-note"></div>
           <div id="upgrade-list"></div>
           <div class="upgrade-controls">
-            <span>CHOOSE 1 – 3 &nbsp; · &nbsp; COMBAT PAUSED</span>
+            <span>NUMBER KEYS &nbsp; · &nbsp; COMBAT PAUSED</span>
             <button id="upgrade-roll">[R] REROLL · 500 PTS</button>
             <button id="upgrade-back">[ESC] CANCEL</button>
           </div>

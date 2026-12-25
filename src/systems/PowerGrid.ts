@@ -7,6 +7,10 @@ export class PowerGrid {
   tripWave = 0;
   private treatedAt = -1;
 
+  snapshot(){
+    const {online,commissioned,tripWave,treatedAt}=this;
+    return {online,commissioned,tripWave,treatedAt};
+  }
   reset() {
     this.online = this.commissioned = false;
     this.tripWave = 0;

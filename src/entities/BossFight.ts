@@ -29,13 +29,13 @@ function outfit(z:Zombie,spec:BossSpec) {
   root.add(plates);
   if (spec===bosses[0]) {
     piece(root,leather,0,1.03,0.22,0.65,1.02,0.08);
-    piece(root,iron,0,1.77,0.17,0.42,0.35,0.15);
-    piece(root,light,0,1.83,0.255,0.33,0.04,0.02);
-    for (const x of [-0.1,0,0.1]) piece(root,bone,x,1.69,0.26,0.035,0.11,0.02);
+    piece(root,iron,0,1.77,0.17,0.42,0.35,0.15).userData.headshot=true;
+    piece(root,light,0,1.83,0.255,0.33,0.04,0.02).userData.headshot=true;
+    for (const x of [-0.1,0,0.1]) piece(root,bone,x,1.69,0.26,0.035,0.11,0.02).userData.headshot=true;
     piece(root,light,0,1.25,-0.24,0.24,0.52,0.08);
-    piece(armR,leather,0,-0.86,0,0.085,0.09,0.95);
-    piece(armR,iron,0,-1.1,0.28,0.09,0.48,0.45);
-    piece(armR,bone,0,-1.35,0.28,0.1,0.055,0.46);
+    piece(armR,leather,0,-0.86,0,0.085,0.09,0.95).userData.ignoreShots=true;
+    piece(armR,iron,0,-1.1,0.28,0.09,0.48,0.45).userData.ignoreShots=true;
+    piece(armR,bone,0,-1.35,0.28,0.1,0.055,0.46).userData.ignoreShots=true;
   } else if (spec===bosses[1]) {
     piece(root,bone,0,1.2,0.18,0.58,0.74,0.12);
     for (const side of [-1,1]) {
@@ -132,7 +132,7 @@ export class BossFight {
   hitboxes() {
     return this.nests.filter(n=>n.hp>0).map(n=>{
       const {x,y,z}=n.group.position;
-      return {id:n.id,head:{x,y:y+1,z},body:[{x,y:y+0.55,z}],radius:0.65};
+      return {id:n.id,model:n.group,head:{x,y:y+1,z},body:[{x,y:y+0.55,z}],radius:0.65};
     });
   }
 

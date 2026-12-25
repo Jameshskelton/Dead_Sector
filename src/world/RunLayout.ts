@@ -1,0 +1,101 @@
+import {OUTPOST_13,type StationDef} from './MapData';
+import {CELL_SIZE,IMPASSABLE,type NavigationGrid} from '../systems/Navigation';
+import {objectives,pad} from '../systems/Operation';
+import {sites} from '../systems/Approaches';
+import {hospital} from '../systems/PowerGrid';
+import type {AABB} from './Collision';
+
+type Point={x:number;z:number};
+type Zone=readonly [number,number,number,number];
+const yard:Zone=[-10,10,-8,8], armory:Zone=[-36,-18,-6,6], lab:Zone=[18,36,-6,6];
+const dorm:Zone=[-12,12,-28,-14], ward:Zone=[20,35,-32,-15], bunker:Zone=[-12,12,14,28];
+const depot:Zone=[18,39,10,18], motor:Zone=[-37,-20,-24,-15], annex:Zone=[-32,-22,16,20];
+const west:Zone=[-45,-41,-22,22],east:Zone=[41,45,-26,26];
+const coverZones=[yard,yard,armory,bunker,depot,motor,dorm,ward,lab,annex,bunker,armory,west,east,depot,bunker,dorm,lab,ward];
+const barrelZones=[yard,yard,armory,lab,motor,depot,bunker,dorm,ward,annex,armory,lab,west,east];
+const protectedPoints=[...objectives,pad,hospital,...sites,...OUTPOST_13.barricades,...OUTPOST_13.doors,
+  ...OUTPOST_13.walls.filter(w=>w.breach),...OUTPOST_13.stations.filter(s=>s.type!=='wallbuy')];
+
+function shuffle<T>(values:readonly T[],random:()=>number){
+  const copy=values.slice();
+  for(let i=copy.length-1;i>0;i--){
+    const j=Math.floor(random()*(i+1));
+    [copy[i],copy[j]]=[copy[j],copy[i]];
+  }
+  return copy;
+}
+
+// Local +Z is the face of the display. Each bay has a clear approach from inside.
+const wallBays=[
+  [[-32.1,-7.38,0],[-22,-7.38,0],[-23,7.38,2]],
+  [[-5,-29.38,0],[5,-29.38,0],[13.38,-20,-1]],
+  [[-38.38,-18,1],[-34.5,-13.62,2],[-20.5,-13.62,2]],
+  [[24,7.38,2],[33,7.38,2],[32,-7.38,0]],
+  [[24,-33.38,0],[31.5,-33.38,0],[18.62,-19,1]],
+  [[-7,29.38,2],[8,29.38,2],[-13.38,23,1]],
+] as const;
+
+export function rollStations(random:()=>number){
+  const fixed=OUTPOST_13.stations.filter(s=>s.type!=='wallbuy');
+  const guns=OUTPOST_13.stations.filter(s=>s.type==='wallbuy');
+  const starter=guns.find(s=>s.weapon==='mp5')!;
+  const order=shuffle(guns.filter(s=>s!==starter),random);
+  order.splice(random()<.5?0:1,0,starter);
+  return [...fixed,...order.map((s,i)=>{
+    const choices=wallBays[i];
+    const [x,z,turn]=choices[Math.floor(random()*choices.length)];
+    return {...s,x,z,rot:turn*Math.PI/2};
+  })];
+}
+
+export type Movable={hx:number;hz:number;barrel:boolean};
+export type Placement=Point&{rot:number;box:Omit<AABB,'minY'|'maxY'>};
+const center=(nav:NavigationGrid,x:number,z:number)=>nav.cellCenter(nav.cellIndex(x,z));
+function sample(nav:NavigationGrid,[l,r,n,s]:Zone,random:()=>number){
+  return center(nav,l+random()*(r-l),n+random()*(s-n));
+}
+
+// A free ring around every new footprint keeps all paths around it connected.
+// Check the padded cell area, including diagonal corners, before reserving it.
+export function rollCover(nav:NavigationGrid,objects:Movable[],stations:StationDef[],random:()=>number,access:readonly Point[]=[]){
+  const occupied=nav.blocked.slice();
+  const protectedSpots=[...access,...protectedPoints,...stations.filter(s=>s.type==='wallbuy').map(s=>({
+    x:s.x+Math.sin(s.rot),z:s.z+Math.cos(s.rot)
+  }))];
+  const placements:Placement[]=[];
+  let covers=0,barrels=0;
+  for(const [index,p] of objects.map((p,i)=>[i,p] as const).sort((a,b)=>b[1].hx-a[1].hx)){
+    const zones=p.barrel?barrelZones:coverZones;
+    const zone=zones[(p.barrel?barrels++:covers++)%zones.length];
+    for(let attempt=0;attempt<1200;attempt++){
+      const region=attempt<80?zone:zones[Math.floor(random()*zones.length)];
+      const {x,z}=sample(nav,region,random);
+      const turned=random()<.5;
+      const w=turned?p.hz:p.hx,d=turned?p.hx:p.hz;
+      if((Math.abs(x)<w+1.65&&Math.abs(z)<30)||(Math.abs(z)<d+1.45&&Math.abs(x)<40))continue;
+      if(p.barrel&&Math.hypot(x,z)<5)continue;
+      if(protectedSpots.some(q=>Math.abs(q.x-x)<w+2.05&&Math.abs(q.z-z)<d+2.05))continue;
+      const cell=nav.cellIndex(x,z);
+      const dx=Math.floor((w+.38)/CELL_SIZE),dz=Math.floor((d+.38)/CELL_SIZE);
+      let clear=true;
+      for(let j=-dz-1;j<=dz+1&&clear;j++)
+        for(let i=-dx-1;i<=dx+1;i++)if(occupied[cell+i+j*nav.cols]){clear=false;break;}
+      if(!clear)continue;
+      for(let j=-dz;j<=dz;j++)occupied.fill(1,cell+j*nav.cols-dx,cell+j*nav.cols+dx+1);
+      placements[index]={x,z,rot:turned?Math.PI/2:0,box:{minX:x-w,maxX:x+w,minZ:z-d,maxZ:z+d}};
+      break;
+    }
+    if(!placements[index])throw new Error('No clear floor space for movable cover');
+  }
+  return placements;
+}
+
+export function safePickup(nav:NavigationGrid,x:number,z:number){
+  const i=nav.cellIndex(x,z);
+  if(i<0||nav.dist[i]===IMPASSABLE||nav.cost[i]!==1||Math.abs(x)>46||Math.abs(z)>38)return false;
+  for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++){
+    const cell=i+j*nav.cols+k;
+    if(nav.blocked[cell]||nav.cost[cell]!==1)return false;
+  }
+  return true;
+}

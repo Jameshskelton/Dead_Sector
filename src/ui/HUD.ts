@@ -1,3 +1,4 @@
+import type {FrameProfiler} from '../core/FrameProfiler';
 import type { BossFight } from '../entities/BossFight';
 export interface HUDWeaponSnapshot {
   name: string;
@@ -19,9 +20,11 @@ export interface HUDPowerUp {
 }
 
 export interface DebugInfo {
+  raster?:string;
   director?: { encounter:string; phase:string; pressure:number; cap:number };
-  fps: number;
-  frameMs: number;
+  senses:{sleeping:number;searching:number;hunting:number;idle:number};
+  seed:number;
+  profile:ReturnType<FrameProfiler['summary']>;
   zombieCount: number;
   drawCalls: number;
   triangles: number;
@@ -57,6 +60,9 @@ export class HUD {
   private perkList = $('hud-perks');
   private powerupList = $('hud-powerups');
   private promptEl = $('hud-prompt');
+  private grip=$('grab');
+  private gripText=$('grab-text');
+  private gripBar=$('grab-bar');
   private killfeed = $('hud-killfeed');
   private hitmarker = $('hitmarker');
   private waveBanner = $('wave-banner');
@@ -134,6 +140,12 @@ export class HUD {
       (snap.reserve?'[R] RELOAD':snap.mag?'LAST ROUNDS':'EMPTY · SWITCH WEAPON'):'');
   }
 
+  setStamina(fraction:number,winded:boolean){
+    const bar=$('stamina-fill');
+    bar.style.transform='scaleX('+fraction+')';
+    write($('stamina-label'),winded?'WINDED':'SPRINT');
+  }
+
   setGrenades(n: number): void {
     write(this.grenadeCount,String(n));
   }
@@ -168,6 +180,16 @@ export class HUD {
       }
       this.powerupList.appendChild(el);
     }
+  }
+
+  showGrab(state:'warning'|'held'|null,progress=0,stamina=0){
+    this.grip.hidden=!state;
+    if(!state)return;
+    this.grip.classList.toggle('held',state==='held');
+    write(this.gripText,state==='warning'?'GRAB · BACK AWAY':stamina>=20
+      ?'GRABBED · [E] SHOVE 20 STAMINA · OR ATTACK'
+      :'GRABBED · ATTACK OR HOLD [E] TO SHOVE WHEN READY');
+    this.gripBar.style.transform='scaleX('+Math.max(0,1-progress)+')';
   }
 
   setPrompt(text: string | null): void {
@@ -231,8 +253,15 @@ export class HUD {
   }
 
   updateDebug(info: DebugInfo): void {
-    this.debugOverlay.textContent =
-      `FPS ${info.fps.toFixed(0)} | frame ${info.frameMs.toFixed(1)}ms | zombies ${info.zombieCount} | draws ${info.drawCalls} | tris ${info.triangles} | particles ${info.particles} | v2.2`;
+    const p=info.profile, a=p.average;
+    this.debugOverlay.textContent = [
+      `V4.0  SEED ${info.seed}  |  ${info.raster}  |  FPS ${p.fps.toFixed(0)}  |  ${p.frames} frames`,
+      `Frame ms  avg ${p.frameMs.toFixed(1)}  p95 ${p.p95.toFixed(1)}  p99 ${p.p99.toFixed(1)}  |  >33ms ${p.slow}`,
+      `CPU ms  sim ${a.sim.toFixed(2)}  visuals ${a.visuals.toFixed(2)}  render ${a.render.toFixed(2)}  |  sim skipped ${p.droppedMs.toFixed(0)}ms total`,
+      `Sim ms  player ${a.player.toFixed(2)}  weapons ${a.weapons.toFixed(2)}  zombies ${a.zombies.toFixed(2)}  flow ${a.flow.toFixed(2)}  waves ${a.waves.toFixed(2)}`,
+      `AI  dormant ${info.senses.sleeping}  wandering ${info.senses.idle}  investigating ${info.senses.searching}  hunting ${info.senses.hunting}`,
+      `Zombies ${info.zombieCount} | draws ${info.drawCalls} | tris ${info.triangles} | particles ${info.particles}`
+    ].join('\n');
     const d = info.director;
     if (d) this.debugOverlay.textContent +=
       `\n${d.encounter} / ${d.phase} | pressure ${Math.round(d.pressure*100)}% | cap ${d.cap}`;

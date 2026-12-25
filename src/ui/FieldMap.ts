@@ -1,4 +1,6 @@
-import { OUTPOST_13 } from '../world/MapData';
+import solids from '../world/CourtSolids.json';
+import type {PowerUpManager} from '../systems/PowerUps';
+import { links, OUTPOST_13,type StationDef } from '../world/MapData';
 import { lanes, sectorAt } from '../world/Elevation';
 import { generator, hospital, type PowerGrid } from '../systems/PowerGrid';
 
@@ -7,7 +9,7 @@ export class FieldMap {
   private readout = document.getElementById('grid-status')!;
   private previous = '';
 
-  update(x:number, z:number, yaw:number, power:PowerGrid, held:boolean, locked:(id:string)=>boolean, target?:{x:number;z:number}) {
+  update(x:number, z:number, yaw:number, power:PowerGrid, held:boolean, locked:(id:string)=>boolean, target?:{x:number;z:number},stations:StationDef[]=[],pickups:PowerUpManager['pickups']=[],cases:{x:number;z:number;items:unknown[]}[]=[]) {
     const objective = power.online ? 'ONLINE  /  TRIP W' + power.tripWave :
       power.commissioned ? 'TRIPPED  /  RESET AT MED OR ANNEX' : 'OFFLINE  /  START AT ANNEX';
     const label = sectorAt(x,z).toUpperCase()+'    [M] MAP\n'+objective;
@@ -54,6 +56,19 @@ export class FieldMap {
     c.fillRect(generator.x-0.8,generator.z-0.8,1.6,1.6);
     c.fillStyle = '#8fffe1';
     c.fillText('+',hospital.x,hospital.z);
+    c.font='bold 1.55px monospace';
+    c.fillStyle='#d5dedc';
+    c.fillText('! / ALARM    W / WEAPON RACK    ◆ / POWER-UP'+(cases.some(c=>c.items.length)?'      S  /  SUPPLIES':''),0,-39);
+    const pin=(px:number,pz:number,symbol:string,color:string)=>{
+      c.fillStyle='#0b151d';
+      c.fillRect(px-.91,pz-.91,1.82,1.82);
+      c.fillStyle=color;
+      c.fillText(symbol,px,pz+.53);
+    };
+    for(const l of links)pin(l.x-1.21,(l.n+l.s)/2,'!',power.online?'#7affe2':'#ff845f');
+    for(const st of stations)if(st.type==='wallbuy')pin(st.x,st.z,'W','#ffd47c');
+    for(const c of cases)if(c.items.length)pin(c.x,c.z,'S','#9fffea');
+    for(const pu of pickups)pin(pu.pos.x,pu.pos.z,'◆','#80ffd4');
     if (target) {
       c.strokeStyle='#65ffcd';
       c.lineWidth=0.45;
@@ -61,6 +76,9 @@ export class FieldMap {
       c.arc(target.x,target.z,1.6,0,Math.PI*2);
       c.stroke();
     }
+    c.fillStyle='#776858';
+    for(const b of solids)if(b.minY<1.8)c.fillRect(b.minX,b.minZ,b.maxX-b.minX,b.maxZ-b.minZ);
+    c.fillStyle='#8fffe1';
     c.translate(x,z);
     c.rotate(-yaw);
     c.beginPath();

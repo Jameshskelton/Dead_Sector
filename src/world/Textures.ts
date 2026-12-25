@@ -24,7 +24,7 @@ function finish(canvas: HTMLCanvasElement, repeat = 1): THREE.Texture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestMipmapLinearFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.repeat.set(repeat, repeat);
   return tex;
@@ -38,6 +38,18 @@ export function concreteTexture(tint = 0.5): THREE.Texture {
   ctx.fillStyle = `rgb(${g},${g + 2},${g + 4})`;
   ctx.fillRect(0, 0, 64, 64);
   noise(ctx, 64, 0.9, g - 25, g + 20);
+  // Board-form joints, rust stains beneath tie holes and spalled lower edge.
+  for(const x of [8,55]) for(const y of [6,42]){
+    ctx.fillStyle='#231f1bc0'; ctx.fillRect(x,y,2,2);
+    ctx.fillStyle='#64311755'; ctx.fillRect(x,y+2,1,9);
+  }
+  for(let y=0;y<64;y+=16){
+    ctx.fillStyle='#25271e55';ctx.fillRect(0,y,64,1);
+    ctx.fillStyle='#e5d8bf22';ctx.fillRect(0,y+1,64,1);
+  }
+  for(let i=0;i<85;i++){
+    ctx.fillStyle='#1f281f33';ctx.fillRect(Math.random()*64,62-Math.random()*5,2,5);
+  }
   // cracks
   ctx.strokeStyle = `rgba(${g - 40},${g - 40},${g - 38},0.5)`;
   for (let i = 0; i < 5; i++) {
@@ -157,9 +169,13 @@ export function asphaltTexture(): THREE.Texture {
   const key = 'asphalt';
   if (texCache.has(key)) return texCache.get(key)!;
   const [c, ctx] = makeCanvas(64);
-  ctx.fillStyle = '#2a2c2e';
+  ctx.fillStyle = '#373b39';
   ctx.fillRect(0, 0, 64, 64);
   noise(ctx, 64, 1.2, 20, 60);
+  for(let i=0;i<40;i++){
+    ctx.fillStyle=i%3?'#181b1a42':'#89999d33';
+    ctx.fillRect(Math.random()*62,Math.random()*62,2+Math.random()*9,1);
+  }
   // painted lines
   ctx.strokeStyle = 'rgba(180,170,120,0.25)';
   ctx.lineWidth = 2;
@@ -168,7 +184,7 @@ export function asphaltTexture(): THREE.Texture {
   ctx.lineTo(64, 32);
   ctx.stroke();
   const tex = finish(c, 1);
-  tex.repeat.set(24, 24);
+  tex.repeat.set(44,44);
   texCache.set(key, tex);
   return tex;
 }
@@ -181,10 +197,14 @@ export function floorTileTexture(): THREE.Texture {
   ctx.fillRect(0, 0, 64, 64);
   for (let x = 0; x < 4; x++) {
     for (let y = 0; y < 4; y++) {
-      const v = 60 + Math.floor(Math.random() * 12);
+      const v = ((x+y)%2?71:106) + Math.floor(Math.random()*15);
       ctx.fillStyle = `rgb(${v},${v + 3},${v + 5})`;
       ctx.fillRect(x * 16 + 1, y * 16 + 1, 14, 14);
     }
+  }
+  for(let i=0;i<80;i++){
+    ctx.fillStyle='#4228144c';
+    ctx.fillRect(Math.random()*64,Math.floor(Math.random()*4)*16,1+Math.random()*4,Math.random()*4);
   }
   noise(ctx, 64, 0.5, 30, 80);
   const tex = finish(c);

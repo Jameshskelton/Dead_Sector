@@ -33,8 +33,20 @@ export class Destruction {
   }
 
   add(id:string,box:AABB,mesh:THREE.Object3D,hp:number) {
-    this.targets.set(id,{box,mesh,hp,max:hp});
-    this.world.addDynamic({...box,id,active:true,breakable:true});
+    const target={...box,id,active:true,breakable:true};
+    this.targets.set(id,{box:target,mesh,hp,max:hp});
+    this.world.addDynamic(target);
+  }
+
+  snapshot(){return [...this.targets].map(([id,t])=>({id,hp:t.hp}));}
+  restore(data:ReturnType<Destruction['snapshot']>){
+    for(const {id,hp} of data){
+      const t=this.targets.get(id);
+      if(!t)continue;
+      t.hp=hp;
+      t.mesh.visible=hp>0;
+      this.world.setDynamicActive(id,hp>0);
+    }
   }
 
   mark(nav:NavigationGrid) {

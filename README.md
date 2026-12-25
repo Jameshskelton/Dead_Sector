@@ -1,8 +1,74 @@
-# DEAD SECTOR 2.8 — Hold the Line
+# DEAD SECTOR 3.6 — Signal Lost
 
 A complete, playable 3D first-person zombie-survival shooter (Call of Duty Zombies feel) built with **Three.js + TypeScript + Vite**. Blocky/low-poly military aesthetic, 100% procedural assets (no downloads, no backend).
 
-## V2.8 settings and combat cues
+## V3.6 service routes
+
+Open the freight shutter from inside the generator annex for a return route to the armory. Unlatch decontamination from the hospital to reach the lab. Both links have side exits to the yard. Once a shutter opens, infected can follow through it for the rest of the run.
+
+With power online, use **F** at the **!** panels to sound a nine-second alarm. Move away while infected investigate the panel. Enemies that can still see you will keep chasing. Each panel needs 45 seconds between activations.
+
+## V3.5 field pack
+
+In Operation Dead Sector, hold **M** to find **S** cases in the barracks, hospital and lab. Press **F** to collect what fits. Extra supplies stay in the case. Each case has a fixed specialty and one seeded bonus. Searching makes noise. Kill drops are unchanged.
+
+Press **I** to pause and manage 12 spaces outside of combat grabs. Equipped weapons, belt grenades and mission items are separate. Use a number or click to consume an item. Select salvage to turn two pieces into one dressing. **R** toggles discard mode. **I** or **Esc** returns to combat.
+
+Every third damaging attack causes bleeding, draining 2 HP every two seconds down to 15. A dressing stops it and restores 20 HP. Heavy hits of 30 or more cause a limp. Trauma kits splint the leg, stop bleeding and fully heal. A failed grab escape causes infection, which slows you until you use an antiviral. Both bleeding and infection block passive healing. Powered hospital triage clears all three conditions.
+
+## V3.4 weapon handling
+
+Press **H** to inspect. Firing, aiming, reloading, sprinting or swinging interrupts inspection. Guns lower near obstacles and during sprints. A support hand follows the magazine, action and shotgun shells. Long shots lose damage according to weapon class. Rifle rounds can punch through thin wooden cover and shallow hits on metal can ricochet. Secondary shots have reduced energy and cannot bounce or penetrate again.
+
+Press **V** with a gun to bash for 16 stamina. With the knife equipped, **V** or left click slashes for free and right click delivers a slower heavy attack for 28 stamina.
+
+## V3.3 injuries and grabs
+
+Shoot a leg to cause a limp. Further damage can bring the infected down permanently, but it can still crawl and attack. Arm damage weakens swipes and prevents two-handed grabs. Infected with two disabled arms use a shorter bite, weakened by jaw injuries. Shoulder, hand and knee hits cause extra limb trauma. Limb shots deal less overall health damage than body shots. Bosses retain their own weak points and armor rules.
+
+Bullet wounds follow the body. Explosions push infected away from the blast, shotgun pellets build knockback, and a hard impact can stagger the next infected in line. Switch off **Zombie dismemberment** to keep damaged limbs attached and hide new wound marks. Injury effects still apply.
+
+An upright shambler can spread its arms to grab you. **Back away** during the 0.68-second warning. If caught, you have 1.6 seconds before a bite. Press **E** to shove for 20 stamina, or hold it while stamina recovers. You can still aim and shoot or press **V** with the knife equipped. A headshot, knife strike, disabling injury or sufficiently strong hit breaks the grip. Only one infected can grab at a time. A completed hold or escape grants five seconds of protection from further grabs. Ordinary attacks remain dangerous.
+
+## V3.2 infected awareness
+
+Wave reinforcements investigate the position where the wave began. Break sight behind a solid wall, crouch with **C** or **Ctrl**, then change direction. Infected search the last place they saw or heard you before turning and wandering. Sprinting and landing carry farther than walking. Knives draw less attention than guns. Explosions, sentries, doors, generator starts and screamers can redirect an investigation. Walls muffle noise and block vision. Muting audio has no effect on detection.
+
+Darkness, blackouts and whiteouts reduce sight range. A flashlight beam can give you away. Up to one ordinary shambler per wave starts on the ground, rising to two at wave 8 and three at wave 16 if safe, unseen floor space is available. Approach quietly and aim the light away to slip past. A disturbed body groans and takes 1.15 seconds to rise. You can shoot it while it lies still.
+
+A radio ping draws separated stragglers toward your position if the wave stalls. Move after the ping to evade them. Extraction reinforcements converge on the helipad. Bosses retain their encounter-specific targeting. **F3** shows the counts of dormant, wandering, investigating and hunting infected.
+
+## V3.1 seeded runs and diagnostics
+
+Leave **Run seed** blank for a random deployment, or enter a decimal number from 0 through 4294967295. The opening banner, pause menu, results and F3 display show your seed. **Retry same seed** starts the same mode from scratch. **New random run** rolls another seed. Career unlocks persist.
+
+For comparisons, use the same game version, mode, kit and settings. The seed controls the layout and independent gameplay rolls for waves, approaches, enemy behavior, weapon spread, skills, crates and drops. Decisions, sight lines and combat still affect the adaptive director. A seed does not store your inputs or save progress. Cosmetic effects and audio can vary.
+
+**F3** reports up to 120 active frames, refreshed every 15 frames. Frame intervals include stalls. P95 and P99 show the slow end of frame times. CPU measurements include all fixed updates in each frame and rendering submission, excluding GPU execution time as a separate measurement. Simulation runs at 60 Hz with up to five updates per frame. Skipped simulation time accumulates across the attempt. In the browser console, `window.__deadSector.game.debugPerf()` returns the latest frame and rolling summary.
+
+## V3 graphics
+
+Signal Lost renders the world to a low-resolution color buffer, then applies a single full-screen pass for five-bit color, dithering, grain, edge distortion, scanlines and a health-sensitive vignette. Text and aiming cues stay at display resolution. Disable Film grain and Analog distortion independently in Settings. Reduced motion disables distortion and freezes grain. Reduced flashes freezes grain and keeps the pickup beacon steady.
+
+| Graphics | Target world height | Point light budget | Rain density |
+| --- | ---: | ---: | ---: |
+| Low | 270 px | 4 | 25% |
+| Medium | 360 px | 6 | 50% |
+| High | 480 px | 9 | 80% |
+| Ultra | 640 px | 14 | 100% |
+
+F3 shows the active internal resolution. The world buffer scales down in 12.5% steps under sustained load and recovers after six seconds above 57 FPS. The HUD stays fixed. High and Ultra also sample adjacent bright pixels for light bleed. Standard infected share instanced geometry during rendering and keep their own animated meshes for shooting.
+
+## Combat and movement
+
+- Fully aim and stand still for an accurate opening shot with a single-projectile firearm. Crouch to reduce spread and recoil. The marksman rifle has stronger zoom and heavy weapons take longer to raise.
+- The SPAS-12 loads one shell at a time. Fire to interrupt once a shell is in the tube. Switching weapons cancels an unfinished reload.
+- Hold Shift while moving forward to sprint. Aiming cancels sprint. When winded, recover a quarter of the stamina bar to sprint again. Jump input queues for the last 120 ms before landing.
+- Step away when a zombie draws its arm back. Runners strike sooner than shamblers and brutes have a longer windup. Damage indicators rotate with the camera. Headphones help locate nearby footsteps behind you.
+- Disable an arm to prevent a grab or shoot a knee to slow pursuit. Watch for crawlers under your sights.
+- Press **N** to skip a normal intermission. Campaign objectives and extraction choices still take priority. Follow the mint lights to the depot roof for pickup.
+
+## Settings and combat cues
 
 Settings now include reduced motion, reduced flashes and a larger outlined crosshair. Reduced motion defaults to the browser preference and disables camera bob and idle weapon sway. Reduced flashes suppresses muzzle flashes, temporary blast lighting and lamp flicker. Combat effects and damage indicators remain visible.
 
@@ -64,6 +130,12 @@ npm run test:browser   # Playwright browser smoke tests
 
 Requires a desktop browser with WebGL2 and a real user gesture (click) to start audio.
 
+### Outpost audio
+
+Headphones give the clearest directional cues. Master controls the entire mix. Music sets the low tension drone, SFX covers combat and the heartbeat, and Atmosphere controls weather, machinery, the wreck and the incoming helicopter. Night mix compresses peaks for quieter play.
+
+The game renders its effects locally in Web Audio. Edit cue synthesis in `src/systems/Foley.ts`, room profiles and looping textures in `src/systems/Acoustics.ts`, and routing, voice limits and priorities in `src/systems/Audio.ts`. Run `npm run audio:proof` to create a 15-second stereo effects reel in `artifacts/audio/outpost-13.wav`. It uses illustrative panning and echoes. Check camera tracking, occlusion and the live compressor in play.
+
 ## Boss encounters and destruction
 
 Every fifth wave opens with one boss. The rotation repeats after wave 15. Each boss replaces a special within the normal wave budget and awards 1,500 base points. Screen-clearing power-ups leave the boss alive.
@@ -74,7 +146,7 @@ Every fifth wave opens with one boss. The rotation repeats after wave 15. Each b
 | 10 | The Matron | Destroy violet nests. Each restores 18 HP per second while linked. A solid wall breaks the link. |
 | 15 | Abomination | Target the head until armor breaks at 67% HP. Retreat from the five-meter slam ring. At 32% HP it accelerates and spits three projectiles. |
 
-Shoot, slash or blast through the amber X panels on the west courtyard wall, east barracks wall and east hospital wall. The field map updates when each opens. Both you and the horde can use the new routes. Supply crates and sandbags also break. Explosions and boss attacks can destroy barricades. Locked doors still require their normal unlock conditions. Restarting restores the map.
+Shoot, slash or blast through the amber X panels on the east and west courtyard walls, both sides of the barracks and the east hospital wall. The field map updates when each opens. Both you and the horde can use the new routes. Supply crates and sandbags also break. Explosions and boss attacks can destroy barricades. Locked doors still require their normal unlock conditions. Restarting restores the map.
 
 ## Field upgrades
 
@@ -98,13 +170,21 @@ Reinforcements arrive in bursts. Getting hurt, running low on ammunition or bein
 
 Wave sizes reach 75 at wave 10 and 175 at wave 30, then rise by three per wave. Enemy health scales up to twice base health. Bosses and all other specials share the 15% budget.
 
+## Randomized supplies and cover
+
+Each new seed rolls positions for explosive drums, crates, stacked crates and sandbags. They stay put until destroyed or the run ends. Landmarks, vehicles, objectives, perks, ammo stations, the mystery crate and the reforge station keep their usual locations.
+
+Hold **M** to scout. **W** marks a wall weapon and **◆** marks a live pickup. Each run has six wall weapons, one each in the barracks, armory, lab, hospital, motor pool and bunker. The 750-point MP5 always starts in the armory or barracks. Read the rack to see the weapon and price, then press **F** from the front.
+
+Each zombie kill has a 5% chance to drop a random power-up on reachable ground near the body. Up to two can be active at once. Uncollected drops expire after 45 seconds. Walk over a pickup to activate it.
+
 ## Restoring power
 
 Hold M to locate the bunker south of the courtyard. Spend 1,200 points at the bunker door and 900 at the west annex. Press F at the striped breaker inside the annex. The east shutter opens permanently for the run. The grid powers perks, reforging, brighter lighting and hospital triage. Guns, ammo and the mystery crate work on backup power.
 
 After six waves the grid trips. Reset it for free at the annex or the northeast hospital terminal. With power online, triage heals you and refills four grenades once per wave.
 
-Reach the hospital through the north lab exit. The northwest motor pool has a 1,500-point M4. Both the garage and southeast depot roofs have east and west access ramps. Follow the south perimeter for the two sunken maintenance runs. Zombies can use every ramp.
+Reach the hospital through the north lab exit. Both the garage and southeast depot roofs have east and west access ramps. Follow the south perimeter for the two sunken maintenance runs. Zombies can use every ramp.
 
 ## Controls
 
@@ -121,7 +201,11 @@ Reach the hospital through the north lab exit. The northwest motor pool has a 1,
 | T | Toggle flashlight |
 | M | Hold for field map (live play continues) |
 | F | Interact (buy door/perk/wall weapon, repair, reforge, crate) |
-| V | Attack with the equipped knife |
+| H | Inspect weapon |
+| I | Field pack in Operation |
+| V | Gun bash or knife slash |
+| Right click with knife | Heavy strike |
+| E | Shove free from a grab for 20 stamina |
 | G | Throw grenade |
 | B | Field construction |
 | 1–9, 0, minus / mouse wheel | Switch weapon |
@@ -150,3 +234,20 @@ Reach the hospital through the north lab exit. The northwest motor pool has a 1,
 - `src/main.ts` — boot, menus, button wiring
 
 See `GAME_DESIGN.md` for design intent and `DEVELOPMENT.md` for architecture and testing.
+
+### Outpost art workflow
+
+Use Node 22.2+ for the built-in PNG checksum function. The exported files ship with the game, so a normal build needs no art tools.
+
+The environment ships in two GLBs. The original courtyard lives in `court.glb`. The remaining sectors are generated into `sectors.glb` using the wall openings, prop positions and lane elevations from the game. Each area is batched by surface for frustum culling. Regenerate both after changing the layout.
+
+- `tools/art/sectors.mjs` builds architecture, rooflines and floors with contact shading.
+- `tools/art/interiors.mjs` adds room-specific fixtures, equipment and floor markings.
+- `tools/art/outside.mjs` builds the motor pool, perimeter, towers, roof routes, tunnels and service crossings. Transport cabs use the vehicle bases in MapBuilder.
+- Dynamic objects such as destructible crates and breach panels stay in the runtime map. Decorative fixtures share existing cover or remain outside the movement lanes. Add collision explicitly when adding new cover.
+
+1. Edit the local shapes in `tools/art/rescue.mjs` or `tools/art/facades.mjs`. Coordinates are metres, Y points up and the starting view faces negative Z. Each part owns a local transform, material batches and collision proxies. Keep the breach openings in sync with MapData.
+2. Edit the surface recipes in `tools/art/surfaces.mjs`. The apron covers 25 by 21 metres with north at the top. Align contact shadows and scratches whenever moving the wreck. Other maps repeat every 2.6 metres.
+3. Run `npm run art` from the repo root. The generator exports and reloads both GLBs, checks vertex data, writes the PNGs and updates the collision boxes. Keep `public/art/` and `src/world/CourtSolids.json` together. The game applies textures and lights by material name in Courtyard.ts.
+4. Run `npm run art:proof` to inspect the geometry and surface colors under `artifacts/`. The courtyard and rescue views isolate the original assets. Sector views also include base props and walls. These offline previews omit canvas textures, transparent glass, post-processing and live lighting. Use `npm run dev` to judge the result in play.
+5. Run `npm test` and `npm run build`. Check cover, visibility through each breach, the opening objective and both comfort settings in play. Thin details such as rotor blades and cables are decorative. The fuselage, engine, tail, walls and canopies use simplified hit volumes.

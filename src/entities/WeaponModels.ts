@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { patina } from '../render/Patina';
 import type { WeaponModelKind } from './weapons';
 
 export interface WeaponRig {
@@ -8,6 +9,8 @@ export interface WeaponRig {
   mag: THREE.Object3D;
   handle: THREE.Object3D;
   glowParts: THREE.Mesh[];
+  support?:THREE.Group;
+  shell?:THREE.Mesh;
 }
 
 const G = {
@@ -16,7 +19,7 @@ const G = {
 };
 
 function mat(color: number, opts: Partial<THREE.MeshStandardMaterialParameters> = {}): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.65, metalness: 0.55, ...opts });
+  return new THREE.MeshStandardMaterial({ color, map:patina((opts.metalness??1)<0.2?'rubber':'gunmetal'), roughness:0.54, metalness:0.32, ...opts });
 }
 
 function part(parent: THREE.Object3D, material: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number, name = ''): THREE.Mesh {
@@ -41,7 +44,7 @@ function tube(parent: THREE.Object3D, material: THREE.Material, x: number, y: nu
  * Builds a first-person weapon rig. Weapon points down -Z (forward from camera).
  * Animated parts: slide (fires back), mag (drops on reload), handle (charges on reload).
  */
-export function buildWeaponModel(kind: WeaponModelKind,id?:string): WeaponRig {
+export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): WeaponRig {
   const group = new THREE.Group();
   const glowParts: THREE.Mesh[] = [];
   const metal = mat(0x33362f);
@@ -251,14 +254,35 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string): WeaponRig {
   for (let i = 0; i < 3; i++)
     part(hand, glove, -0.012, 0.019 - i * 0.026, -0.029, 0.095, 0.023, 0.038);
   part(hand, cuff, 0.047, -0.042, 0.14, 0.11, 0.12, 0.18).rotation.x = 0.36;
-  group.add(hand);
+  if(held)group.add(hand);
+  let support:THREE.Group|undefined,shell:THREE.Mesh|undefined;
+  if(kind!=='knife'){
+    const latch=mat(0xaa8146);
+    for(let i=0;i<3;i++)
+      part(group,latch,-.041,.01,-.058-i*.014,.006,.013,.008);
+    if(held){
+      support=new THREE.Group();
+      support.position.set(-.038,-.064,kind==='pistol'?.025:kind==='smg'?-.185:-.264);
+      support.userData.rest=support.position.clone();
+      if(kind==='shotgun'){
+        shell=tube(support,mat(0xc23c26),.048,.047,0,.014,.076);
+        tube(shell,latch,0,-.42,0,1.04,.16,'x');
+        shell.visible=false;
+      }
+      part(support,glove,-.014,-.018,0,.093,.07,.116);
+      for(let i=0;i<4;i++)
+        part(support,glove,.052,-.008,.037-i*.024,.058,.041,.021).rotation.z=.35;
+      part(support,cuff,-.076,-.075,.078,.107,.104,.22).rotation.set(.46,-.47,0);
+      if(held)group.add(support);
+    }
+  }
   if (kind === 'pistol') {
     const dot = new THREE.MeshBasicMaterial({color: 0xaaffcb});
     for (const x of [-0.013, 0.013]) part(slide, dot, x, 0.077, 0.086, 0.005, 0.005, 0.002);
     for (let i = 0; i < 5; i++)
       part(slide, dark, -0.038, 0.046, 0.012 + i * 0.012, 0.003, 0.035, 0.005);
   }
-  return { group, muzzle, slide, mag, handle, glowParts };
+  return { group, muzzle, slide, mag, handle, glowParts,support,shell };
 }
 
 export function applyReforgeGlow(rig: WeaponRig, tier: number, color?:number): void {

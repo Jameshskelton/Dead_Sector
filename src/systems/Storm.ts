@@ -6,10 +6,10 @@ export function stormLevel(wave: number, seconds: number): number {
   return THREE.MathUtils.smoothstep(Math.max((wave - 1) / 8, seconds / 420), 0, 1);
 }
 
-const dusk = new THREE.Color(0xc69881);
-const night = new THREE.Color(0x18283d);
+const dusk = new THREE.Color(0x99664f);
+const night = new THREE.Color(0x203036);
 const sunset = new THREE.Color(0xffca94);
-const moonlight = new THREE.Color(0xa2bff1);
+const moonlight = new THREE.Color(0x91c7cc);
 const overcast = new THREE.Color(0x92a7bc);
 const midnight = new THREE.Color(0x536989);
 
@@ -23,7 +23,7 @@ export class Storm {
   private sky = new THREE.Mesh(new THREE.SphereGeometry(155, 32, 24),
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false,
-      uniforms: { horizon: {value: new THREE.Color()}, zenith: {value: new THREE.Color()} },
+      uniforms: { wind:{value:0}, horizon: {value: new THREE.Color()}, zenith: {value: new THREE.Color()} },
       vertexShader: `varying vec3 direction;
         void main() {
           direction = position;
@@ -31,9 +31,23 @@ export class Storm {
         }`,
       fragmentShader: `varying vec3 direction;
         uniform vec3 horizon, zenith;
+        uniform float wind;
+        float cloud(vec2 p){
+          vec2 f=fract(p), i=floor(p);
+          f=f*f*(3.-2.*f);
+          vec4 r=fract(sin(dot(i,vec2(17.,59.))+vec4(0.,17.,59.,76.))*4375.);
+          return mix(mix(r.x,r.y,f.x),mix(r.z,r.w,f.x),f.y);
+        }
         void main() {
           float h = max(0., normalize(direction).y);
-          gl_FragColor = vec4(mix(horizon, zenith, 1. - exp(-5. * h)), 1.);
+          vec3 n=normalize(direction);
+          vec2 coord=n.xz/(h+.17)*3.+vec2(wind*.024,0.);
+          float bank=cloud(coord)*.58+cloud(coord*2.4)*.28+cloud(coord*6.)*.14;
+          float radius=distance(n,normalize(vec3(-.36,.39,-1.)));
+          vec3 sky=mix(horizon,zenith,1.-exp(-4.*h));
+          sky+=vec3(.95,.68,.43)*(.24*exp(-radius*7.)+1.-smoothstep(.061,.064,radius));
+          sky=mix(sky,horizon*.48,smoothstep(.28,.78,bank)*smoothstep(0.,.19,h));
+          gl_FragColor=vec4(sky,1.);
           #include <colorspace_fragment>
         }`
     }));
@@ -59,7 +73,9 @@ export class Storm {
     this.reset();
   }
 
-  configure(density: number, shadows: boolean) {
+  private rainScale=1;
+  configure(density: number, shadows: boolean,rainScale=1) {
+    this.rainScale=rainScale;
     this.density = density;
     this.lamp.castShadow = shadows;
   }
@@ -72,10 +88,15 @@ export class Storm {
       this.rain.setXYZ(i, Math.random() * 40 - 20, Math.random() * 12, Math.random() * 40 - 20);
   }
 
+  get intensity(){return this.level;}
+
+  get flashlight(){return this.enabled;}
+
   toggle() { this.enabled = !this.enabled; }
 
   update(dt: number, wave: number) {
     this.elapsed += dt;
+    this.sky.material.uniforms.wind.value=this.elapsed;
     this.level = THREE.MathUtils.damp(this.level, stormLevel(wave, this.elapsed), 0.35, dt);
     const t = this.level;
     const fog = this.scene.fog as THREE.FogExp2;
@@ -96,7 +117,7 @@ export class Storm {
     // Wrap the volume around the viewer without dragging falling drops along with them.
     const eye = this.camera.position;
     const data = this.rain.array;
-    const count = Math.floor(700 + t * 1100);
+    const count = Math.floor((700 + t * 1100)*this.rainScale);
     this.streaks.geometry.setDrawRange(0, count * 2);
     for (let i = 0; i < count * 6; i += 6) {
       let x = data[i] + dt * (1 + t * 2);

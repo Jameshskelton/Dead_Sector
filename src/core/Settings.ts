@@ -7,10 +7,14 @@ export interface Settings {
   masterVolume: number;
   musicVolume: number;
   sfxVolume: number;
+  ambienceVolume:number;
+  nightMix:boolean;
   filmGrain: boolean;
+  distortion:boolean;
   reducedMotion:boolean;
   reducedFlashes:boolean;
   largeReticle:boolean;
+  dismemberment:boolean;
 }
 
 export interface ScoreEntry {
@@ -32,10 +36,14 @@ export const DEFAULT_SETTINGS: Settings = {
   masterVolume: 0.8,
   musicVolume: 0.5,
   sfxVolume: 0.9,
+  ambienceVolume:.65,
+  nightMix:false,
   filmGrain: true,
+  distortion:true,
   reducedMotion:false,
   reducedFlashes:false,
   largeReticle:false,
+  dismemberment:true,
 };
 
 export interface GraphicsProfile {

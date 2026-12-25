@@ -1,3 +1,6 @@
+import {safePickup} from '../world/RunLayout';
+import {CELL_SIZE,type NavigationGrid} from './Navigation';
+import type {CollisionWorld} from '../world/Collision';
 import { floorAt } from '../world/Elevation';
 import * as THREE from 'three';
 
@@ -14,37 +17,34 @@ export const POWERUP_INFO: Record<PowerUpKind, { name: string; color: number; du
 
 const POWERUP_KINDS: PowerUpKind[] = ['resupply', 'double_credits', 'critical_mass', 'shockwave', 'repair', 'adrenaline'];
 
+const DROP_CHANCE=0.05;
+const MAX_ACTIVE=2;
+const DROP_RADIUS=3;
+
 interface PowerUpInstance {
   kind: PowerUpKind;
   mesh: THREE.Group;
   pos: THREE.Vector3;
   time: number;
-  collected: boolean;
 }
 
 export class PowerUpManager {
   private active: PowerUpInstance[] = [];
-  private spawnTimer = 20; // seconds until next random spawn
-  private scene: THREE.Scene;
-  private geometry: THREE.CylinderGeometry;
-  private spawnFn: () => PowerUpKind;
+  private pool=new Map<PowerUpKind,THREE.Group[]>();
+  private geometry=new THREE.CylinderGeometry(0.35, 0.35, 0.12, 12);
 
-  constructor(scene: THREE.Scene, spawnFn?: () => PowerUpKind) {
-    this.scene = scene;
-    this.geometry = new THREE.CylinderGeometry(0.35, 0.35, 0.12, 12);
-    this.spawnFn = spawnFn ?? (() => POWERUP_KINDS[Math.floor(Math.random() * POWERUP_KINDS.length)]);
+  constructor(private scene:THREE.Scene,private nav:NavigationGrid,private collision:CollisionWorld,
+    private random:()=>number=Math.random){}
+
+  private recycle(pu:PowerUpInstance){
+    pu.mesh.removeFromParent();
+    if(!this.pool.has(pu.kind))this.pool.set(pu.kind,[]);
+    this.pool.get(pu.kind)!.push(pu.mesh);
   }
 
-  /** Update spawns and pickup detection. Returns collected kinds this frame. */
+  /** Update pickup detection and expiry. Returns collected kinds this frame. */
   update(dt: number, playerX: number, playerZ: number, onCollect: (kind: PowerUpKind) => void): PowerUpKind[] {
     const collected: PowerUpKind[] = [];
-
-    // Spawn logic: ensure 1-2 on map, spawn every ~25s otherwise
-    this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0 && this.active.length < 2) {
-      this.spawnTimer = 22 + Math.random() * 15;
-      this.spawnAt(playerX + (Math.random() - 0.5) * 30, playerZ + (Math.random() - 0.5) * 30);
-    }
 
     for (let i = this.active.length - 1; i >= 0; i--) {
       const pu = this.active[i];
@@ -54,17 +54,17 @@ export class PowerUpManager {
       pu.mesh.position.y = pu.pos.y + 0.35 + Math.sin(pu.time * 3) * 0.08;
       // Pickup: within 1.3m
       const d = Math.hypot(playerX - pu.pos.x, playerZ - pu.pos.z);
-      if (d < 1.3 && !pu.collected) {
-        pu.collected = true;
+      if (d < 1.3 && this.collision.clearSegment(playerX,floorAt(playerX,playerZ)+.52,playerZ,
+          pu.pos.x-playerX,pu.pos.y-floorAt(playerX,playerZ),pu.pos.z-playerZ)) {
         collected.push(pu.kind);
         onCollect(pu.kind);
-        this.scene.remove(pu.mesh);
+        this.recycle(pu);
         this.active.splice(i, 1);
         continue;
       }
       // Expire after 45s
-      if (pu.time > 45) {
-        this.scene.remove(pu.mesh);
+      if (pu.time >= 45) {
+        this.recycle(pu);
         this.active.splice(i, 1);
       }
     }
@@ -72,8 +72,37 @@ export class PowerUpManager {
     return collected;
   }
 
-  private spawnAt(x: number, z: number, forcedKind?: PowerUpKind): void {
-    const kind = forcedKind ?? this.spawnFn();
+  /** Roll once per confirmed kill, keeping the reward close to the body. */
+  onKill(x:number,z:number){
+    if(this.active.length>=MAX_ACTIVE || this.random()>=DROP_CHANCE)return;
+    const nav=this.nav;
+    const col=Math.floor((x-nav.minX)/CELL_SIZE),row=Math.floor((z-nav.minZ)/CELL_SIZE);
+    const radius=Math.ceil(DROP_RADIUS/CELL_SIZE);
+    let best=Infinity;
+    let point:{x:number;z:number}|undefined;
+    for(let v=Math.max(0,row-radius);v<=Math.min(nav.rows-1,row+radius);v++){
+      for(let u=Math.max(0,col-radius);u<=Math.min(nav.cols-1,col+radius);u++){
+        const p=nav.cellCenter(v*nav.cols+u);
+        const distance=(x-p.x)**2+(z-p.z)**2;
+        if(distance>DROP_RADIUS**2||distance>=best||!safePickup(nav,p.x,p.z))continue;
+        if(this.active.some(a=>Math.hypot(a.pos.x-p.x,a.pos.z-p.z)<2.1))continue;
+        if(!this.collision.clearSegment(x,floorAt(x,z)+.5,z,p.x-x,floorAt(p.x,p.z)-floorAt(x,z),p.z-z))continue;
+        best=distance;
+        point=p;
+      }
+    }
+    if(!point)return;
+    x=point.x;
+    z=point.z;
+    const kind=POWERUP_KINDS[Math.floor(this.random()*POWERUP_KINDS.length)];
+    const group=this.pool.get(kind)?.pop()??this.buildPickup(kind);
+    const y=floorAt(x,z);
+    group.position.set(x,y+.35,z);
+    this.scene.add(group);
+    this.active.push({kind,mesh:group,pos:new THREE.Vector3(x,y,z),time:0});
+  }
+
+  private buildPickup(kind:PowerUpKind){
     const info = POWERUP_INFO[kind];
     const group = new THREE.Group();
     const mat = new THREE.MeshBasicMaterial({ color: info.color });
@@ -87,21 +116,30 @@ export class PowerUpManager {
     group.add(ring);
     const light = new THREE.PointLight(info.color, 1.5, 6);
     group.add(light);
-    group.position.set(x, 0.35, z);
-    this.scene.add(group);
-    this.active.push({ kind, mesh: group, pos: new THREE.Vector3(x, floorAt(x,z), z), time: 0, collected: false });
-  }
-
-  /** Force-spawn a specific power-up near the player (debug / guaranteed drops). */
-  forceSpawn(kind: PowerUpKind, x: number, z: number): void {
-    this.spawnAt(x, z, kind);
+    const canvas=document.createElement('canvas');
+    canvas.width=384;canvas.height=96;
+    const ctx=canvas.getContext('2d')!;
+    ctx.fillStyle='#0b1114';
+    ctx.fillRect(0,0,384,96);
+    ctx.fillStyle='#'+info.color.toString(16).padStart(6,'0');
+    ctx.fillRect(0,0,384,7);
+    ctx.font='bold 38px monospace';
+    ctx.textAlign='center';
+    ctx.fillText(info.name.toUpperCase(),192,65,364);
+    const map=new THREE.CanvasTexture(canvas);
+    map.colorSpace=THREE.SRGBColorSpace;
+    const tag=new THREE.Sprite(new THREE.SpriteMaterial({map,depthWrite:false}));
+    tag.position.y=.55;tag.scale.set(1.33,.33,1);
+    group.add(tag);
+    return group;
   }
 
   clear(): void {
-    for (const pu of this.active) this.scene.remove(pu.mesh);
+    for (const pu of this.active) this.recycle(pu);
     this.active = [];
-    this.spawnTimer = 20;
   }
+
+  get pickups(){return this.active as readonly PowerUpInstance[];}
 
   get activeCount(): number {
     return this.active.length;

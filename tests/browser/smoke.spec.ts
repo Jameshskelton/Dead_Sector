@@ -133,3 +133,22 @@ test('nightfall renders the weapon, toggles the beam and ejects brass', async ({
   await expect.poll(async () => (await readScene()).light).toBe(0);
   expect(errors).toEqual([]);
 });
+
+test('enters a numeric seed, inspects F3 and retries from pause',async({page})=>{
+  await page.goto('/');
+  await expect(page.locator('#btn-start')).toBeEnabled();
+  await page.locator('#run-seed').pressSequentially('1842');
+  await page.click('#btn-start');
+  await page.keyboard.press('F3');
+  await expect(page.locator('#debug-overlay')).toContainText('SEED 1842');
+  await expect(page.locator('#debug-overlay')).toContainText('p95');
+  const pause=()=>page.evaluate(()=>{
+    (window as unknown as {__deadSector:{game:import('../../src/Game').Game}}).__deadSector.game.pause();
+  });
+  await pause();
+  await expect(page.locator('#pause-seed')).toContainText('1842');
+  await page.click('#btn-retry');
+  await expect(page.locator('#hud')).toBeVisible();
+  await pause();
+  await expect(page.locator('#pause-seed')).toContainText('1842');
+});

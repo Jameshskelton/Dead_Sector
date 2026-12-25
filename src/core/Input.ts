@@ -41,7 +41,7 @@ export class InputState {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (!this.enabled) return;
+    if (!this.enabled || (e.target as HTMLElement | null)?.tagName==='INPUT') return;
     if (['Space', 'KeyR', 'KeyF', 'KeyV', 'KeyG', 'KeyC', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'].includes(e.code)) {
       e.preventDefault();
     }

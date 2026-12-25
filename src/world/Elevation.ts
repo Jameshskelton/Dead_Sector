@@ -19,9 +19,19 @@ export function inTunnel(x: number, z: number): boolean {
   return z >= 33 && z <= 37 && Math.abs(x) >= 10 && Math.abs(x) <= 28;
 }
 
+export const links=[
+  {id:'freight',x:-31.5,n:8,s:14,label:'ANNEX FREIGHT',side:1},
+  {id:'decon',x:21.5,n:-13,s:-8,label:'WARD DECON',side:-1}
+];
+export function serviceLink(x:number,z:number){
+  return links.find(l=>Math.abs(x-l.x)<1.8 && z>l.n && z<l.s);
+}
+
 export function sectorAt(x: number, z: number): string {
   for (const l of lanes)
     if (x >= l.left && x <= l.right && z >= l.north && z <= l.south) return l.name;
+  const link=serviceLink(x,z);
+  if(link)return link.label;
   if (z < -12) return x > 17 ? 'Field hospital' : x < -17 ? 'Motor pool' : 'Barracks';
   if (z > 12) return x < -19 ? 'Generator annex' : x > 14 ? 'Supply yard' : 'Bunker';
   return x < -13 ? 'Armory' : x > 13 ? 'Laboratory' : 'Courtyard';
