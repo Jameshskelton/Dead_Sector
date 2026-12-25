@@ -131,7 +131,7 @@ export class Game {
   private defenses=new Defenses();
   private markers = new MissionMarkers();
   private missionHud = document.getElementById('mission')!;
-  private signal=new Transmission();
+  private transmission=new Transmission();
   private sites=new FieldSites();
   private alarms=links.map(({x,n,s})=>{
     const button=new THREE.Mesh(new THREE.BoxGeometry(.09,.19,.24),new THREE.MeshBasicMaterial());
@@ -310,7 +310,7 @@ export class Game {
 
   private buildWorld(): void {
     const map = OUTPOST_13;
-    this.scene.add(this.signal.figure.root,this.sites,...this.alarms.map(a=>a.button));
+    this.scene.add(this.transmission.figure.root,this.sites,...this.alarms.map(a=>a.button));
     this.builtMap = buildMap(this.scene, map);
 
     // Base night lighting: cool hemisphere fill + directional moonlight w/ shadows.
@@ -517,7 +517,7 @@ export class Game {
     this.attempt=Date.now()+'-'+Math.random();
     this.paid=0;
     this.session=new GameSession(mode,seed,plus&&mode==='operation'&&this.campaign.unlocked);
-    this.signal.reset();
+    this.transmission.reset();
     this.sites.reset(!!this.session.pack,this.session.random.loot);
     this.packStatus.textContent='';
     this.player.wounded=false;
@@ -880,7 +880,7 @@ export class Game {
   private updateVisuals(dt: number): void {
     const activeDt = this.phase === 'playing' ? dt : 0;
     const weather = this.waveActive ? this.director.weather : 0;
-    const blackout = Math.max(this.signal.dim,this.director.encounter === 'Blackout' ? weather : 0);
+    const blackout = Math.max(this.transmission.dim,this.director.encounter === 'Blackout' ? weather : 0);
     this.updateCourt?.(activeDt,this.settings.reducedMotion,this.settings.reducedFlashes,blackout,this.grid.online);
     this.storm.update(activeDt, this.wave);
     const beacon=this.builtMap!.expansion.beacon;
@@ -919,7 +919,7 @@ export class Game {
   private update(dt: number): void {
     this.session.elapsed += dt;
     if(this.operation){
-      const event=this.signal.update(dt,this.player.camera,this.collision);
+      const event=this.transmission.update(dt,this.player.camera,this.collision);
       if(event){
         this.broadcast(event.line);
         if(event.point)this.zombies.noise(event.point,'generator',this.collision);
@@ -1025,7 +1025,7 @@ export class Game {
         crouching:this.player.isCrouching,sprinting:this.player.isSprinting,
         moving:Math.hypot(this.player.x-prevX,this.player.z-prevZ)>.002,
         darkness:Math.max(stormLevel(this.wave,this.session.elapsed)*(this.grid.online ? .48 : .8),
-          this.signal.dim,this.waveActive?this.director.weather:0),
+          this.transmission.dim,this.waveActive?this.director.weather:0),
         beam:this.storm.flashlight?this.player.camera.getWorldDirection(this.beam):undefined,
       },
       playerY: this.player.position.y,
@@ -1177,7 +1177,7 @@ export class Game {
     }
     if (this.spawnBudget === 0 && this.zombies.activeCount === 0) {
       this.waveActive = false;
-      this.signal.reset();
+      this.transmission.reset();
       this.waveTimer = this.mode==='nightmare'?5:INTERMISSION;
       this.audio.play('wave_end');
       const xp = this.mode==='nightmare' ? this.career.bank(Math.floor((25+this.session.waveKills)*1.5)) : this.career.clearWave(this.session.waveKills);
@@ -1206,7 +1206,7 @@ export class Game {
   private startWave(): void {
     this.session.beginWave(this.situation());
     if(this.operation){
-      this.signal.schedule(this.wave,this.session.random.events);
+      this.transmission.schedule(this.wave,this.session.random.events);
       if(this.wave%5===1)this.broadcast('CONTROL / '+chapters[chapter(this.wave)][1]);
     }
     if (this.operation && this.wave===6) {

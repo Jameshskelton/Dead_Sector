@@ -146,8 +146,7 @@ async function boot(): Promise<void> {
     game!.start(plus?'operation':mode.value as Game['mode'],value,plus);
   });
   for(const id of ['continue-run','load-death'])$(id).onclick=()=>game!.continueCampaign();
-  for(const id of ['btn-retry','btn-replay'])
-    $(id).addEventListener('click',()=>game!.start(game!.mode,game!.runSeed,game!.plus));
+  $('btn-replay').addEventListener('click',()=>game!.start(game!.mode,game!.runSeed,game!.plus));
   $('btn-settings').addEventListener('click', () => setPanels('settings'));
   $('btn-controls').addEventListener('click', () => setPanels('controls'));
   $('btn-scores').addEventListener('click', () => {

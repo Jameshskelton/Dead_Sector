@@ -40,3 +40,9 @@ npm run test:browser            # browser smoke tests
   neighbour.
 - Verified: all 6 wave-1 zombies reach the player (maxD 1.9m) and
   attack within ~50s; barricades break. Vitest 22/22, Playwright 4/4.
+
+## V3.6.1 — Startup/resize regression fix (2026-12-25)
+- Root cause: `src/Game.ts` declared two fields named `signal` — `readonly signal = new Signal()` (render) and `private signal = new Transmission()` (dispatch ghost). Class field initializers run in order, so the `Transmission` overwrote the render `Signal`; `this.signal.resize(...)` in `applyGraphicsPreset()`/`resize()` threw `this.signal.resize is not a function` and `main.ts` showed "Failed to start game". Introduced in commit `6d4b82e` ("new addition v3.7"). `tsc` flagged duplicate identifier, but Vite dev ignores type errors, so the stale build kept shipping.
+- Fix: renamed the `Transmission` field to `transmission` and updated its 8 call sites (figure/reset/dim/update/schedule). Render `signal` (resize/draw/buffer/dispose) unchanged. Also fixed a second V3.7 boot regression: `main.ts` wired a nonexistent `#btn-retry` (renamed in HTML), aborting boot before `window.__deadSector` was set; wiring now only uses `#btn-replay`.
+- Verification: `tsc --noEmit` clean; `npm run build` clean; Vitest 131/132 (new `tests/unit/startupResize.test.ts` regression test); Playwright 7/7 including new V3.6.1 regression test covering operation/endless/siege/nightmare starts, viewport resize, fullscreen enter/exit, pause/resume, quit-to-menu and restart without refresh.
+- The two other previously-failing unit tests were stale assertions: recorded field cases show `REC` (not `SEARCH`) while remaining searchable; probe confirmed every case is reachable from both ±1.4m approaches across all tested seeds. Assertions now accept `SEARCH|REC`. Final: Vitest 132/132, Playwright 7/7.

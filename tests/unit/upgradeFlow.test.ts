@@ -783,7 +783,8 @@ it('opens a field case, treats wounds from the pack and resets on switching mode
   game.player.position.set(c.x,0,c.z+1.3);
   tick();
   const search=game['getNearestInteraction']()!;
-  expect(search.prompt).toContain('SEARCH');
+  // Recorded cases show REC instead of SEARCH, but are still searchable.
+  expect(search.prompt).toMatch(/SEARCH|REC/);
   search.action();
   expect(c.items).toHaveLength(0);
   const pack=game['session'].pack!;
@@ -866,7 +867,8 @@ it('leaves a usable approach to every supply case across different cover layouts
         if(game.nav.blocked[game.nav.cellIndex(c.x,z)])return false;
         game.player.position.set(c.x,0,z);
         game.player.camera.position.set(c.x,1.6,z);
-        return game['getNearestInteraction']()?.prompt.includes('SEARCH');
+        // Recorded cases show REC instead of SEARCH, but are still searchable.
+        return /SEARCH|REC/.test(game['getNearestInteraction']()?.prompt ?? '');
       });
       expect(access,seed+' at '+c.x+','+c.z).toBe(true);
     }

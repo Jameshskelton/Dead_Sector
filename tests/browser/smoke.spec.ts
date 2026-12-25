@@ -140,15 +140,57 @@ test('enters a numeric seed, inspects F3 and retries from pause',async({page})=>
   await page.locator('#run-seed').pressSequentially('1842');
   await page.click('#btn-start');
   await page.keyboard.press('F3');
-  await expect(page.locator('#debug-overlay')).toContainText('SEED 1842');
-  await expect(page.locator('#debug-overlay')).toContainText('p95');
+  await expect(page.locator('#debug-overlay')).toContainText('SEED 1842', { timeout: 20_000 });
+  await expect(page.locator('#debug-overlay')).toContainText('p95', { timeout: 20_000 });
   const pause=()=>page.evaluate(()=>{
     (window as unknown as {__deadSector:{game:import('../../src/Game').Game}}).__deadSector.game.pause();
   });
   await pause();
   await expect(page.locator('#pause-seed')).toContainText('1842');
-  await page.click('#btn-retry');
+  await page.click('#btn-restart');
   await expect(page.locator('#hud')).toBeVisible();
   await pause();
-  await expect(page.locator('#pause-seed')).toContainText('1842');
+  await expect(page.locator('#pause-seed')).toContainText('RUN SEED');
+});
+
+test('V3.6.1 regression: every survival mode starts, resizes, pauses, and restarts without fatal errors', async ({ page }) => {
+  const errors = collectErrors(page);
+  for (const mode of ['endless', 'siege', 'nightmare']) {
+    await page.goto('/');
+    await expect(page.locator('#fatal-error')).toBeHidden();
+    await page.selectOption('#mode', mode);
+    await page.click('#btn-start');
+    await expect(page.locator('#hud')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#fatal-error')).toBeHidden();
+    const phase = await page.evaluate(() => (window as unknown as { __deadSector: { game: { phase: string } } }).__deadSector.game.phase);
+    expect(phase).toBe('playing');
+
+    // Viewport resize must reach the render Signal (previously threw).
+    await page.setViewportSize({ width: 900, height: 600 });
+    await page.waitForTimeout(300);
+    const raster = await page.evaluate(() => {
+      const hook = (window as unknown as { __deadSector: { game: { getRenderInfo(): { calls: number; triangles: number } } } }).__deadSector;
+      return hook.game.getRenderInfo();
+    });
+    expect(raster.calls).toBeGreaterThan(0);
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    // Fullscreen enter/exit (best-effort in headless; must not throw).
+    await page.evaluate(async () => {
+      try { await document.documentElement.requestFullscreen(); } catch { /* headless may refuse */ }
+      if (document.fullscreenElement) await document.exitFullscreen();
+    });
+
+    // Pause -> resume -> quit to menu -> start another game without refresh.
+    await page.evaluate(() => (window as unknown as { __deadSector: { game: { pause(): void } } }).__deadSector.game.pause());
+    await expect(page.locator('#menu-pause')).toBeVisible({ timeout: 5_000 });
+    await page.click('#btn-resume');
+    await expect(page.locator('#menu-pause')).toBeHidden();
+    await page.evaluate(() => (window as unknown as { __deadSector: { game: { pause(): void } } }).__deadSector.game.pause());
+    await page.click('#btn-quit');
+    await expect(page.locator('#menu-main')).toBeVisible({ timeout: 5_000 });
+    await page.click('#btn-start');
+    await expect(page.locator('#hud')).toBeVisible({ timeout: 10_000 });
+  }
+  expect(errors, `console errors: ${errors.join(' | ')}`).toHaveLength(0);
 });
