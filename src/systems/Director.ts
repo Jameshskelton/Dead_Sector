@@ -67,6 +67,8 @@ export class Director {
   encounter: Encounter = 'Patrol';
   phase: Phase = 'quiet';
   pressure = 0;
+  stress=0;
+  hush=false;
   elapsed = 0;
   camp = 0;
   private wave = 0;
@@ -124,7 +126,7 @@ export class Director {
     const depleted=s.ammo<.25 && s.nearby>=3 && s.exits<=1;
     const danger = (1-s.health)*0.55 + this.injury*1.25 + Math.min(0.5,s.nearby*0.065)
       + (s.ammo < 0.75 ? 0.2 : 0) + (s.exits <= 1 ? 0.12 : 0);
-    this.pressure = Math.min(1,danger+(depleted?.15:0));
+    this.pressure = Math.min(1,danger+(depleted?.15:0)+this.stress*.16);
     if (this.reliefCooldown <= 0 && this.pressure >= 0.78 && s.nearby > 0 &&
         this.phase !== 'quiet' && this.phase !== 'recovery') {
       this.enter('recovery',8);
@@ -149,7 +151,7 @@ export class Director {
   }
 
   get cap() {
-    if (this.phase === 'quiet' || this.phase === 'recovery') return 0;
+    if (this.hush || this.phase === 'quiet' || this.phase === 'recovery') return 0;
     const base = Math.min(96,14+this.wave*3);
     return Math.max(6,Math.round(base*(1-this.pressure*0.46)));
   }

@@ -4,6 +4,19 @@
 
 A single-player survival FPS built with Three.js, TypeScript and Vite. Fight through a military research facility, a brightly lit 1960s office or an abandoned hillside hospital. Play in a desktop browser with a keyboard and mouse.
 
+## The Dread Director
+
+In both campaigns, the director tracks injuries, ammunition, nearby infected, combat, exploration, weather and light. Stress carries across waves. You might hear a phantom alarm draw infected down a hallway, lose power, or catch a glimpse of the pilot. When you're overwhelmed the director can hold reinforcements and fade the score and ambience for six seconds. Existing enemies keep moving. Ambushes draw from the current wave and obey the normal spawn visibility checks.
+
+## Quarantine transfers
+
+Escape Outpost 13 or Saint Mercy to send a dispatch to the other location. Use the transfer button after extraction, then start a **new campaign**. The receiving map uses the most recent dispatch saved in this browser. Continuing an existing checkpoint restores its original conditions. Orbit remains a standalone survival location.
+
+- Extract with power online to energize the next location.
+- From wave 11, press **F** at powered triage to evacuate Dr Vale. She sends a trauma kit and antiviral to the next location. Leave without her and those supplies are unavailable.
+- Recover the research or tissue archive to authorize a remote override. From wave 16 in the next mission, decrypt at the lab or pathology archive to skip the two relay objectives at wave 21.
+- Retreat early or fly out with the live sample and one existing special slot in eligible waves becomes a screamer or brute. Destroy the sample or transmit the countertone to contain the outbreak.
+
 ## Concrete Signal and Saint Mercy
 
 The Outpost now has suspended ward lights, exposed service pipes, tunnel lighting and marked roof edges. Orbit’s six suites have orange transoms and a pneumatic mail loop. Security feeds share the main renderer’s light limit and infected batching. The large reticle setting also extends hit confirmation. Reduce Motion stops airborne drift.
@@ -70,6 +83,12 @@ Press **F** at the admissions desk. Hold **M** to see the next objective. The bl
 
 At an extraction offer, press **X** to leave or **N** to stay. Reach the air ambulance pad and defend the inner ring for 90 seconds. The timer pauses outside the ring. Stay through wave 30 to face Patient Zero. Saint Mercy has its own checkpoint, ending archive and New Game Plus unlock.
 
+### Hospital systems
+
+Hold **M** to find controls and press **F** to use them. The admissions ledger and live power enable surveillance, the restricted dispensary and a noisy freight lift. Each ride moves up one level. The roof returns you to admissions. The trolley ramp and both stairways stay open during outages.
+
+Start the Ward C exhaust at **FAN** before visiting surgery. Without powered fans, 14 seconds of accumulated exposure causes infection. Leaving clears the airborne dose, but an existing infection still needs treatment. The surgery **VALVE** clears the burning linen cart on Ward C. Shoot the **WEAK** partition to cut through the morgue.
+
 ## Outpost 13 service routes
 
 Follow the amber service lines from the armory to the motor pool and garage ramp. From the lab, take the north transfer corridor to the ward and radio cabin, or go south through dispatch to the helipad ramp. Opening the bunker opens the B1 junction to both tunnels. The annex opens the waterworks route to the west relay.
@@ -126,7 +145,7 @@ For comparisons, use the same game version, mode, kit and settings. The seed con
 
 ## Graphics
 
-Signal Lost renders the world through neutral tone mapping into a low-resolution color buffer, then applies a single full-screen pass for depth-aware low atmosphere, five-bit color, dithering, grain, edge distortion, scanlines and a health-sensitive vignette. Text and aiming cues stay at display resolution. Disable Film grain and Analog distortion independently in Settings. Reduced motion disables distortion and freezes grain. Reduced flashes freezes grain and keeps the pickup beacon steady.
+The world uses a fixed 4×4 dither pattern, floor-relative fog and stress-sensitive peripheral color. Saint Mercy adds stained plaster, oxygen lines, discarded charts and power-sensitive fluorescent tubes. Signal Lost renders the world through neutral tone mapping into a low-resolution color buffer, then applies a single full-screen pass for depth-aware low atmosphere, five-bit color, dithering, grain, edge distortion, scanlines and a health-sensitive vignette. Text and aiming cues stay at display resolution. Disable Film grain and Analog distortion independently in Settings. Reduced motion disables distortion and freezes grain. Reduced flashes freezes grain and keeps the pickup beacon steady.
 
 Surviving the outpost is also a lighting problem. Before the grid is restored, reduced practical light is answered by dark red emergency fixtures at thresholds and by courtyard floodlights shifting into alarm colors. The emergency circuit remains local: it does not tint the HUD or the whole frame. High and Ultra add soft volumetric shafts below those fixtures. See [ART_DIRECTION.md](ART_DIRECTION.md) for the visual rules and target captures.
 

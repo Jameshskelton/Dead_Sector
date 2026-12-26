@@ -4,7 +4,7 @@ import {acoustics,Soundscape} from './Acoustics';
 import {firearms,renderCue,sampleRate,shotIds,shotDuration,vocalProfiles} from './Foley';
 
 type SoundOptions={pos?:THREE.Vector3;volume?:number;rate?:number;blocked?:boolean;ambient?:boolean};
-type Mix={weather:number;powered:boolean;pickup:number};
+type Mix={hush?:boolean;fire?:number;weather:number;powered:boolean;pickup:number};
 type Voice={source:AudioBufferSourceNode;gain:GainNode;priority:number};
 
 export class AudioSystem {
@@ -81,13 +81,15 @@ export class AudioSystem {
     this.applyVolumes();
   }
 
+  private hushed=false;
   private applyVolumes(initial=false){
     if(!this.ctx)return;
     const {master,music,sfx,ambient,night}=this.volumes,t=this.ctx.currentTime;
     for(const [bus,level] of [[this.master,master],[this.effects,sfx],[this.music,music],[this.ambience,ambient]] as const){
-      const target=THREE.MathUtils.clamp(level,0,1);
+      const quiet=this.hushed&&(bus===this.music||bus===this.ambience);
+      const target=quiet?0:THREE.MathUtils.clamp(level,0,1);
       if(initial)bus.gain.value=target;
-      else bus.gain.setTargetAtTime(target,t,.012);
+      else bus.gain.setTargetAtTime(target,t,this.hushed?.23:.06);
     }
     // Account for the compressor's automatic makeup gain in the quiet preset.
     this.trim.gain.setTargetAtTime(night ? 0.49:.86,t,.026);
@@ -116,8 +118,12 @@ export class AudioSystem {
 
   update(dt:number,health:number,mix:Mix){
     if(!this.ctx)return;
+    if(this.hushed!==!!mix.hush){
+      this.hushed=!!mix.hush;
+      this.applyVolumes();
+    }
     const p=this.ear,room=acoustics(p.x,p.z,this.office);
-    const fire=this.office?0:Math.max(0,1-Math.hypot(p.x-6.1,p.z+5.1)/9);
+    const fire=this.office?0:Math.max(mix.fire??0,1-Math.hypot(p.x-6.1,p.z+5.1)/9);
     this.environment.update(room,mix.weather,mix.powered,mix.pickup,fire);
     this.score?.update(this.pressure,mix.powered,mix.pickup,health<40);
     if(health>0&&health<40){

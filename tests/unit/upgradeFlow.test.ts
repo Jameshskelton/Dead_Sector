@@ -1272,3 +1272,103 @@ it('sounds the perimeter alarm in exposed yards and resets under cover',()=>{
   tick();
   expect(game['exposure']).toBe(0);
 });
+
+it('links the hospital lift, ledger, power, shutters and safe exits',()=>{
+  const {game,tick}=setupGame('hospital');
+  const lock=game.collision.dynamicBox('ward_lock')!;
+  game.player.position.set(150,4,7.3);
+  tick();
+  expect(lock.active).toBe(true);
+  game.player.position.set(106,4,7.3);
+  tick();
+  expect(game.collision.dynamicBox('ward_fire')!.active).toBe(true);
+  const lift=()=>game['getNearestInteraction']()!;
+  game.player.position.set(123.35,0,25);
+  expect(lift().prompt).toContain('NO POWER');
+  game['restorePower']();
+  expect(lift().prompt).toContain('LEDGER');
+  game.operation!.step=2;
+  tick();
+  expect(lock.active).toBe(false);
+  for(const [z,y] of [[1,4],[-23,8],[-33,12],[25,0]]){
+    game['region'].liftCooldown=0;
+    expect(lift().prompt).toContain('[F]');
+    lift().action();
+    expect(game.player.position.y).toBe(y);
+    expect(game.player.z).toBe(z);
+  }
+  game.player.position.set(150,4,9.4);
+  expect(lift().prompt).toContain('DISPENSARY');
+  lift().action();
+  expect(game['region'].pharmacy).toBe(true);
+  game['grid'].online=false;
+  game['syncWard']();
+  expect(lock.active).toBe(false);
+  game.wave=8;
+  game['saveCheckpoint']();
+  expect(game.continueCampaign()).toBe(true);
+  expect(lock.active).toBe(false);
+  expect(game['region'].pharmacy).toBe(true);
+  game.player.position.z=6;
+  game['syncWard']();
+  expect(lock.active).toBe(true);
+});
+
+it('purges contaminated air, clears fire, and preserves opened routes on reload',()=>{
+  const {game}=setupGame('hospital');
+  game.wave=12;
+  const region=game['region'];
+  game.player.position.set(126,8,-16);
+  game['updateDread'](14);
+  expect(game['session'].pack!.infected).toBe(true);
+  game['restorePower']();
+  game.player.position.set(114,4,8);
+  game['getNearestInteraction']()!.action();
+  expect(region.fans).toBe(true);
+  game.player.position.set(114,8,-16);
+  game['getNearestInteraction']()!.action();
+  expect(region.suppressed).toBe(true);
+  game['updateDread'](5);
+  expect(region.dose).toBe(0);
+  game['destruction'].hit('breach_morgue',100);
+  game['saveCheckpoint']();
+  expect(game.continueCampaign()).toBe(true);
+  expect(game['region'].fans).toBe(true);
+  for(const id of ['ward_fire','breach_morgue']){
+    expect(game.collision.dynamicBox(id)!.active).toBe(false);
+    expect(game['builtMap']!.panels.get(id)!.visible).toBe(false);
+  }
+});
+
+it('transfers an extraction to a fresh hospital deployment and freezes the dispatch on resume',()=>{
+  const {game}=setupGame();
+  const records=new Map<string,string>();
+  const storage={getItem:(k:string)=>records.get(k),setItem:(k:string,v:string)=>records.set(k,v)};
+  vi.stubGlobal('localStorage',storage);
+  game.wave=25;
+  game.operation!.step=11;
+  game['restorePower']();
+  game.player.position.set(35,0,-20);
+  const call=game['getNearestInteraction']()!;
+  expect(call.prompt).toContain('VALE');
+  call.action();
+  game['gameOver'](true);
+  const hospital=setupGame('hospital',false).game;
+  vi.stubGlobal('localStorage',storage);
+  hospital.start('operation',3);
+  expect(hospital['grid'].online).toBe(true);
+  expect(hospital['session'].pack!.items.serum).toBe(1);
+  expect(hospital['region'].dispatch.outbreak).toBe(true);
+  hospital.wave=16;
+  hospital.operation!.step=8;
+  hospital.player.position.set(149,8,-12);
+  hospital['getNearestInteraction']()!.action();
+  expect(hospital['region'].decoded).toBe(true);
+  hospital['saveCheckpoint']();
+  records.delete('dead-sector.dispatch.mercy');
+  expect(hospital.continueCampaign()).toBe(true);
+  expect(hospital['region'].dispatch.doctor).toBe(true);
+  hospital.wave=20;
+  hospital['startWave']();
+  expect(hospital.operation!.step).toBe(10);
+});

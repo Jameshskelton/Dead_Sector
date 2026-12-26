@@ -3,7 +3,7 @@ import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeomet
 import {randomStream} from '../core/SeededRandom';
 import {buildStation,type BuiltMap} from './MapBuilder';
 import {mercyX as X,floorAt} from './Elevation';
-import {mercy,mercyTasks,mercyMed,mercyPower,mercyPad,levels,landings,rises} from './MercyData';
+import {serviceGates,lifts,purge,sprinkler,mercy,mercyTasks,mercyMed,mercyPower,mercyPad,levels,landings,rises} from './MercyData';
 
 const porcelain=0xcfcbb0, enamel=0x427c78, steel=0x637274, black=0x182427,
   rust=0x702920, amber=0xffb350, ice=0xb7fff4, red=0xff3f29;
@@ -14,6 +14,7 @@ export function buildMercy(scene:T.Scene):BuiltMap{
   const cube=new T.BoxGeometry(),round=new RoundedBoxGeometry(1,1,1,2,.13);
   const drum=new T.CylinderGeometry(.5,.5,1,16);
   const paint=new T.MeshPhongMaterial({shininess:19,specular:0x24272b});
+  const tubes=new T.MeshBasicMaterial();
   const lit=new T.MeshBasicMaterial();
   const batch=new Map<T.Material,Map<T.BufferGeometry,{matrix:T.Matrix4;color:number}[]>>();
   const part=new T.Object3D();
@@ -67,6 +68,18 @@ export function buildMercy(scene:T.Scene):BuiltMap{
       c.fillStyle='#2d241c24';c.fillRect(random()*128,127-random()*13,3,15);
     }
   });
+  // Mineral runs, hairline cracks and grime at the wall/floor joint.
+  const stainContext=(stains.image as HTMLCanvasElement).getContext('2d')!;
+  for(let i=0;i<28;i++){
+    stainContext.fillStyle='rgba(30,28,19,'+(.26*Math.exp(-i/8))+')';
+    stainContext.fillRect(0,127-i,128,1);
+  }
+  for(let j=0;j<4;j++){
+    let x=random()*128;
+    stainContext.fillStyle='#493e2d59';
+    const y=random()*96;
+    for(let k=0;k<22;k++){x+=random()*2-1;stainContext.fillRect(x,y+k,.76,1.4);}
+  }
   const plaster=new T.MeshLambertMaterial({map:stains});
   const monitor=surface(128,80,c=>{
     c.fillStyle='#092626';c.fillRect(0,0,128,80);
@@ -119,11 +132,28 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     piece(roof?0x586066:0xffffff,0,y-.105,z,52,.21,roof?20:16,roof?paint:terrazzo);
     if(roof)continue;
     piece(0x71766d,0,y+4,z,52,.23,16);
+    // Exposed oxygen and vacuum lines, ferrules and wet oxidized welds.
+    for(const s of [-1,1]){
+      for(let k=0;k<3;k++){
+        const x=s*(3.44+k*.27);
+        piece([0x79503d,0x697c72,0x9c8945][k],x,y+3.48,z,.145,.145,16,paint,drum,Math.PI/2);
+        for(const dz of [-6,-2,2,6])piece(black,x,y+3.48,z+dz,.19,.19,.12,paint,drum,Math.PI/2);
+      }
+      for(const dz of [-6,-2,2,6]){
+        piece(steel,s*3.71,y+3.36,z+dz,1.04,.07,.11);
+        piece(steel,s*4.19,y+3.66,z+dz,.06,.58,.11);
+      }
+      for(let j=0;j<16;j++){
+        const x=s*(2.45+random()*.78),zz=z-7+random()*14;
+        piece(0x534f41,x,y+.008,zz,.19,.006,.28,paint,cube,0,0,random());
+        piece(j%3?0xb4ae95:0x868876,x,y+.013,zz,.18,.005,.26,paint,cube,0,0,random());
+      }
+    }
     for(const x of [-22,-11,0,11,22]){
       for(const dz of [-5,0,5]){
         piece(black,x,y+3.8,z+dz,2.45,.11,.52);
         const dead=random()<.19;
-        for(const edge of [-.13,.13])piece(dead?0x393e39:ice,x,y+3.73,z+dz+edge,2.28,.05,.09,lit);
+        for(const edge of [-.13,.13])piece(dead?0x393e39:ice,x,y+3.73,z+dz+edge,2.28,.05,.09,tubes);
       }
       const light=new T.PointLight(ice,11,11,1.65);
       light.position.set(X+x,y+3.32,z);lamps.push(light);scene.add(light);
@@ -145,6 +175,7 @@ export function buildMercy(scene:T.Scene):BuiltMap{
       }
       if(i===2){
         for(let j=0;j<4;j++)for(let k=0;k<3;k++){
+          if(s===-1&&(j===1||j===2))continue;
           const x=s*(19.52+j*1.67);
           piece(steel,x,y+.64+k*.91,z+.2,1.59,.84,.12);
           piece(black,x,y+.62+k*.91,z+.28,.55,.09,.08);
@@ -210,6 +241,72 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     for(let k=0;k<3;k++)piece(enamel,x,y+.21+k*.31,z+.3,.92,.27,.05);
     sign(t.label.slice(5).toUpperCase(),x,y+2.09,z,2.65);
   }
+  const panels=new Map<string,T.Group>();
+  // Steel service frames, enamel shutters and the charred linen trolley.
+  for(const gate of serviceGates){
+    const x=gate.x-X,z=gate.z,y=floorAt(gate.x,z);
+    const fire=gate.id==='ward_fire',lock=gate.id==='ward_lock';
+    const panel=new T.Group();
+    panel.position.set(gate.x,y,z);
+    panels.set(gate.id,panel);
+    scene.add(panel);
+    for(const s of [-1,1]){
+      piece(steel,x+1.56*s,y+1.6,z,.16,3.2,.52);
+      piece(black,x+1.56*s,y+.29,z,.22,.58,.55);
+    }
+    piece(steel,x,y+3.5,z,3.28,1,.48);
+    const label=fire?'FIRE / VALVE 03':lock?'CCTV / ACCESS':'WEAK PARTITION';
+    for(const side of [-1,1])sign(label,x,y+3.47,z+side*.26,2.86,side<0);
+    const plate=new T.Mesh(cube,new T.MeshPhongMaterial({color:fire?0x2e211d:lock?enamel:0x776651}));
+    plate.scale.set(3,fire?1.13:3,.27);plate.position.y=plate.scale.y/2;
+    panel.add(plate);
+    const strips=new T.InstancedMesh(cube,new T.MeshLambertMaterial({color:fire?rust:lock?steel:0x423b31}),8);
+    for(let j=0;j<8;j++){
+      part.position.set(0,(j+.5)*plate.scale.y/8,0);
+      part.scale.set(2.96,.06,.31);
+      part.rotation.set(0,0,lock||fire?0:Math.sin(j)*.1);part.updateMatrix();
+      strips.setMatrixAt(j,part.matrix);
+    }
+    panel.add(strips);
+    if(fire){
+      const flame=new T.InstancedMesh(new T.ConeGeometry(.26,1,5),new T.MeshBasicMaterial(),23);
+      for(let i=0;i<23;i++){
+        const h=.45+random()*1.15;
+        part.position.set((random()-.5)*2.65,.98+h*.45,(random()-.5)*.42);
+        part.scale.set(.86,h,.9);part.rotation.set(0,i,.36*Math.sin(i));part.updateMatrix();
+        flame.setMatrixAt(i,part.matrix);
+        flame.setColorAt(i,new T.Color(i%3?0xff6022:0xffce72));
+      }
+      flame.name='flames';panel.add(flame);
+      const glow=new T.PointLight(0xff5318,22,7,1.7);
+      glow.position.y=1.95;panel.add(glow);
+    }
+  }
+  for(let i=0;i<6;i++){
+    const x=19.2+i*1.08;
+    piece(enamel,x,5.35,10.34,.98,1.56,.28);
+    piece(black,x,5.64,10.19,.84,.57,.04);
+    for(let k=0;k<4;k++){
+      piece(k===1?amber:porcelain,x-.3+k*.2,5.5,10.15,.12,.27,.1,paint,drum);
+      piece(red,x-.3+k*.2,5.64,10.15,.11,.04,.09);
+    }
+  }
+  sign('CONTROLLED / RX',22,6.7,10.26,3.56,true);
+  for(const p of [purge,sprinkler]){
+    const x=p.x-X,y=floorAt(p.x,p.z);
+    piece(steel,x+.18,y+1.41,p.z,.48,.98,1.04);
+    for(let j=0;j<7;j++)piece(black,x-.08,y+1.18+j*.09,p.z,.06,.048,.75);
+    piece(p===purge?ice:red,x-.12,y+1.07,p.z,.1,.12,.48,lit);
+    sign(p===purge?'03 / PURGE AIR':'02 / FIRE VALVE',x-1,y+2.36,p.z,2.8);
+  }
+  for(const [i,p] of lifts.entries()){
+    const x=p.x-X,y=floorAt(p.x,p.z),side=i===3?1:-1;
+    piece(steel,x,y+.018,p.z,2.62,.035,1.88);
+    for(let j=-3;j<=3;j++)piece(j%2?black:amber,x+j*.36,y+.045,p.z-side*.83,.32,.026,.18);
+    for(const s of [-1,1])piece(steel,x+s*1.19,y+1.53,p.z+side*.87,.14,3.06,.17);
+    piece(black,x,y+2.89,p.z+side*.87,2.56,.56,.24);
+    sign('LIFT  /  '+(i===3?'↓ 01':'↑ '+['02','03','RF'][i]),x,y+2.9,p.z+side*.73,2.4,i===3);
+  }
   // Landing lights, aviation mast and a ring of rain-dark apartment towers.
   const beacon=new T.PointLight(red,0,17);
   beacon.position.set(mercyPad.x,14,mercyPad.z);scene.add(beacon);
@@ -252,7 +349,11 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     const mesh=new T.InstancedMesh(geo,mat,items.length);
     items.forEach((item,i)=>{mesh.setMatrixAt(i,item.matrix);mesh.setColorAt(i,new T.Color(item.color));});
     mesh.receiveShadow=true;
-    scene.add(mesh);
+    if(mat===tubes){
+      const fixtures=new T.Group();
+      fixtures.add(mesh);panels.set('ward_tubes',fixtures);
+      scene.add(fixtures);
+    }else scene.add(mesh);
   }
   for(const s of mercy.stations){
     const group=buildStation(s,scene);
@@ -260,6 +361,6 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     group.rotation.y=s.rot;
     scene.add(group);stationGroups.set(s.id,group);
   }
-  return {scene,stationGroups,propColliders:props,panels:new Map(),doorMeshes:new Map(),
+  return {scene,stationGroups,propColliders:props,panels,doorMeshes:new Map(),
     barricadeMeshes:new Map(),roofs:[],flickerLights:[],expansion:{beacon,status,lamps}};
 }

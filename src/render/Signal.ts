@@ -41,6 +41,7 @@ uniform mat4 cameraWorld;
 uniform vec3 fogColor;
 uniform vec2 texel;
 uniform float tick, grain, distortion, injury, glow, office, focus, exposure;
+uniform float stress, deck;
 uniform float fogDensity, fogHeight, fogTime, atmosphere;
 varying vec2 vUv;
 float hash(vec2 p){
@@ -64,28 +65,33 @@ void main(){
   vec2 fringe=texel*p*edge*distortion*.88;
   vec3 c=texture2D(source,uv).rgb;
 
+  if(distortion>0.){
+    c.r=texture2D(source,uv+fringe).r;
+    c.b=texture2D(source,uv-fringe).b;
+  }
+  vec3 mist=vec3(0.);
+  float veil=0.;
   // Depth-aware, low-lying atmosphere. Height and two noise scales keep the
   // haze out of the upper frame and stop it reading as a flat screen filter.
   float depth=texture2D(sceneDepth,uv).x;
   if(depth<.9999){
-    vec4 eye=inverseProjection*vec4(p,depth*2.-1.,1.);
+    vec4 eye=inverseProjection*vec4(uv*2.-1.,depth*2.-1.,1.);
     eye/=eye.w;
     float distance=length(eye.xyz);
     vec3 world=(cameraWorld*eye).xyz;
-    float height=max(world.y,.0);
+    float height=max(world.y-deck,.0);
     vec2 drift=world.xz*.115+vec2(fogTime*.009,fogTime*.004);
     float broad=valueNoise(drift);
     float fine=valueNoise(drift*2.7+vec2(5.3,17.1));
     float ground=exp(-height*max(.04,fogHeight));
     float bank=(.34+.66*ground)*(.66+.34*broad)*(.86+.14*fine);
     float amount=(1.-exp(-distance*fogDensity*1.15))*bank*atmosphere;
-    c=mix(c,fogColor,clamp(amount,.0,1.));
+    // Head-height light shafts break up distant silhouettes on each deck.
+    float shaft=smoothstep(.55,.95,broad)*smoothstep(3.,19.,distance);
+    veil=clamp(amount*(1.+shaft*.58),.0,.76);
+    mist=fogColor+vec3(.018,.032,.027)*shaft*(1.-office);
   }
 
-  if(distortion>0.){
-    c.r=texture2D(source,uv+fringe).r;
-    c.b=texture2D(source,uv-fringe).b;
-  }
   if(glow>0.){
     // Share the four samples between restrained sharpening and highlight bleed.
     vec2 dx=vec2(texel.x,0.),dy=vec2(0.,texel.y);
@@ -94,6 +100,7 @@ void main(){
     c+=clamp((c-mean)*.23,vec3(-.025),vec3(.042));
     c+=max(mean-.52,0.)*mix(.13,.045,office);
   }
+  c=mix(c,mist,veil);
   float l=dot(c,vec3(.299,.587,.114));
   c=mix(vec3(l),c,mix(.80,.96,office));
   vec3 cold=c*mix(vec3(.90,1.015,1.075),vec3(1.085,1.02,.89),smoothstep(.038,.52,l));
@@ -101,6 +108,11 @@ void main(){
   c=mix(cold,cream,office)+vec3(.004,.008,.005)*(1.-l);
   c*=exposure*(1.-smoothstep(.17,2.,edge)*(mix(.49,.25,office)+.22*injury));
   c.r+=injury*.075*edge;
+  // Pull color from the periphery under stress, retaining sight contrast.
+  float rim=smoothstep(.25,1.6,edge)*stress*(1.-focus*.85);
+  c=mix(c,vec3(dot(c,vec3(.28,.59,.13)))*vec3(.77,.91,.84),rim*.48);
+  // Warm halation around sodium lights and blood-red warning lamps.
+  c+=vec3(.038,.007,.002)*max(0.,c.r-c.b)*glow*(1.-office);
 
   // Gentle filmic shoulder and a cool-to-warm industrial grade before the
   // five-bit world palette. The HUD is never routed through this pass.
@@ -113,7 +125,9 @@ void main(){
   vec2 cell=floor(uv/texel);
   float noise=hash(cell+tick*vec2(17.,31.))-.5;
   float chroma=hash(cell*1.31+tick*vec2(7.,43.))-.5;
-  float stipple=fract(dot(cell,vec2(.25,.625)))-.5;
+  // Fixed 4x4 ordered dither locked to the source raster, even when grain is off.
+  vec2 a=mod(cell,2.),b=mod(floor(cell*.5),2.);
+  float stipple=(4.*(2.*mod(a.x+a.y,2.)+a.y)+2.*mod(b.x+b.y,2.)+b.y-7.5)/16.;
   rgb= floor(rgb*31.+.5+stipple*.82)/31.;
   float grainAmount=grain*(.064-.032*l)*(1.-.78*focus*(1.-smoothstep(.02,.36,edge)));
   rgb+=grainAmount*noise*vec3(.92,1.,1.04);
@@ -132,7 +146,7 @@ export class Signal {
   private view=new THREE.Scene();
   private camera=new THREE.OrthographicCamera(-1,1,1,-1,0,2);
   private uniforms={
-    office:{value:0},focus:{value:0},exposure:{value:1},
+    stress:{value:0},deck:{value:0},office:{value:0},focus:{value:0},exposure:{value:1},
     source:{value:this.buffer.texture},sceneDepth:{value:this.depthTexture},
     inverseProjection:{value:new THREE.Matrix4()},cameraWorld:{value:new THREE.Matrix4()},
     fogColor:{value:new THREE.Color(0x0a0d12)},fogDensity:{value:.01},
@@ -163,11 +177,13 @@ export class Signal {
     this.uniforms.texel.value.set(1/width,1/height);
   }
 
-  draw(renderer:THREE.WebGLRenderer,scene:THREE.Scene,camera:THREE.Camera,settings:Settings,dt:number,health:number,office=false,focus=0){
+  draw(renderer:THREE.WebGLRenderer,scene:THREE.Scene,camera:THREE.Camera,settings:Settings,dt:number,health:number,office=false,focus=0,stress=0,deck=0){
     if(this.budget.sample(dt)) this.resize(window.innerWidth,window.innerHeight,settings.graphics);
     this.clock+=dt;
     const u=this.uniforms;
     camera.updateMatrixWorld();
+    u.stress.value=stress;
+    u.deck.value=deck;
     u.office.value=Number(office);
     u.focus.value=focus;
     u.exposure.value=settings.brightness;

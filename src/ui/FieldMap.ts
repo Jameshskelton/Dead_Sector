@@ -1,4 +1,4 @@
-import {mercy,mercyArea,mercyPower,mercyMed,levels,landings,rises} from '../world/MercyData';
+import {serviceGates,lifts,purge,sprinkler,mercy,mercyArea,mercyPower,mercyMed,levels,landings,rises} from '../world/MercyData';
 import {mercyX} from '../world/Elevation';
 import {office,officeLabel,suites} from '../world/OfficeData';
 import solids from '../world/CourtSolids.json';
@@ -50,6 +50,11 @@ export class FieldMap {
       c.fillText('PWR',mercyPower.x,mercyPower.z);
       c.fillStyle='#8fffe1';
       c.fillText('MED',mercyMed.x,mercyMed.z);
+      c.fillText('FAN',purge.x,purge.z);
+      c.fillText('VALVE',sprinkler.x,sprinkler.z);
+      for(const p of lifts)c.fillText('LIFT',p.x,p.z);
+      c.fillStyle='#ff8153';
+      for(const g of serviceGates)if(locked(g.id))c.fillText(g.id==='ward_lock'?'LOCK':g.id==='ward_fire'?'FIRE':'WEAK',g.x,g.z);
     }else if(indoors){
       c.setTransform(15,0,0,15,520,450);
       c.font='bold 1.15px monospace';

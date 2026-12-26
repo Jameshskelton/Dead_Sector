@@ -1,3 +1,4 @@
+import {incoming,report} from './systems/Region';
 import {mercyChapters,mercyTasks,mercyTapes,mercyEndings} from './world/MercyData';
 import {endings as defaultEndings,chapter,chapters as defaultChapters,objectives as defaultTasks,recordings as defaultTapes} from './systems/Operation';
 import {parseSeed} from './core/SeededRandom';
@@ -112,11 +113,19 @@ async function boot(): Promise<void> {
     const op=game!.operation;
     $('load-death').hidden=stats.escaped||!op||!game!.campaign.read();
     $('epilogue').textContent='';
+    const transfer=$('btn-transfer');
+    transfer.hidden=!op||!stats.escaped;
+    transfer.textContent=ward?'RETURN TO OUTPOST 13':'TRANSFER TO SAINT MERCY';
+    transfer.onclick=()=>{
+      url.searchParams.set('map',ward?'outpost':'hospital');
+      window.location.assign(url.href);
+    };
     if(op){
       const [title,text]=endings[op.ending(stats.escaped)];
       $('outcome').textContent=title.toUpperCase();
       $('epilogue').textContent=text+'  /  '+game!.campaign.seen.size+' of 5 endings'+
-        (stats.escaped&&op.zeroDead?' · NEW GAME PLUS AVAILABLE':'');
+        (stats.escaped&&op.zeroDead?' · NEW GAME PLUS AVAILABLE':'')+
+        (stats.escaped?' / '+game!.dispatchReport:'');
     }
     $('outcome').classList.toggle('danger',!stats.escaped);
     const mm = Math.floor(stats.duration / 60);
@@ -158,6 +167,8 @@ async function boot(): Promise<void> {
 
   // --- Menu wiring ---
   const mode=$<HTMLSelectElement>('mode');
+  const dispatch=!office&&incoming(ward);
+  if(dispatch)$('brief').textContent+=' / '+report(dispatch);
   const operationBrief=$('brief').textContent!;
   mode.onchange=()=>{
     $('brief').textContent=({

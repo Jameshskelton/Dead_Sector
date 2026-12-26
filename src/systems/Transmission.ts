@@ -21,6 +21,11 @@ export class Transmission {
     this.figure.root.visible=false;
     this.delay=this.life=0;
   }
+  apparition(){
+    this.reset();
+    this.kind=2;
+    this.delay=.001;
+  }
   schedule(wave:number,rng:()=>number){
     this.reset();
     if(wave<3||wave%5===0||wave%3!==0)return;

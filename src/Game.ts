@@ -19,6 +19,8 @@ import { FrameProfiler } from './core/FrameProfiler';
 import {Transmission} from './systems/Transmission';
 import {safeRoomAt} from './systems/SafeRooms';
 import {Radio, CHAPTER_LINES, type Speaker} from './systems/Radio';
+import {Dread} from './systems/Dread';
+import {Region,report} from './systems/Region';
 import {HorrorDirector} from './systems/HorrorEvents';
 import {rankScore} from './systems/Stats';
 import {CampaignSave} from './core/CampaignSave';
@@ -43,7 +45,7 @@ import { saveScore } from './core/Settings';
 import { InputState } from './core/Input';
 import { exposedAt, links, OUTPOST_13, type BarricadeDef, type DoorDef, type StationDef } from './world/MapData';
 import { CollisionWorld, aabbFromWall, aabbFromDoor, aabbFromBarricade, type DynamicBox } from './world/Collision';
-import {mercy,mercyCases,mercyPad,mercyMed,mercyPower,mercyChapters,mercyTapes} from './world/MercyData';
+import {serviceGates,lifts,purge,sprinkler,mercy,mercyCases,mercyPad,mercyMed,mercyPower,mercyChapters,mercyTapes} from './world/MercyData';
 import {buildMercy} from './world/Mercy';
 import {office} from './world/OfficeData';
 import {buildOffice} from './world/Office';
@@ -178,6 +180,10 @@ export class Game {
   phase: GamePhase = 'menu';
   private canvas: HTMLCanvasElement;
   private builtMap: BuiltMap | null = null;
+  private sporeTint=new THREE.Color(0x626941);
+  private dread=new Dread(0);
+  private region=new Region(false);
+  dispatchReport='';
   private grid = new PowerGrid();
   readonly campaign:CampaignSave;
   private get ward(){return this.location==='hospital';}
@@ -311,6 +317,7 @@ export class Game {
       onHit: (id, dmg, isHead, point, shot) => this.handleHit(id, dmg, isHead, point, false, shot),
       onFire: (soundId,_origin,_dir,id) => {
         this.director.shot();
+        this.dread.shot();
         const heavy=id==='shotgun'||id==='lmg'||id==='hammer'||id==='marksman';
         this.zombies.noise(this.player.position,id==='m9'?'pistol':heavy?'heavy':'gun',this.collision);
         this.audio.play(id==='hammer'||id==='viper'?id:soundId);
@@ -475,6 +482,13 @@ export class Game {
       this.audio.play('barricade_break',{pos:p});
       if (id.startsWith('breach_')) this.hud.showKillfeed('WALL BREACHED — ROUTE OPEN','#ffc369');
     });
+    if(this.ward)for(const gate of serviceGates){
+      const {x,z,id}=gate,y=floorAt(x,z);
+      const box={minX:x-1.5,maxX:x+1.5,minZ:z-.15,maxZ:z+.15,minY:y,maxY:y+(id==='ward_fire'?1.15:3)};
+      const mesh=this.builtMap.panels.get(id)!;
+      if(id==='breach_morgue')this.destruction.add(id,{...box,material:'wood'},mesh,95);
+      else this.collision.addDynamic({...box,id,active:true,material:'metal'});
+    }
     for (const w of map.walls) {
       if (w.breach) {
         const glass=w.breach.startsWith('glass_');
@@ -555,6 +569,11 @@ export class Game {
     this.nav.cost.fill(1);
     for (const d of this.doors.values()) if(!d.unlocked) this.nav.markBlocked(aabbFromDoor(d.def));
     for (const b of this.barrels) if(b.alive) this.nav.markSolid(this.collision.dynamicBox(String(b.id))!);
+    if(this.ward)for(const {id} of serviceGates){
+      if(id==='breach_morgue')continue;
+      const box=this.collision.dynamicBox(id)!;
+      if(box.active)this.nav.markSolid(box);
+    }
     this.destruction.mark(this.nav);
     for (const b of this.barricades.values()) if(b.alive) this.nav.markCost(aabbFromBarricade(b.def),BARRICADE_COST);
     this.nav.computeFlow(this.player.x,this.player.z);
@@ -643,7 +662,7 @@ export class Game {
 
   /** QA: frame timing split (sim / visuals / render, ms). */
   debugPerf(){
-    return {...this.perf,seed:this.runSeed,window:this.profiler.summary()};
+    return {...this.perf,seed:this.runSeed,dread:this.dread.snapshot(),window:this.profiler.summary()};
   }
 
   /** QA: camera world position + orientation (for screenshot diagnostics). */
@@ -707,7 +726,7 @@ export class Game {
 
   // --- Lifecycle ---------------------------------------------------------------
 
-  start(mode:GameMode='operation',seed=freshSeed(this.runSeed),plus=false): void {
+  start(mode:GameMode='operation',seed=freshSeed(this.runSeed),plus=false,resuming=false): void {
     if(this.ward)mode='operation';
     if(this.officeFX&&mode!=='siege')mode='endless';
     this.attempt=Date.now()+'-'+Math.random();
@@ -716,6 +735,9 @@ export class Game {
     if(this.operation)this.operation.mercy=this.ward;
     if (this.session.modifiers.includes('blackout')) this.audio.setVolumes(this.settings.masterVolume,this.settings.musicVolume,this.settings.sfxVolume,this.settings.ambienceVolume,true);
     if (this.session.modifiers.includes('realism')) this.missionHud.style.display='none'; else this.missionHud.style.display='';
+    this.dread=new Dread(seed);
+    this.region=new Region(this.ward);
+    this.dispatchReport='';
     this.horror.reset();
     this.transmission.reset();
     this.sites.reset(!!this.session.pack,this.session.random.loot);
@@ -734,6 +756,16 @@ export class Game {
     this.audio.init(this.location,this.runSeed);
     this.stepDistance=0;
     this.resetRun();
+    if(resuming)this.region.dispatch={power:false,doctor:false,research:false,outbreak:false};
+    if(this.operation&&!resuming){
+      const d=this.region.dispatch;
+      if(d.power)this.restorePower();
+      if(d.doctor){
+        this.session.pack!.take('serum');
+        this.session.pack!.take('kit');
+      }
+      if(d.power||d.doctor||d.research||d.outbreak)this.hud.showKillfeed(report(d),'#9de4ce');
+    }
     if(this.plus){
       this.weapons.addWeapon('m4');
       this.points=1200;
@@ -807,6 +839,10 @@ export class Game {
     this.exposure=0;
     this.exits = 4;
     this.grid.reset();
+    if(this.ward)for(const id of ['ward_fire','ward_lock']){
+      this.builtMap!.panels.get(id)!.visible=true;
+      this.collision.setDynamicActive(id,true);
+    }
     if(this.officeFX){
       this.grid.online=this.grid.commissioned=true;
       this.grid.tripWave=Infinity;
@@ -926,6 +962,7 @@ export class Game {
     return {
       attempt:this.attempt,paid:this.paid,plus:this.plus,seed:this.runSeed,wave:this.wave,
       points:this.points,kills:this.kills,headshots:this.headshots,elapsed:this.session.elapsed,
+      region:this.region.snapshot(),dread:this.dread.snapshot(),
       op:{...this.operation!},pack:this.session.pack!.snapshot(),grid:this.grid.snapshot(),
       player:{x:p.x,z:p.z,yaw:p.yaw,pitch:p.pitch,health:p.health,max:p.maxHealth,grenades:p.grenades},
       guns:this.weapons.loadout(),perks:[...this.perksOwned],revived:this.reviveUsed,
@@ -948,8 +985,10 @@ export class Game {
     if(this.officeFX)return false;
     const s=this.campaign.read();
     if(!s)return false;
-    this.start('operation',s.seed,s.plus);
+    this.start('operation',s.seed,s.plus,true);
     this.attempt=s.attempt;
+    if(s.dread)this.dread.restore(s.dread);
+    if(s.region)Object.assign(this.region,s.region);
     this.paid=s.paid;
     this.wave=s.wave;
     this.waveTimer=INTERMISSION;
@@ -998,6 +1037,7 @@ export class Game {
       this.showBoards(b);
     });
     this.destruction.restore(s.cover);
+    this.syncWard(true);
     this.defenses.restore(s.units);
     this.refreshGeometry();
     for(const [name,value] of s.random)this.session.random[name as keyof typeof this.session.random].restore(value);
@@ -1024,6 +1064,10 @@ export class Game {
     if (this.phase==='gameover') return;
     const pool=this.operation?.payout ?? 0;
     const banked=Math.max(0,(escaped?pool:Math.floor(pool/2))-this.paid);
+    if(this.operation&&escaped){
+      const result=this.region.publish(this.operation,this.grid.online);
+      this.dispatchReport=result?report(result):'DISPATCH COULD NOT BE SAVED';
+    }
     if(this.operation)this.campaign.finish(this.operation.ending(escaped),this.attempt,this.paid+banked);
     if (banked) this.career.bank(banked);
     this.phase = 'gameover';
@@ -1105,7 +1149,8 @@ export class Game {
       try {
         this.lights.prepare(this.scene,camera,this.settings.graphics);
         this.signal.draw(this.renderer,this.scene,camera,this.settings,
-          this.phase==='playing'||menu?frameDt:0,menu?1:this.player.health/this.player.maxHealth,!!this.officeFX,menu?0:this.player.aim);
+          this.phase==='playing'||menu?frameDt:0,menu?1:this.player.health/this.player.maxHealth,!!this.officeFX,menu?0:this.player.aim,
+          menu?0:this.dread.stress,floorAt(camera.position.x,camera.position.z));
       } finally {
         this.lights.restore();
         this.horde.restore();
@@ -1133,6 +1178,16 @@ export class Game {
     const blackout = Math.max(this.transmission.dim,this.director.encounter === 'Blackout' ? weather : 0);
     this.updateCourt?.(activeDt,this.settings.reducedMotion,this.settings.reducedFlashes,blackout,this.grid.online);
     this.storm.update(activeDt, this.wave);
+    if(this.ward){
+      const fire=this.builtMap!.panels.get('ward_fire')!;
+      const flame=fire.getObjectByName('flames')!;
+      flame.scale.y=this.settings.reducedMotion||this.settings.reducedFlashes?1:1+.046*Math.sin(this.session.elapsed*9);
+      if(this.scene.fog instanceof THREE.FogExp2){
+        const haze=this.region.dose/14;
+        this.scene.fog.density+=.035*haze;
+        this.scene.fog.color.lerp(this.sporeTint,haze*.72);
+      }
+    }
     this.officeFX?.update(this.phase==='menu'?dt:activeDt,this.settings.reducedMotion);
     const boss=this.zombies.fight.status;
     const alarm=this.alarms.some(a=>a.remaining>0) ? .35 : 0;
@@ -1144,8 +1199,8 @@ export class Game {
     );
     this.emergency.update(this.phase==='menu'?dt:activeDt,emergency,this.settings.reducedFlashes);
     this.monitorLive=this.monitors.update(activeDt,{
-      active:this.phase==='playing',
-      powered:this.grid.online,
+      active:this.phase==='playing'&&(!this.ward||(this.grid.online&&this.operation!.step>=2)),
+      powered:this.grid.online&&(!this.ward||(this.operation?.step??0)>=2),
       blackout,
       emergency,
       wave:this.wave,
@@ -1182,7 +1237,7 @@ export class Game {
     }
     this.radio.update(dt);
     this.horrorTimer -= dt;
-    if (this.phase === 'playing' && this.horrorTimer <= 0) {
+    if (!this.operation && this.phase === 'playing' && this.horrorTimer <= 0) {
       this.horrorTimer = 4;
       const ev = this.horror.tryFire({ chapter: chapter(this.wave), inSafeRoom: !!safeRoomAt(this.player.x, this.player.z) }, () => Math.random());
       if (ev) {
@@ -1197,6 +1252,8 @@ export class Game {
     this.particles.update(dt);
     this.hud.update(dt);
     if(activeDt>0)this.audio.update(activeDt,this.player.health,{
+      hush:this.dread.hush>0,
+      fire:this.ward&&!this.region.suppressed?Math.max(0,1-Math.hypot(this.player.x-106,this.player.z-8)/9):0,
       weather:this.storm.intensity,powered:this.grid.online&&blackout<.5,
       pickup:pickup==='assault'?1-.86*this.operation!.remaining/90:0
     });
@@ -1207,6 +1264,7 @@ export class Game {
   private update(dt: number): void {
     this.session.elapsed += dt;
     if(this.operation){
+      this.updateDread(dt);
       const event=this.transmission.update(dt,this.player.camera,this.collision);
       if(event){
         this.broadcast(event.line);
@@ -1393,6 +1451,63 @@ export class Game {
 
   // --- Waves --------------------------------------------------------------------
 
+  private syncWard(resuming=false){
+    if(!this.ward)return;
+    let changed=false;
+    for(const gate of serviceGates){
+      if(gate.id==='breach_morgue')continue;
+      const box=this.collision.dynamicBox(gate.id)!;
+      let closed=gate.id==='ward_fire'?!this.region.suppressed:!(this.grid.online&&this.operation!.step>=2);
+      if(closed&&gate.id==='ward_lock'&&(!box.active||resuming)){
+        // Hold the shutter open for occupants during an outage. A checkpoint
+        // saved inside must also release the shutter before simulation starts.
+        const inside=(p:THREE.Vector3)=>(Math.abs(p.x-gate.x)<2.25&&Math.abs(p.z-gate.z)<1.1)
+          ||(p.x>146.32&&p.z>8&&p.z<10.52);
+        if(inside(this.player.position)||this.zombies.actors.some(z=>z.active&&inside(z.pos)))closed=false;
+      }
+      if(box.active===closed)continue;
+      this.builtMap!.panels.get(gate.id)!.visible=box.active=closed;
+      changed=true;
+    }
+    if(changed)this.refreshGeometry();
+  }
+
+  private updateDread(dt:number){
+    const op=this.operation!,p=this.player;
+    this.syncWard();
+    const hazard=this.ward&&this.region.air(dt,p.z,this.grid.online);
+    const pack=this.session.pack!;
+    if(hazard&&this.region.dose>=14&&!pack.infected){
+      pack.infected=true;
+      this.hud.showKillfeed('AIRBORNE INFECTION · ANTIVIRAL OR TRIAGE','#fbb389');
+    }
+    const safe=this.ward?Math.hypot(p.x-mercyMed.x,p.z-mercyMed.z)<2.4:!!safeRoomAt(p.x,p.z);
+    const beat=this.dread.update(dt,{...this.situation(),dark:!this.grid.online,
+      weather:this.storm.intensity,hazard,reinforce:this.spawnBudget>0&&this.waveActive,
+      protected:safe||!!this.session.boss||op.extraction!=='none'||op.decision||this.wave===0});
+    this.director.stress=this.dread.stress;
+    this.director.hush=this.dread.hush>0;
+    if(!beat)return;
+    if(beat==='blackout'){
+      this.grid.online=false;
+      this.setGridLighting();
+      this.audio.play('grid_off');
+      this.broadcast('CONTROL / Feeder cut. Reset at triage or the generator.');
+    }else if(beat==='radio'){
+      if(this.session.random.events()<.45)this.transmission.apparition();
+      else this.broadcast(this.ward?'NURSE / Bed three is empty. Stop counting the breaths.':'PILOT / I can see your flashlight from under the concrete.');
+    }else if(beat==='ambush'){
+      // Use the remaining budget and the normal occlusion/distance checks.
+      if(this.zombies.activeCount<this.director.cap&&this.spawnNextZombie(true))this.spawnTimer=this.director.interval;
+      else this.zombies.noise(p.position,'generator',this.collision);
+    }else if(beat!=='silence'){
+      const point=p.position.clone().add(new THREE.Vector3(Math.sin(p.yaw)*9,1,Math.cos(p.yaw)*9));
+      this.audio.play(beat==='alarm'?'alarm':'scream',{pos:point,blocked:this.soundOccluded(point)});
+      if(beat==='alarm')this.zombies.noise(point,'generator',this.collision);
+      this.hud.showKillfeed(beat==='alarm'?'[Distant alarm]':'[A scream behind you]','#c9bfab');
+    }
+  }
+
   private situation(): Situation {
     let ammo = 0;
     for (const w of this.weapons.ownedWeapons)
@@ -1452,6 +1567,7 @@ export class Game {
     }
     const section=chapter(this.wave);
     const readout=(this.plus?'NG+ · ':'')+'CH '+(section+1)+' / '+this.story[section][0].toUpperCase()+'\n'+line+'\n'+op.payout+' XP pending · ×'+op.multiplier+' · REC '+op.tapes.length+'/3'+
+      (this.ward&&this.region.dose>0?'\nSURGERY AIR · '+Math.ceil(this.region.dose/14*100)+'% · FAN CONTROL IN WARD C':'')+
       (op.messageTime>0?'\n'+op.message:'');
     if (this.missionHud.textContent!==readout) this.missionHud.textContent=readout;
     return hold;
@@ -1527,11 +1643,19 @@ export class Game {
     }
   }
 
+  private applyOverride(){
+    const op=this.operation;
+    if(op&&this.region.decoded&&this.wave>=21&&op.step>=8&&op.step<10)op.step=10;
+  }
+
   private startWave(): void {
     this.session.beginWave(this.situation());
+    this.applyOverride();
     if(this.officeFX&&['Blackout','Whiteout'].includes(this.director.encounter))this.director.encounter='Horde';
     if(this.operation){
-      this.transmission.schedule(this.wave,this.session.random.events);
+      if(!this.session.modifiers.includes('classic-horror'))this.region.mutate(this.session.queue,this.wave);
+      if(this.wave===11)this.hud.showKillfeed('OPTIONAL · CALL DR VALE AT TRIAGE BEFORE EXTRACTION','#94ffdb');
+      if(this.wave===16&&this.region.dispatch.research)this.hud.showKillfeed(this.ward?'ARCHIVE KEY · USE SURGERY TERMINAL':'ARCHIVE KEY · USE LAB TERMINAL','#94ffdb');
       if(this.ward?(this.wave-1)%4===0:this.wave%5===1){
         this.broadcast('CONTROL / '+this.story[chapter(this.wave)][1]);
         const lines = this.ward?undefined:CHAPTER_LINES[chapter(this.wave)];
@@ -1560,11 +1684,11 @@ export class Game {
     this.audio.play('wave_start');
   }
 
-  private spawnNextZombie(): boolean {
+  private spawnNextZombie(ambush=false): boolean {
     const spawn=this.session.nextSpawn();
     if(!spawn) return false;
     const {id,hp,speed,spec}=spawn;
-    const sleeper=id==='shambler' && this.session.sleepers>0
+    const sleeper=!ambush&&id==='shambler' && this.session.sleepers>0
       ? dormantSite(this.player.camera,this.nav,this.zombies,this.session.random.dormant) : undefined;
     const site=sleeper??this.approaches.pick(this.player.camera,this.nav,this.zombies,this.director,
       this.ward||this.officeFX?this.map.spawns:undefined,this.ward||this.officeFX?this.collision:undefined);
@@ -1574,7 +1698,10 @@ export class Game {
     if(sleeper){
       this.session.sleepers--;
       this.zombies.layDormant(actor,sleeper.yaw);
-    }else actor.mind.remember(this.session.waveOrigin.x,this.session.waveOrigin.z,35);
+    }else{
+      const target=ambush?this.player:this.session.waveOrigin;
+      actor.mind.remember(target.x,target.z,35);
+    }
     if (id==='boss' && spec) {
       this.hud.showWaveBanner(spec.name.toUpperCase(),spec.hint);
       this.audio.play('scream',{pos:new THREE.Vector3(site.x,floorAt(site.x,site.z)+1,site.z)});
@@ -1861,6 +1988,10 @@ export class Game {
 
   private setGridLighting(): void {
     const {status,lamps} = this.builtMap!.expansion;
+    const tubes=this.builtMap!.panels.get('ward_tubes');
+    if(tubes)for(const child of tubes.children){
+      (child as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>).material.color.setHex(this.grid.online?0xffffff:0x343d40);
+    }
     status.color.setHex(this.grid.online ? 0x76ffcc : 0xff4828);
     for (const lamp of lamps) {
       lamp.color.setHex(this.ward ? (this.grid.online?0xb7fff4:0x91a8ae) : this.grid.online ? 0x97edff : 0xff5422);
@@ -1902,6 +2033,7 @@ export class Game {
       if (op.extraction==='none') return {prompt:'[F] '+target.label.toUpperCase(),action:()=>{
         if (target.x===generator.x && target.z===generator.z && !this.grid.online) this.restorePower();
         op.complete(this.wave,this.waveActive);
+        this.applyOverride();
         if(!this.waveActive && this.wave===30 && op.zeroDead && op.step===op.tasks.length)op.extraction='approach';
         this.saveCheckpoint();
         this.audio.play('objective');
@@ -1914,6 +2046,51 @@ export class Game {
     };
 
     const pack=this.session.pack;
+    if(this.ward&&op){
+      const use=(point:{x:number;z:number},title:string,act:()=>void,enabled=true)=>{
+        const d=Math.hypot(px-point.x,pz-point.z);
+        if(d>2.1)return;
+        consider(d,enabled?'[F] '+title:title,()=>{
+          if(!enabled)return;
+          act();
+          this.audio.play('grid_on');
+          this.zombies.noise(this.player.position,'generator',this.collision);
+          this.syncWard();
+          this.saveCheckpoint();
+        });
+      };
+      if(!this.region.pharmacy&&px>146.4&&pz>8.25&&pz<10.45){
+        consider(0,'[F] SECURE DISPENSARY · ANTIVIRAL + TREATMENT',()=>{
+          this.region.pharmacy=true;
+          this.session.pack!.treat();
+          const taken=this.session.pack!.take('serum');
+          this.hud.showKillfeed(taken?'TREATED · ANTIVIRAL STOCKED':'TREATED · PACK FULL','#88ffcd');
+          this.audio.play('purchase');
+          this.saveCheckpoint();
+        });
+      }
+      if(!this.region.fans)use(purge,this.grid.online?'START SURGERY EXHAUST':'EXHAUST · NEED POWER',()=>{
+        this.region.fans=true;
+        this.broadcast('FACILITIES / Surgery clear. Keep the generator online.');
+      },this.grid.online);
+      if(!this.region.suppressed)use(sprinkler,'FLOOD LINEN CHUTE · CLEAR WARD C FIRE',()=>{
+        this.region.suppressed=true;
+        this.broadcast('FACILITIES / West passage clear.');
+      });
+      for(const [i,from] of lifts.entries()){
+        const to=lifts[(i+1)%lifts.length];
+        if(Math.hypot(px-from.x,pz-from.z)>2.1)continue;
+        const blocked=this.zombies.nearby(to.x,to.z,2)>0||this.nav.blocked[this.nav.cellIndex(to.x,to.z)]!==0;
+        const issue=!this.grid.online?'NO POWER':op.step<2?'READ SECURITY LEDGER':this.region.liftCooldown?'IN TRANSIT':blocked?'LANDING BLOCKED':'';
+        use(from,'FREIGHT LIFT · '+(issue||['WARD C','SURGERY','ROOF','ADMISSIONS'][i]),()=>{
+          this.region.liftCooldown=2;
+          this.player.position.set(to.x,floorAt(to.x,to.z),to.z);
+          this.player.vel.set(0,0,0);
+          this.nav.computeFlow(to.x,to.z);
+          this.audio.play('elevator');
+        },!issue);
+      }
+    }
     if(pack)for(const c of this.sites.cases){
       const dist=Math.hypot(px-c.x,pz-c.z);
       const eye=this.player.camera.position.y;
@@ -1946,6 +2123,24 @@ export class Game {
     }
     const atGenerator = Math.hypot(px-generator.x,pz-generator.z);
     const atHospital = Math.hypot(px-hospital.x,pz-hospital.z);
+    if(op&&this.wave>=11&&!this.region.rescued&&this.grid.online){
+      consider(atHospital-.01,'[F] CALL DR VALE · RESCUE + MEDICAL SUPPORT',()=>{
+        this.region.rescued=true;
+        this.session.pack!.treat();
+        this.broadcast('VALE / I’m through the service hatch. I’ll send supplies to the next site.');
+        this.saveCheckpoint();
+      });
+    }
+    if(op&&this.region.dispatch.research&&!this.region.decoded&&this.wave>=16){
+      const consolePoint=op.tasks[10];
+      consider(Math.hypot(px-consolePoint.x,pz-consolePoint.z),'[F] DECRYPT ARCHIVE · BYPASS RELAYS',()=>{
+        this.region.decoded=true;
+        this.applyOverride();
+        op.bonus+=250;
+        this.broadcast('ANALYSIS / Remote isolation approved. Both relay overrides are armed.');
+        this.saveCheckpoint();
+      });
+    }
     if (!this.officeFX && !this.grid.online) {
       if (this.ward || pz > 15) consider(atGenerator, '[F] START GENERATOR', () => this.restorePower());
       if (this.grid.commissioned) consider(atHospital, '[F] RESET GRID', () => this.restorePower());

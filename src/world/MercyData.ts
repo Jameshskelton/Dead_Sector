@@ -7,7 +7,7 @@ export const mercyPower=at(-22,37), mercyMed=at(22,12);
 export const mercyTasks=[
   [1,0,29,'01 · Answer the admitting phone','Admissions / The line has been disconnected since the evacuation. A pilot is asking for a bed.'],
   [1,21,27,'01 · Open the security ledger','Night watch / Every discharge bears the same signature. Yours.'],
-  [6,-22,37,'01 · Start emergency power','Facilities / Current restored. The lift is welded shut. Take either stair or the blue ramp.'],
+  [6,-22,37,'01 · Start emergency power','Facilities / Current restored. Freight lift on standby. Security ledger required.'],
   [6,0,12,'02 · Page the night nurse','Switchboard / Someone on the third floor has been holding for eighteen years.'],
   [11,-21,4,'02 · Read the quarantine register','Ward C / The pilot was admitted without a pulse. He was still dictating coordinates.'],
   [11,21,4,'02 · Collect the theatre key','Nurse / I left the key under his tongue. Don’t let him follow you upstairs.'],
@@ -68,7 +68,10 @@ for(const z of landings.slice(0,3)){
     wall(13*s,z,.32,6.6);
     wall(8*s,z+3.15,4,.28);
     wall(8*s,z-3.15,4,.28);
-    wall(22*s,z,7.8,.3);
+    if(z===8||(z===-16&&s===-1)){
+      wall(19.3*s,z,2.4,.3);
+      wall(24.7*s,z,2.4,.3);
+    }else wall(22*s,z,7.8,.3);
   }
 }
 for(const s of [-1,1]){
@@ -76,6 +79,9 @@ for(const s of [-1,1]){
   wall(6*s,-48,4.2,1.8,1.8);
   wall(8*s,-36,3,2,1.5);
 }
+// Controlled-drug store behind the Ward C security shutter.
+wall(18.2,9.32,.3,2.64);
+wall(22,10.64,7.9,.28);
 const stations:StationDef[]=[
   ['security','wallbuy',-10,39,'mp5',750],['desk','ammo',10,39,'',500],
   ['pharmacy','perk',25,8-2,'iron_blood',2500],['dispensary','wallbuy',-25,10,'shotgun',2000],
@@ -90,3 +96,12 @@ export const mercy:MapData={
   perimeter:{minX:X-26,maxX:X+26,minZ:-52,maxZ:40},playerStart:{...at(0,37),yaw:0},
   spawns:landings.flatMap(z=>[-23,-16,16,23].flatMap(x=>[at(x,z-5),at(x,z+5)]))
 };
+
+// The three main ascents are always usable. These openings shorten flanking routes.
+export const serviceGates=[
+  {id:'ward_fire',...at(-22,8)},
+  {id:'ward_lock',...at(22,8)},
+  {id:'breach_morgue',...at(-22,-16)}
+];
+export const purge=at(-13.5,8),sprinkler=at(-13.5,-16);
+export const lifts=[25,1,-23,-33].map(z=>at(-4.65,z));
