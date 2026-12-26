@@ -1,3 +1,5 @@
+import {mercy,mercyArea,mercyPower,mercyMed,levels,landings,rises} from '../world/MercyData';
+import {mercyX} from '../world/Elevation';
 import {office,officeLabel,suites} from '../world/OfficeData';
 import solids from '../world/CourtSolids.json';
 import type {PowerUpManager} from '../systems/PowerUps';
@@ -10,10 +12,10 @@ export class FieldMap {
   private readout = document.getElementById('grid-status')!;
   private previous = '';
 
-  update(x:number, z:number, yaw:number, power:PowerGrid, held:boolean, locked:(id:string)=>boolean, target?:{x:number;z:number},stations:StationDef[]=[],pickups:PowerUpManager['pickups']=[],cases:{x:number;z:number;items:unknown[]}[]=[],indoors=false) {
+  update(x:number, z:number, yaw:number, power:PowerGrid, held:boolean, locked:(id:string)=>boolean, target?:{x:number;z:number},stations:StationDef[]=[],pickups:PowerUpManager['pickups']=[],cases:{x:number;z:number;items:unknown[]}[]=[],indoors=false,ward=false) {
     const objective = power.online ? 'ONLINE  /  TRIP W' + power.tripWave :
       power.commissioned ? 'TRIPPED  /  RESET AT MED OR ANNEX' : 'OFFLINE  /  START AT ANNEX';
-    const label = indoors?officeLabel(x,z).toUpperCase()+'    [M] FLOOR PLAN\nORBIT SYSTEMS  /  1966':sectorAt(x,z).toUpperCase()+'    [M] MAP\n'+objective;
+    const label = ward?mercyArea(z)+'    [M] ROUTES\n'+(power.online?objective:power.commissioned?'RESET AT WARD C OR INTAKE':'POWER AT INTAKE'):indoors?officeLabel(x,z).toUpperCase()+'    [M] FLOOR PLAN\nORBIT SYSTEMS  /  1966':sectorAt(x,z).toUpperCase()+'    [M] MAP\n'+objective;
     if (label !== this.previous) {
       this.readout.textContent = this.previous = label;
       this.readout.classList.toggle('online',power.online);
@@ -29,7 +31,26 @@ export class FieldMap {
       c.fillRect(-48,i,96,0.08);
       c.fillRect(i,-40,0.08,80);
     }
-    if(indoors){
+    if(ward){
+      c.setTransform(8.6,0,0,8.6,520-mercyX*8.6,450+6*8.6);
+      c.textAlign='center';
+      c.font='bold 1.6px monospace';
+      c.fillStyle='#347581';
+      for(const rise of rises)for(const offset of [-19.5,0,19.5])
+        c.fillRect(mercyX+offset-2.5,rise-4,5,8);
+      c.fillStyle='#a6bebd';
+      for(const w of mercy.walls)c.fillRect(w.x-w.w/2,w.z-w.d/2,w.w,w.d);
+      for(const [i,name] of levels.entries()){
+        c.fillStyle='#eceddf';
+        c.fillText(name,mercyX-41,landings[i]);
+      }
+      c.fillText('N ↑   SAINT MERCY',mercyX-41,-48);
+      c.fillText('STAIR / RAMP / STAIR',mercyX+42,-4);
+      c.fillStyle='#ffc479';
+      c.fillText('PWR',mercyPower.x,mercyPower.z);
+      c.fillStyle='#8fffe1';
+      c.fillText('MED',mercyMed.x,mercyMed.z);
+    }else if(indoors){
       c.setTransform(15,0,0,15,520,450);
       c.font='bold 1.15px monospace';
       c.textAlign='center';
@@ -82,10 +103,10 @@ export class FieldMap {
       c.fillStyle=color;
       c.fillText(symbol,px,pz+.53);
     };
-    if(indoors)for(const st of stations){
+    if(indoors||ward)for(const st of stations){
       if(st.type!=='wallbuy')pin(st.x,st.z,st.type==='ammo'?'+':'◆','#ff935c');
     }
-    if(!indoors)for(const l of links)pin(l.x-1.21,(l.n+l.s)/2,'!',power.online?'#7affe2':'#ff845f');
+    if(!indoors&&!ward)for(const l of links)pin(l.x-1.21,(l.n+l.s)/2,'!',power.online?'#7affe2':'#ff845f');
     for(const st of stations)if(st.type==='wallbuy')pin(st.x,st.z,'W','#ffd47c');
     for(const c of cases)if(c.items.length)pin(c.x,c.z,'S','#9fffea');
     for(const pu of pickups)pin(pu.pos.x,pu.pos.z,'◆','#80ffd4');
@@ -97,7 +118,7 @@ export class FieldMap {
       c.stroke();
     }
     c.fillStyle='#776858';
-    if(!indoors)for(const b of solids)if(b.minY<1.8)c.fillRect(b.minX,b.minZ,b.maxX-b.minX,b.maxZ-b.minZ);
+    if(!indoors&&!ward)for(const b of solids)if(b.minY<1.8)c.fillRect(b.minX,b.minZ,b.maxX-b.minX,b.maxZ-b.minZ);
     c.fillStyle='#8fffe1';
     c.translate(x,z);
     c.rotate(-yaw);

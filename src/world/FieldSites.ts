@@ -34,6 +34,13 @@ export class FieldSites extends T.Group {
     this.add(box);
     return {x:box.position.x,z:box.position.z,y:box.position.y+.32,lid,tag,stock,items:[] as Supply[]};
   });
+  relocate(points:{x:number;z:number}[],height:(x:number,z:number)=>number){
+    this.cases.forEach((c,i)=>{
+      const {x,z}=points[i];
+      c.x=x;c.z=z;c.y=height(x,z)+.34;
+      c.lid.parent!.position.set(x,c.y-.32,z);
+    });
+  }
   reset(enabled:boolean,rng:()=>number){
     this.visible=enabled;
     for(const c of this.cases){

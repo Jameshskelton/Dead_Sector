@@ -13,7 +13,9 @@ export class LightBudget {
     const distance=this.point.distanceTo(this.eye);
     const reach=node.distance||20;
     const priority=node.intensity/(2+distance*distance)*Math.min(1,reach/(1+distance));
-    node.userData.priority=priority*(node.userData.selected?1.18:1);
+    // Authored emergency fixtures are the visual answer to power loss and must
+    // survive competition with decorative practicals.
+    node.userData.priority=priority*(node.userData.emergency?2.4:1)*(node.userData.selected?1.18:1);
     this.sources.push(node);
   };
 

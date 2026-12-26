@@ -2,7 +2,11 @@
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
-A single-player survival FPS built with Three.js, TypeScript and Vite. Fight through a military research facility or a brightly lit 1960s office. Play in a desktop browser with a keyboard and mouse.
+A single-player survival FPS built with Three.js, TypeScript and Vite. Fight through a military research facility, a brightly lit 1960s office or an abandoned hillside hospital. Play in a desktop browser with a keyboard and mouse.
+
+## Concrete Signal and Saint Mercy
+
+The Outpost now has suspended ward lights, exposed service pipes, tunnel lighting and marked roof edges. Orbit’s six suites have orange transoms and a pneumatic mail loop. Security feeds share the main renderer’s light limit and infected batching. The large reticle setting also extends hit confirmation. Reduce Motion stops airborne drift.
 
 ## Changes in v4.4–4.6
 
@@ -40,12 +44,13 @@ Requires a desktop browser with WebGL2 and a real user gesture (click) to start 
 | --- | --- | --- |
 | Outpost 13 | Operation Dead Sector, Endless, Siege, Nightmare, New Game Plus | A 30-wave campaign, changing weather, breakable cover and a rooftop extraction |
 | Orbit Systems · 1966 | Endless, Siege | Six office suites, permanent power, fluorescent lights and glass shortcuts |
+| Saint Mercy Hospital | Night Intake, New Game Plus | 30 waves across three clinical floors and a rooftop air ambulance pad |
 
 For a first run, choose **Outpost 13 → Operation Dead Sector**. Hold **M** to find the courtyard beacon, then press **F** to activate it. See [campaign orders](#operation-dead-sector) and [controls](#controls).
 
 ## What's new in v4
 
-- **Campaign and checkpoints.** Eight chapters span 30 waves. The game saves between waves and in safe rooms during intermissions. Select **Continue** on the Outpost 13 menu to restore your loadout, supplies, objectives and defenses. **Retry same seed** starts over. Saves stay in the current browser profile and site.
+- **Campaign and checkpoints.** Eight chapters span 30 waves. The game saves between waves and in safe rooms during intermissions. Select **Continue** on the corresponding campaign menu to restore your loadout, supplies, objectives and defenses. **Retry same seed** starts over. Saves stay in the current browser profile and site.
 - **Radio and recordings.** Open the radio log from the pause menu. Search cases in the barracks, hospital ward and virology lab for three recordings. Each adds 75 mission XP. Collect all three to unlock an extra option at extraction.
 - **Final encounter and endings.** Defeat Patient Zero and reach the helipad. Your decision on the roof, early evacuation or death determines which of five endings you see.
 - **New Game Plus.** Finish the full campaign and escape to unlock a tougher run with an M4, 1,200 starting credits and a 1.25× mission multiplier.
@@ -53,9 +58,17 @@ For a first run, choose **Outpost 13 → Operation Dead Sector**. Hold **M** to 
 
 ## Orbit Systems · 1966
 
-Choose **Location → 02 · Orbit Systems / 1966** in the main menu or open the game with `?map=office`. Switching locations reloads the game. The office supports Endless and Siege. Return to Outpost 13 to play the campaign or resume a checkpoint.
+Choose **Location → 02 · Orbit Systems / 1966** in the main menu or open the game with `?map=office`. Switching locations reloads the game. The office supports Endless and Siege. Choose Outpost 13 or Saint Mercy to play a campaign or resume its checkpoint.
 
 Hold **M** for the six-suite floor plan. Orange lines mark breakable glass doors. Shoot, bash or blast a door to open a shortcut. The crash attracts nearby infected, who can also use the new route. Every suite also has an open side entrance. The office stays lit and powered throughout the run. The run seed determines which ashtrays are still smoking.
+
+## Saint Mercy Hospital
+
+Choose **Location → 03 · Saint Mercy Hospital** or open `?map=hospital`. The admissions phone rings at 03:17. The pilot on the line died eighteen years ago.
+
+Press **F** at the admissions desk. Hold **M** to see the next objective. The blue trolley ramp runs up the middle of the building. The amber stairs on each side give the infected two more ways upstairs. Restore power at admissions, find triage on Ward C, and follow the ventilator circuit into surgical isolation. Search the supply cases for three recordings that can change the ending.
+
+At an extraction offer, press **X** to leave or **N** to stay. Reach the air ambulance pad and defend the inner ring for 90 seconds. The timer pauses outside the ring. Stay through wave 30 to face Patient Zero. Saint Mercy has its own checkpoint, ending archive and New Game Plus unlock.
 
 ## Outpost 13 service routes
 
@@ -107,7 +120,11 @@ For comparisons, use the same game version, mode, kit and settings. The seed con
 
 ## Graphics
 
-Signal Lost renders the world to a low-resolution color buffer, then applies a single full-screen pass for five-bit color, dithering, grain, edge distortion, scanlines and a health-sensitive vignette. Text and aiming cues stay at display resolution. Disable Film grain and Analog distortion independently in Settings. Reduced motion disables distortion and freezes grain. Reduced flashes freezes grain and keeps the pickup beacon steady.
+Signal Lost renders the world through neutral tone mapping into a low-resolution color buffer, then applies a single full-screen pass for depth-aware low atmosphere, five-bit color, dithering, grain, edge distortion, scanlines and a health-sensitive vignette. Text and aiming cues stay at display resolution. Disable Film grain and Analog distortion independently in Settings. Reduced motion disables distortion and freezes grain. Reduced flashes freezes grain and keeps the pickup beacon steady.
+
+Surviving the outpost is also a lighting problem. Before the grid is restored, reduced practical light is answered by dark red emergency fixtures at thresholds and by courtyard floodlights shifting into alarm colors. The emergency circuit remains local: it does not tint the HUD or the whole frame. High and Ultra add soft volumetric shafts below those fixtures. See [ART_DIRECTION.md](ART_DIRECTION.md) for the visual rules and target captures.
+
+Analogue security banks in the bunker and Orbit Records mix one live low-resolution camera feed with procedural threat and sector displays. The feed is rendered on a cadence and only while the bank is in view; power state changes the light, static, and OSD. Near-field dust, ground haze, rain, smoke, and drifting embers provide the atmospheric particle layer. Screen-light flicker follows the reduced-flash setting, and both screens and atmospheric particle density scale with the graphics preset.
 
 | Graphics | Target world height | Point light budget | Rain density |
 | --- | ---: | ---: | ---: |
@@ -174,7 +191,15 @@ Each firearm cycles through three original synthesized WAV takes. Listen for the
 
 In Orbit Systems, listen for fluorescent buzz, air ducts, typewriter keys and phones. At Outpost 13, the wreck creaks, pipes rattle and voices carry down corridors. Infected have distinct calls for waking, grabbing and taking damage. Nearby threats get priority over background details.
 
-Headphones give the clearest directional cues. Master controls the entire mix. Music sets the low tension drone, SFX covers combat and the heartbeat, and Atmosphere controls weather, machinery, the wreck and the incoming helicopter. Night mix compresses peaks for quieter play.
+Headphones give the clearest directional cues. Master controls the entire mix. Music controls the adaptive horror score, SFX covers combat and the heartbeat, and Atmosphere controls weather, machinery, the wreck and the incoming helicopter. Night mix compresses peaks for quieter play.
+
+### The Line Is Open
+
+The instrumental score uses four overlapping parts with independent timing. Outpost 13 pairs low bowed strings with resonating metal. Orbit’s electric piano drifts out of tune. Saint Mercy mixes hollow organ tones with ringing glass. The run seed changes the order of the phrases.
+
+As the horde closes in, the harmonies tighten and the distant melody recedes. Power loss and extraction add tension. The bass thins when your injury heartbeat starts, and the music dips under radio calls, gunfire and attacks. Set **Music** to zero to keep the environmental ambience and combat cues alone.
+
+The score synthesizes its instruments locally in `src/systems/Score.ts`. It needs no external audio files.
 
 Run `npm run audio:bank` after editing firearm synthesis to rebuild `public/audio/weapons.wav`. The game uses Web Audio and can synthesize each take locally while the sample bank loads or if decoding fails. Edit cue synthesis in `src/systems/Foley.ts`, room profiles and looping textures in `src/systems/Acoustics.ts`, and routing, voice limits and priorities in `src/systems/Audio.ts`. Run `npm run audio:proof` to create a 15-second stereo effects reel in `artifacts/audio/outpost-13.wav`. It uses illustrative panning and echoes. Check camera tracking, occlusion and the live compressor in play.
 
@@ -275,24 +300,33 @@ Reach the hospital through the north lab exit. Both the garage and southeast dep
 - `src/entities/` — player, weapons, weapon models, zombies
 - `src/systems/` — audio, particles, power-ups
 - `src/ui/` — HUD, menus
+- `src/render/` — low-resolution signal, fog grade, atmosphere, emergency light, security monitors
 - `src/Game.ts` — orchestrator (fixed-timestep sim + decoupled visuals)
 - `src/main.ts` — boot, menus, button wiring
 
-See `GAME_DESIGN.md` for design intent and `DEVELOPMENT.md` for architecture and testing.
+See `ART_DIRECTION.md` for the visual system, `GAME_DESIGN.md` for design intent, and
+`DEVELOPMENT.md` for architecture and testing.
 
 ### Outpost art workflow
+
+Run `npm run art:review` to capture the current in-engine art target views under
+`artifacts/art-review/`. Pass a tag such as `npm run art:review -- before-lighting`
+to keep comparison sets side by side. This harness uses the real fog, lighting,
+materials, post stack and HUD; the offline proofs below deliberately do not.
 
 Use Node 22.2+ for the built-in PNG checksum function. The exported files ship with the game, so a normal build needs no art tools.
 
 The environment ships in two GLBs. The original courtyard lives in `court.glb`. The remaining sectors are generated into `sectors.glb` using the wall openings, prop positions and lane elevations from the game. Each area is batched by surface for frustum culling. Regenerate both after changing the layout.
 
 - `tools/art/sectors.mjs` builds architecture, rooflines and floors with contact shading.
+- `tools/art/brutal.mjs` builds the data-driven structural kit: portal surrounds, wall piers, coffered ceiling bays, breach frames and hero-sector machinery.
 - `tools/art/interiors.mjs` adds room-specific fixtures, equipment and floor markings.
 - `tools/art/outside.mjs` builds the motor pool, perimeter, towers, roof routes, tunnels and service crossings. Transport cabs use the vehicle bases in MapBuilder.
 - Dynamic objects such as destructible crates and breach panels stay in the runtime map. Decorative fixtures share existing cover or remain outside the movement lanes. Add collision explicitly when adding new cover.
 
-1. Edit the local shapes in `tools/art/rescue.mjs` or `tools/art/facades.mjs`. Coordinates are metres, Y points up and the starting view faces negative Z. Each part owns a local transform, material batches and collision proxies. Keep the breach openings in sync with MapData.
-2. Edit the surface recipes in `tools/art/surfaces.mjs`. The apron covers 25 by 21 metres with north at the top. Align contact shadows and scratches whenever moving the wreck. Other maps repeat every 2.6 metres.
-3. Run `npm run art` from the repo root. The generator exports and reloads both GLBs, checks vertex data, writes the PNGs and updates the collision boxes. Keep `public/art/` and `src/world/CourtSolids.json` together. The game applies textures and lights by material name in Courtyard.ts.
-4. Run `npm run art:proof` to inspect the geometry and surface colors under `artifacts/`. The courtyard and rescue views isolate the original assets. Sector views also include base props and walls. These offline previews omit canvas textures, transparent glass, post-processing and live lighting. Use `npm run dev` to judge the result in play.
-5. Run `npm test` and `npm run build`. Check cover, visibility through each breach, the opening objective and both comfort settings in play. Thin details such as rotor blades and cables are decorative. The fuselage, engine, tail, walls and canopies use simplified hit volumes.
+1. Edit the local shapes in `tools/art/rescue.mjs`, `tools/art/facades.mjs` or the shared `tools/art/brutal.mjs` kit. Coordinates are metres, Y points up and the starting view faces negative Z. Each part owns a local transform, material batches and collision proxies. Keep the breach openings in sync with MapData.
+2. Edit sector identities, interior thresholds and door framing in `src/world/MapData.ts` (`SECTORS`, `THRESHOLDS`, `DoorDef.style`), then run the art generator so the concrete shell follows the layout. Do not duplicate doorway coordinates between the level and the kit.
+3. Edit the surface recipes in `tools/art/surfaces.mjs`. The apron covers 25 by 21 metres with north at the top. Align contact shadows and scratches whenever moving the wreck. Other maps repeat every 2.6 metres.
+4. Run `npm run art` from the repo root. The generator exports and reloads both GLBs, checks vertex data, writes the PNGs and updates the collision boxes. Keep `public/art/` and `src/world/CourtSolids.json` together. The game applies textures and lights by material name in Courtyard.ts.
+5. Run `npm run art:proof` to inspect the geometry and surface colors under `artifacts/`. The courtyard and rescue views isolate the original assets. Sector views also include base props and walls. These offline previews omit canvas textures, transparent glass, post-processing and live lighting. Use `npm run dev` to judge the result in play.
+6. Run `npm test` and `npm run build`. Check cover, visibility through each breach, threshold clearance, the opening objective and both comfort settings in play. Thin details such as rotor blades and cables are decorative. The fuselage, engine, tail, walls and canopies use simplified hit volumes.

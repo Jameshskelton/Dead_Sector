@@ -1,4 +1,4 @@
-import { floorAt } from '../world/Elevation';
+import { floorAt, inMercy, mercyX } from '../world/Elevation';
 import * as THREE from 'three';
 import type { InputState } from '../core/Input';
 import type { CollisionWorld } from '../world/Collision';
@@ -249,8 +249,9 @@ export class Player {
     }
 
     // Hard clamp inside perimeter (safety net against tunneling)
-    this.position.x = THREE.MathUtils.clamp(this.position.x, -46, 46);
-    this.position.z = THREE.MathUtils.clamp(this.position.z, -38, 38);
+    const ward=inMercy(prevX);
+    this.position.x = THREE.MathUtils.clamp(this.position.x,ward?mercyX-25.4:-46,ward?mercyX+25.4:46);
+    this.position.z = THREE.MathUtils.clamp(this.position.z,ward?-51.4:-38,ward?39.4:38);
 
     // --- Camera bob ---
     const horizSpeed = Math.hypot(this.vel.x, this.vel.z);

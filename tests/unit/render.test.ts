@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import {it,expect,vi} from 'vitest';
 import {Horde} from '../../src/render/Horde';
 import {RasterBudget,Signal} from '../../src/render/Signal';
+import {Atmosphere} from '../../src/render/Atmosphere';
+import {EmergencyLighting} from '../../src/render/Emergency';
 import {DEFAULT_SETTINGS} from '../../src/core/Settings';
 import {ZombieSystem} from '../../src/entities/Zombies';
 import {firstImpact} from '../../src/entities/WeaponSystem';
@@ -57,10 +59,53 @@ it('uses one world target and one output pass with motion and film options honor
     {...DEFAULT_SETTINGS,reducedMotion:true,filmGrain:false},1/60,1);
   expect(renderer.setRenderTarget.mock.calls).toEqual([[fx.buffer],[null]]);
   expect(renderer.render).toHaveBeenCalledTimes(2);
+  expect(fx.buffer.depthTexture).toBe(fx.depthTexture);
+  expect(fx['uniforms'].sceneDepth.value).toBe(fx.depthTexture);
   expect(fx['uniforms'].distortion.value).toBe(0);
   expect(fx['uniforms'].grain.value).toBe(0);
   expect(fx['uniforms'].tick.value).toBe(0);
   fx.dispose();
+});
+
+it('scales atmospheric detail with the graphics preset and keeps camera-local motes bounded',()=>{
+  const air=new Atmosphere();
+  air.setQuality('low');
+  expect(air.geometry.drawRange.count).toBe(55);
+  expect(air['haze'].geometry.drawRange.count).toBe(10);
+  air.setQuality('ultra');
+  expect(air.geometry.drawRange.count).toBe(320);
+  expect(air['haze'].geometry.drawRange.count).toBe(48);
+  const camera=new THREE.PerspectiveCamera();
+  camera.position.set(400,-20,400);
+  air.update(.016,camera,false,true);
+  const positions=air.geometry.attributes.position;
+  for(let i=0;i<positions.count;i++){
+    expect(Math.abs(positions.getX(i)-camera.position.x)).toBeLessThanOrEqual(17);
+    expect(Math.abs(positions.getZ(i)-camera.position.z)).toBeLessThanOrEqual(17);
+  }
+  const haze=air['haze'].geometry.attributes.position;
+  for(let i=0;i<haze.count;i++){
+    expect(Math.abs(haze.getX(i)-camera.position.x)).toBeLessThanOrEqual(13.5);
+    expect(Math.abs(haze.getZ(i)-camera.position.z)).toBeLessThanOrEqual(13.5);
+  }
+  air.dispose();
+});
+
+it('keeps emergency fixtures out of the standard palette and folds their shafts by preset',()=>{
+  const rig=new EmergencyLighting([{x:0,y:3,z:-2,drop:2.5},{x:4,y:3,z:2,drop:2.5}]);
+  const lights=rig.children.filter((child):child is THREE.PointLight=>child instanceof THREE.PointLight);
+  const shafts=rig.children.filter((child):child is THREE.Mesh=>child instanceof THREE.Mesh&&!(child instanceof THREE.InstancedMesh));
+  expect(lights).toHaveLength(2);
+  expect(lights.every(light=>light.userData.emergency)).toBe(true);
+  expect(shafts).toHaveLength(2);
+  rig.setQuality('low');
+  rig.update(.1,.7,true);
+  expect(shafts.every(shaft=>!shaft.visible)).toBe(true);
+  rig.setQuality('high');
+  rig.update(1,1,false);
+  expect(shafts.every(shaft=>shaft.visible)).toBe(true);
+  expect(lights[0].intensity).toBeGreaterThan(30);
+  expect(rig.children.filter(child=>child instanceof THREE.Sprite)).toHaveLength(2);
 });
 
 import {LightBudget} from '../../src/render/LightBudget';
@@ -81,6 +126,23 @@ it('prioritizes close lights and preserves pre-existing hidden sources',()=>{
   budget.restore();
   expect(lights[0].visible).toBe(false);
   expect(lights.filter(l=>l.visible)).toHaveLength(17);
+});
+
+it('keeps an authored emergency fixture in the bounded light set',()=>{
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera();
+  const lights=Array.from({length:6},()=>{
+    const light=new THREE.PointLight(0xffffff,10,20);
+    scene.add(light);
+    return light;
+  });
+  const emergency=new THREE.PointLight(0xff3b21,10,20);
+  emergency.userData.emergency=true;
+  scene.add(emergency);
+  const budget=new LightBudget();
+  budget.prepare(scene,camera,'low');
+  expect(lights.filter(light=>light.visible).length).toBe(3);
+  expect(emergency.visible).toBe(true);
+  budget.restore();
 });
 
 it('frames the title subject on the right at desktop aspect ratios',()=>{

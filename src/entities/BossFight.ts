@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Zombie, ZombieCallbacks } from './Zombies';
 import type { CollisionWorld } from '../world/Collision';
-import { floorAt } from '../world/Elevation';
+import { floorAt,inMercy } from '../world/Elevation';
 import { bosses, patientZero, type BossSpec } from '../systems/Bosses';
 
 const cube = new THREE.BoxGeometry();
@@ -152,7 +152,7 @@ export class BossFight {
         const angle=z.yaw+(n.id===-1?1:-1)*(1+i*0.34);
         const dx=2.6*Math.sin(angle),dz=2.6*Math.cos(angle);
         const x=z.pos.x+dx,zz=z.pos.z+dz;
-        if (Math.abs(x)>45 || Math.abs(zz)>37 || Math.abs(floorAt(x,zz)-z.pos.y)>0.5) continue;
+        if ((!inMercy(x)&&(Math.abs(x)>45 || Math.abs(zz)>37)) || Math.abs(floorAt(x,zz)-z.pos.y)>0.5) continue;
         if (!world.clearSegment(z.pos.x,z.pos.y+0.5,z.pos.z,dx,0,dz)) continue;
         const resolved=world.resolve(x,z.pos.y,zz,0.65,1,x,zz);
         if (resolved.x!==x || resolved.z!==zz) continue;
@@ -219,7 +219,7 @@ export class BossFight {
       events.onSmash?.(next,1.05,350);
       const resolved=world.resolve(next.x,next.y,next.z,0.45,1.7,z.pos.x,z.pos.z);
       const impact=Math.hypot(resolved.x-next.x,resolved.z-next.z)>0.001 ||
-        Math.abs(next.x)>54 || Math.abs(next.z)>46;
+        (!inMercy(next.x)&&(Math.abs(next.x)>54 || Math.abs(next.z)>46));
       if (!impact) {
         z.pos.copy(next);
         z.pos.y=floorAt(next.x,next.z);

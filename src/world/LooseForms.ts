@@ -32,11 +32,11 @@ export class LooseForms extends T.InstancedMesh<T.PlaneGeometry,T.MeshLambertMat
     this.count=0;
     this.instanceMatrix.setUsage(T.DynamicDrawUsage);
   }
-  reset(seed:number,office:boolean){
+  reset(seed:number,office:boolean,ward=false){
     this.office=office;
     this.count=this.awake=0;
     const rand=randomStream(seed^0xF041);
-    const centers=office?[[0,2],[-20,-10],[20,10],[0,-10],[-20,11],[20,-11],[0,10],[14,0]]:
+    const centers=ward?[[128,32],[111,29],[146,33]]:office?[[0,2],[-20,-10],[20,10],[0,-10],[-20,11],[20,-11],[0,10],[14,0]]:
       [[0,0],[5,-5],[0,-20],[-25,0],[25,0],[25,-23],[0,19],[-26,18]];
     for(const [cx,cz] of centers)for(let n=0;n<(office?10:6);n++){
       const x=cx+(rand()-.5)*7,z=cz+(rand()-.5)*6;

@@ -38,6 +38,11 @@ export class ContactShadows extends T.InstancedMesh<T.PlaneGeometry,T.MeshBasicM
       this.stamp.scale.set(1.17*size,1,(prone?2.4:.94)*size);
       this.stamp.rotation.set(0,z.yaw,0);
       this.stamp.quaternion.premultiply(this.slope.setFromAxisAngle(this.axis,Math.atan(grade)));
+      if(!office){
+        const dz=(floorAt(x,depth+.18)-floorAt(x,depth-.18))/.36;
+        if(dz)this.stamp.quaternion.premultiply(this.slope.setFromAxisAngle(this.axis.set(1,0,0),-Math.atan(dz)));
+        this.axis.set(0,0,1);
+      }
       this.stamp.updateMatrix();
       this.setMatrixAt(this.count++,this.stamp.matrix);
       if(this.count===160)break;

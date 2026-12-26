@@ -424,3 +424,25 @@ body:not(.large-reticle) #crosshair.aimed { opacity: 0; }
 }
 .contrast-hud #hud-health-fill { background:#71f0d3; }
 .contrast-hud #hud-health-wrap.critical #hud-health-fill { background:#ffae46; }
+
+/* Sight picture stays clear through hit confirmation, including ADS. */
+#hitmarker { filter:drop-shadow(0 1px 2px #000) drop-shadow(0 0 1px #000); }
+#hitmarker::before, #hitmarker::after {
+  background:linear-gradient(currentColor 30%,transparent 30% 70%,currentColor 70%);
+  color:#fffcdf;
+}
+#hitmarker.headshot::before, #hitmarker.headshot::after {
+  color:#ff6954;
+  background:linear-gradient(currentColor 30%,transparent 30% 70%,currentColor 70%);
+  width:4px;
+  height:100%;
+}
+#hitmarker.headshot::after { width:100%; height:4px; }
+.large-reticle #hitmarker { width:36px; height:36px; }
+#ammo-status:not(:empty), #grid-status { background:#081011da; padding:3px 6px; text-shadow:0 1px #000; }
+#ammo-status.empty { color:#fff; border-left:4px double #ff845f; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline:3px solid #ffda86; outline-offset:3px; }
+.dim-flashes #hitmarker { animation:none !important; transition:none !important; }
+@media (prefers-reduced-motion:reduce) {
+  #hud *, button, .menu * { animation:none !important; transition:none !important; }
+}

@@ -7,6 +7,25 @@ function laneArt(l){
   const x=(l.right+l.left)/2,z=(l.south+l.north)/2;
   const len=l.right-l.left-14;
   deck(x-len/2,x+len/2,l.north,l.south,.012,0x898d89,'tread',(_,v)=>Math.min(1,.3+Math.min(l.south-v,v-l.north)));
+  // Emergency spill strips at the edge of the service channels and roof decks.
+  for(const side of sides){
+    const v=z+side*1.44;
+    for(let j=-3;j<=3;j++){
+      box(black,x+j, .034,v,.94,.034,.148,[],'zinc');
+      box(tunnel?mint:gold,x+j,.056,v,.59,.01,.048,[],'lamp');
+    }
+    if(tunnel&&side===1)for(const u of [x-3,x,x+3]){
+      box(iron,u,2.94,z,.19,.23,3.21,[],'zinc');
+      box(black,u,2.8,z,.26,.09,1.28,[],'zinc');
+      box(mint,u,2.745,z,.18,.025,1.15,[],'lamp');
+    }
+  }
+  if(!tunnel){
+    const markerZ=east?25.1:-31.56;
+    box(iron,x,1.08,markerZ-.18,.095,2.16,.095,[],'zinc');
+    box(black,x,2.14,markerZ-.14,.56,.38,.12,[],'zinc');
+    box(iron,x,.08,markerZ-.18,.37,.16,.34,[],'zinc');
+  }
   if(tunnel){
     for(const side of sides){
       const v=z+side*1.664;

@@ -1,4 +1,4 @@
-import { floorAt, lanes, ramp } from './Elevation';
+import { floorAt, inMercy, lanes, ramp } from './Elevation';
 /**
  * Collision world: static AABB walls (from MapData) + dynamic barricades + closed doors.
  * Uses a spatial hash grid for O(1) queries. Supports vertical extents (lintels).
@@ -147,6 +147,16 @@ export class CollisionWorld {
   // Short pursuit and attack segments query the spatial grid once, rather
   // than allocating a new candidate list at every step along a ray.
   clearSegment(x:number,y:number,z:number,dx:number,dy:number,dz:number, ignoreBreakable=false): boolean {
+    // Each hospital grade is linear between these seams. Check sight lines
+    // where they cross the landings so infected cannot see through the deck.
+    if(inMercy(x)&&dz){
+      for(const seam of hospitalSeams){
+        const t=(seam-z)/dz;
+        if(t<=0||t>=1)continue;
+        const clearance=y+dy*t-floorAt(x+dx*t,seam);
+        if(clearance<0 || clearance>3.89)return false;
+      }
+    }
     const minX = Math.min(x,x+dx), maxX = Math.max(x,x+dx);
     const minZ = Math.min(z,z+dz), maxZ = Math.max(z,z+dz);
     const intersects = (b:AABB) => {
@@ -205,13 +215,16 @@ export class CollisionWorld {
     for(const roof of tunnelRoofs) test(roof);
     for(let t=0;;t=Math.min(t+0.1,dist)){
       const x=origin.x+dir.x*t,z=origin.z+dir.z*t;
-      if(origin.y+dir.y*t<floorAt(x,z)) return {dist:t,normal:{x:0,y:1,z:0}};
+      const clearance=origin.y+dir.y*t-floorAt(x,z);
+      if(inMercy(x)&&z>-32&&clearance>3.89)return {dist:t,normal:{x:0,y:-1,z:0}};
+      if(clearance<0) return {dist:t,normal:{x:0,y:1,z:0}};
       if(t>=dist) break;
     }
     return {dist,normal,id,material,thickness};
   }
 }
 
+const hospitalSeams=[24,16,0,-8,-24,-32];
 const tunnelRoofs=lanes.filter(l=>l.height<0).map(l=>({
   minX:l.left+ramp,maxX:l.right-ramp,minZ:l.north,maxZ:l.south,minY:-0.12,maxY:0.16,
 }));

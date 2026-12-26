@@ -90,6 +90,7 @@ export class HUD {
   private damageDirections = $('damage-directions');
   private reviveBanner = $('revive-banner');
   private debugOverlay = $('debug-overlay');
+  largeReticle=false;
   private hitmarkerTimer = 0;
   private bannerTimer = 0;
   private vignetteTimer = 0;
@@ -155,6 +156,7 @@ export class HUD {
     write(this.ammoRes,String(snap?.reserve ?? 0));
     const low=!!snap && snap.magMax>0 && snap.mag<=Math.ceil(snap.magMax*0.2);
     this.ammoEl.classList.toggle('low',low);
+    this.ammoStatus.classList.toggle('empty',!!snap&&!snap.mag&&!snap.reserve&&!snap.reloading);
     write(this.ammoStatus,snap?.reloading?'RELOADING':low ?
       (snap.reserve?'[R] RELOAD':snap.mag?'LAST ROUNDS':'EMPTY · SWITCH WEAPON'):'');
   }
@@ -225,7 +227,7 @@ export class HUD {
   showHitmarker(isHead: boolean): void {
     this.hitmarker.classList.toggle('headshot', isHead);
     this.hitmarker.classList.add('show');
-    this.hitmarkerTimer = 0.15;
+    this.hitmarkerTimer = this.largeReticle ? .24 : .15;
   }
 
   showKillfeed(text: string, color: string): void {

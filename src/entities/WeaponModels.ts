@@ -283,6 +283,7 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
       if (optic === 'notch') {
         for (const side of [-1,1]) {
           part(sight,dark,side*.015,-.014,0,.015,.028,.019);
+          part(sight,paint,side*.009,-.012,.01,.0016,.009,.002);
           part(sight,paint,side*.013,-.004,.01,.004,.004,.002);
         }
       } else {
@@ -308,9 +309,14 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
           for(let i=1;i<=4;i++) part(front,ink,0,side*i*.01,0,.006,.001,.001);
         }
       }
-      const dot = new THREE.Mesh(new THREE.CircleGeometry(scoped?.00085:.00165,16),luminous);
+      const dotRadius=scoped?.00085:.00165;
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(dotRadius,16),luminous);
       dot.name = 'aim-dot';
-      front.add(dot);
+      // A dark bezel keeps the emitter legible against overexposed surfaces.
+      const bezel=new THREE.Mesh(new THREE.RingGeometry(dotRadius*.98,dotRadius*1.52,16),
+        new THREE.MeshBasicMaterial({color:0x180f0d,toneMapped:false}));
+      bezel.position.z=-.0001;
+      front.add(bezel,dot);
     }
   }
   if (kind === 'pistol') {

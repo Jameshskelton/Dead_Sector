@@ -8,6 +8,9 @@ import { LightBudget } from './render/LightBudget';
 import { TitleShot } from './render/TitleShot';
 import { Horde } from './render/Horde';
 import { Signal } from './render/Signal';
+import { Atmosphere } from './render/Atmosphere';
+import { EmergencyLighting, type EmergencySpot } from './render/Emergency';
+import { MonitorBank, OUTPOST_MONITOR_BANK, OFFICE_MONITOR_BANK } from './render/Monitors';
 import { Defenses, plans } from './systems/Defenses';
 import { GameSession, type GameMode } from './core/GameSession';
 export type {GameMode} from './core/GameSession';
@@ -19,7 +22,7 @@ import {Radio, CHAPTER_LINES, type Speaker} from './systems/Radio';
 import {HorrorDirector} from './systems/HorrorEvents';
 import {rankScore} from './systems/Stats';
 import {CampaignSave} from './core/CampaignSave';
-import { Operation,pad,chapters,chapter,objectives,recordings } from './systems/Operation';
+import { Operation,pad,chapters,chapter,recordings as outpostTapes } from './systems/Operation';
 import { MissionMarkers } from './world/MissionMarkers';
 import { Destruction, distanceToBox } from './world/Destruction';
 import { UpgradePanel, type Choice } from './ui/UpgradePanel';
@@ -27,7 +30,7 @@ import { Career, kits, skills, attachments, branches, type Skill, type Attachmen
 import { spreadImpact } from './systems/BranchEffects';
 import type { Shot } from './entities/WeaponSystem';
 import { briefing, type Situation } from './systems/Director';
-import { PowerGrid, hospital, generator } from './systems/PowerGrid';
+import { PowerGrid, hospital as outpostMed, generator as outpostGenerator } from './systems/PowerGrid';
 import { FieldMap } from './ui/FieldMap';
 import { floorAt } from './world/Elevation';
 import {dormantSite} from './world/DormantSite';
@@ -40,6 +43,8 @@ import { saveScore } from './core/Settings';
 import { InputState } from './core/Input';
 import { links, OUTPOST_13, type BarricadeDef, type DoorDef, type StationDef } from './world/MapData';
 import { CollisionWorld, aabbFromWall, aabbFromDoor, aabbFromBarricade, type DynamicBox } from './world/Collision';
+import {mercy,mercyCases,mercyPad,mercyMed,mercyPower,mercyChapters,mercyTapes} from './world/MercyData';
+import {buildMercy} from './world/Mercy';
 import {office} from './world/OfficeData';
 import {buildOffice} from './world/Office';
 import {OfficeEffects} from './world/OfficeEffects';
@@ -61,6 +66,34 @@ export type GamePhase = 'choosing' | 'menu' | 'playing' | 'paused' | 'gameover';
 const INTERMISSION = 12;
 const BARREL_ID_BASE = 1_000_000;
 const FLOW_RECOMPUTE_INTERVAL = 0.5;
+
+// Red circuits sit above thresholds rather than on every wall. They are the
+// visual answer to power loss, not a second ambient palette.
+const OUTPOST_EMERGENCY: EmergencySpot[] = [
+  {x:-16.45,y:3,z:0,rot:-Math.PI/2},
+  {x:16.45,y:3,z:0,rot:Math.PI/2},
+  {x:0,y:2.98,z:-20.65},
+  {x:-19,y:-.64,z:35,drop:2.32},
+  {x:19,y:-.64,z:35,drop:2.32},
+  {x:-29,y:5.64,z:-31.56,drop:1.85},
+  {x:29,y:5.64,z:25.1,drop:1.85},
+  { x: 0, y: 3.24, z: -9.54, rot: 0, drop: 2.7 },
+  { x: 0, y: 3.24, z: 9.54, rot: Math.PI, drop: 2.7 },
+  { x: -12.04, y: 3.24, z: 0, rot: Math.PI / 2, drop: 2.7 },
+  { x: 12.04, y: 3.24, z: 0, rot: -Math.PI / 2, drop: 2.7 },
+  { x: 0, y: 2.95, z: 12.08, rot: Math.PI, drop: 2.35 },
+  { x: -22.2, y: 3.02, z: 14.22, rot: Math.PI / 2, drop: 2.35 },
+  { x: 22, y: 3.02, z: -12.12, rot: Math.PI, drop: 2.35 },
+  { x: 0, y: 2.98, z: 19.2, rot: 0, drop: 2.25 },
+];
+
+const OFFICE_EMERGENCY: EmergencySpot[] = [
+  ...office.walls.filter(w=>w.breach).map(w=>({x:w.x,y:3.035,z:w.z-Math.sign(w.z)*.33,rot:w.z>0?Math.PI:0})) ,
+  { x: -18, y: 3.94, z: 0, rot: 0, drop: 3.3 },
+  { x: 18, y: 3.94, z: 0, rot: Math.PI, drop: 3.3 },
+  { x: 0, y: 3.94, z: -10.5, rot: 0, drop: 3.3 },
+  { x: 0, y: 3.94, z: 10.5, rot: Math.PI, drop: 3.3 },
+];
 
 interface BarricadeState {
   id:string;
@@ -114,6 +147,11 @@ export class Game {
   private lights=new LightBudget();
   private titleShot=new TitleShot();
   private horde=new Horde();
+  private air=new Atmosphere();
+  private emergency!: EmergencyLighting;
+  private monitors!: MonitorBank;
+  private monitorLive=false;
+  private reviewEmergency: number | null = null;
   readonly signal=new Signal();
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
@@ -140,7 +178,10 @@ export class Game {
   private canvas: HTMLCanvasElement;
   private builtMap: BuiltMap | null = null;
   private grid = new PowerGrid();
-  readonly campaign=new CampaignSave();
+  readonly campaign:CampaignSave;
+  private get ward(){return this.location==='hospital';}
+  private get map(){return this.ward?mercy:this.officeFX?office:OUTPOST_13;}
+  private get story(){return this.ward?mercyChapters:chapters;}
   private attempt='';
   private paid=0;
   get plus(){return this.session.plus;}
@@ -151,7 +192,7 @@ export class Game {
   get wave(){return this.session.wave;}
   set wave(value:number){this.session.wave=value;}
   private defenses=new Defenses();
-  private markers = new MissionMarkers();
+  private markers:MissionMarkers;
   private missionHud = document.getElementById('mission')!;
   private transmission=new Transmission();
   private sites=new FieldSites();
@@ -168,6 +209,7 @@ export class Game {
   private forms:LooseForms;
   private brass: Brass;
   private moon: THREE.DirectionalLight | null = null;
+  private emergencyHue = new THREE.Color(0xff3b21);
   collision: CollisionWorld;
   nav: NavigationGrid;
   player: Player;
@@ -217,7 +259,13 @@ export class Game {
   private crateTimer = 0;
 
   readonly officeFX?:OfficeEffects;
-  constructor(canvas: HTMLCanvasElement, callbacks: GameCallbacks,readonly location:'outpost'|'office'='outpost') {
+  constructor(canvas: HTMLCanvasElement, callbacks: GameCallbacks,readonly location:'outpost'|'office'|'hospital'='outpost') {
+    this.campaign=new CampaignSave(this.ward);
+    this.markers=new MissionMarkers(this.ward?mercyPad:pad);
+    if(this.ward){
+      this.alarms=[];
+      this.sites.relocate(mercyCases,floorAt);
+    }
     if(location==='office'){
       this.officeFX=new OfficeEffects();
       this.alarms=[];
@@ -236,14 +284,17 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, profile.pixelRatio));
     this.renderer.shadowMap.enabled = profile.shadowsEnabled;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1;
 
     this.scene = new THREE.Scene();
-    this.scene.add(this.contacts,this.markers,this.defenses,this.horde,this.titleShot);
+    this.scene.add(this.contacts,this.markers,this.defenses,this.horde,this.titleShot,this.air);
     this.hud = new HUD();
     this.collision = new CollisionWorld();
     this.forms=new LooseForms(this.collision);
     this.scene.add(this.forms);
-    const bounds=(this.officeFX?office:OUTPOST_13).perimeter;
+    const bounds=this.map.perimeter;
     this.nav=new NavigationGrid(bounds.minX-10,bounds.minZ-10,bounds.maxX+10,bounds.maxZ+10);
     this.player = new Player(window.innerWidth / window.innerHeight, this.settings.fov);
     this.player.camera.userData.baseFov = this.settings.fov;
@@ -357,23 +408,46 @@ export class Game {
   private updateCourt?: Awaited<ReturnType<typeof loadCourtyard>>;
 
   async loadCourtyard(){
-    if(this.officeFX)return;
+    if(this.officeFX||this.ward)return;
     this.updateCourt=await loadCourtyard(this.scene);
   }
 
   private buildWorld(): void {
-    const map = this.officeFX?office:OUTPOST_13;
+    const map=this.map;
     this.scene.add(this.transmission.figure.root,this.sites,...this.alarms.map(a=>a.button));
-    this.builtMap = this.officeFX?buildOffice(this.scene,this.officeFX):buildMap(this.scene,map);
+    this.builtMap = this.ward?buildMercy(this.scene):this.officeFX?buildOffice(this.scene,this.officeFX):buildMap(this.scene,map);
+    this.emergency = new EmergencyLighting(this.ward ?
+      [32,8,-16].flatMap((z,i)=>[-1,1].map(s=>({x:128+s*8,y:4*i+2.86,z:z+3.34,drop:2.4}))) : this.officeFX ? OFFICE_EMERGENCY : OUTPOST_EMERGENCY);
+    this.scene.add(this.emergency);
+    this.emergency.setQuality(this.settings.graphics);
+    this.monitors = new MonitorBank(this.ward ? {
+      x:128,z:39.45,variant:'outpost',room:'ADMISSIONS',startTime:'03:17:00',
+      feeds:[
+        {label:'WARD C',position:[128,7,14],target:[128,5,5]},
+        {label:'THEATRE',position:[120,11,-10],target:[120,9,-17]},
+        {label:'EVAC',position:[141,16,-48],target:[128,12,-42]}
+      ]
+    } : this.officeFX ? OFFICE_MONITOR_BANK : OUTPOST_MONITOR_BANK);
+    this.scene.add(this.monitors,this.monitors.cameraRig);
+    this.monitors.setQuality(this.settings.graphics);
+    this.collision.addStatic(this.monitors.bounds);
+    this.nav.markSolid(this.monitors.bounds);
+    this.air.setQuality(this.settings.graphics);
     if(this.officeFX)this.scene.background=new THREE.Color(0xffedd2);
 
-    // Base night lighting: cool hemisphere fill + directional moonlight w/ shadows.
-    const hemi = new THREE.HemisphereLight(0x33415c, 0x161c16, 2.2);
+    // Base night lighting: a low cold fill and one directional key. Practicals
+    // and the emergency circuit do the readable lighting work.
+    const hemi = new THREE.HemisphereLight(0x33415c, 0x161c16, .72);
     this.scene.add(hemi);
-    const amb = this.officeFX?new THREE.AmbientLight(0xfff4e0,.67):new THREE.AmbientLight(0x2a3242, 0.6);
+    const amb = this.officeFX?new THREE.AmbientLight(0xfff4e0,.22):new THREE.AmbientLight(0x26303a, .1);
     this.scene.add(amb);
-    const moon = new THREE.DirectionalLight(0x9fb6d9, 2.6);
+    const moon = new THREE.DirectionalLight(0x9fb6d9, 1.5);
     moon.position.set(-38, 55, 24);
+    if(this.ward){
+      moon.target.position.set(mercyPad.x,5,-6);
+      moon.position.add(moon.target.position);
+      this.scene.add(moon.target);
+    }
     moon.castShadow = true;
     moon.shadow.camera.left = -60;
     moon.shadow.camera.right = 60;
@@ -406,7 +480,7 @@ export class Game {
         continue;
       }
       this.collision.addStatic({...aabbFromWall(w),material:w.mat==='metal'?'metal':'masonry'});
-      if ((w.y ?? 0) < 2) this.nav.markSolid(aabbFromWall(w));
+      if (this.ward || (w.y ?? 0) < 2) this.nav.markSolid(aabbFromWall(w));
     }
     for (const d of map.doors) {
       const box = aabbFromDoor(d);
@@ -429,6 +503,10 @@ export class Game {
       const hx = c * p.hx + s * p.hz;
       const hz = s * p.hx + c * p.hz;
       const box = { minX: p.x - hx, maxX: p.x + hx, minZ: p.z - hz, maxZ: p.z + hz, minY: 0, maxY: p.top ?? 3 };
+      if(this.ward){
+        box.minY=floorAt(p.x,p.z);
+        box.maxY+=box.minY;
+      }
       if (p.cover) {
         const id='cover_'+this.movable.length;
         this.destruction.add(id,{...box,material:p.wood?'wood':'masonry'},p.cover,p.hx<1 ? 100 : 180);
@@ -447,7 +525,7 @@ export class Game {
         this.nav.markSolid(box);
       }
     }
-    if(!this.officeFX)for(const box of solids){
+    if(!this.ward&&!this.officeFX)for(const box of solids){
       this.collision.addStatic(box);
       if(box.minY<1.8)this.nav.markSolid(box);
       if(box.minY>2.9)this.builtMap.roofs.push([box.minX,box.minZ,box.maxX,box.maxZ]);
@@ -511,6 +589,9 @@ export class Game {
     this.particles.setLimit(p.maxParticles);
     this.particles.setDecalCap(p.bloodDecalCap);
     this.zombies.setAnimDistance(p.zombieAnimDistance);
+    this.emergency?.setQuality(this.settings.graphics);
+    this.monitors?.setQuality(this.settings.graphics);
+    this.air.setQuality(this.settings.graphics);
     this.hud.setDebugVisible(this.debugEnabled);
     this.signal.resize(window.innerWidth,window.innerHeight,this.settings.graphics);
     this.appliedGraphics=this.settings.graphics;
@@ -527,6 +608,7 @@ export class Game {
     document.body.classList.toggle('grain',filmGrain);
     document.body.classList.toggle('steady',reducedMotion);
     document.body.classList.toggle('dim-flashes',reducedFlashes);
+    this.hud.largeReticle=largeReticle;
     document.body.classList.toggle('large-reticle',largeReticle);
   }
 
@@ -583,13 +665,53 @@ export class Game {
     return { children: this.scene.children.length, lights };
   }
 
+  /** QA: place the camera for deterministic art-review captures. */
+  debugReview(pose: {
+    x?:number; z?:number; yaw?:number; pitch?:number;
+    emergency?:number|null; health?:number; power?:boolean;
+    infected?:Array<{kind?:string;x:number;z:number;yaw?:number}>;
+  } = {}): void {
+    if(this.phase!=='playing')return;
+    const x=pose.x??0,z=pose.z??0;
+    this.zombies.clearAll();
+    this.spawnBudget=0;
+    this.waveActive=false;
+    this.waveTimer=60;
+    this.debugInvuln=true;
+    if(pose.power!==undefined){
+      this.grid.online=pose.power;
+      this.setGridLighting();
+    }
+    for(const a of this.alarms)a.remaining=0;
+    this.player.position.set(x,floorAt(x,z),z);
+    this.player.vel.set(0,0,0);
+    this.player.yaw=pose.yaw??0;
+    this.player.pitch=pose.pitch??0;
+    this.player.grounded=true;
+    this.player.health=this.player.maxHealth*(pose.health??1);
+    this.reviewEmergency=pose.emergency??null;
+    for(const entry of pose.infected??[]){
+      const actor=this.zombies.spawn(entry.kind??'shambler',entry.x,entry.z);
+      if(actor&&entry.yaw!==undefined)actor.yaw=entry.yaw;
+    }
+    this.hud.setPrompt(null);
+    this.hud.showGrab(null);
+  }
+
+  /** QA: force a lighting state without changing the run economy. */
+  debugSetEmergency(value:number|null):void {
+    this.reviewEmergency=value;
+  }
+
   // --- Lifecycle ---------------------------------------------------------------
 
   start(mode:GameMode='operation',seed=freshSeed(this.runSeed),plus=false): void {
+    if(this.ward)mode='operation';
     if(this.officeFX&&mode!=='siege')mode='endless';
     this.attempt=Date.now()+'-'+Math.random();
     this.paid=0;
     this.session=new GameSession(mode,seed,plus&&mode==='operation'&&this.campaign.unlocked,this.settings.difficulty,this.settings.modifiers as import('./systems/Modifiers').ModifierId[]);
+    if(this.operation)this.operation.mercy=this.ward;
     if (this.session.modifiers.includes('blackout')) this.audio.setVolumes(this.settings.masterVolume,this.settings.musicVolume,this.settings.sfxVolume,this.settings.ambienceVolume,true);
     if (this.session.modifiers.includes('realism')) this.missionHud.style.display='none'; else this.missionHud.style.display='';
     this.horror.reset();
@@ -598,6 +720,7 @@ export class Game {
     this.packStatus.textContent='';
     this.player.wounded=false;
     this.profiler=new FrameProfiler();
+    this.safeRoomFlag=false;
     this.time=this.flowTimer=0;
     this.debugInvuln=false;
     const campaign=mode==='operation';
@@ -606,7 +729,7 @@ export class Game {
     this.markers.track();
     this.missionHud.textContent='';
     this.audio.stop();
-    this.audio.init();
+    this.audio.init(this.location,this.runSeed);
     this.stepDistance=0;
     this.resetRun();
     if(this.plus){
@@ -631,6 +754,11 @@ export class Game {
   }
 
   private rollLayout(){
+    if(this.ward){
+      this.stations=mercy.stations;
+      this.refreshGeometry();
+      return;
+    }
     const random=this.session.random.layout;
     if(this.officeFX){
       this.officeFX.reset(this.runSeed);
@@ -677,6 +805,7 @@ export class Game {
       this.grid.tripWave=Infinity;
     }
     for(const a of this.alarms)a.cooldown=a.remaining=a.pulse=0;
+    this.reviewEmergency=null;
     this.setGridLighting();
     this.storm.reset();
     this.brass.reset();
@@ -693,7 +822,7 @@ export class Game {
     this.spawnTimer = 0;
     this.crateTimer = 0;
 
-    const entry=(this.officeFX?office:OUTPOST_13).playerStart;
+    const entry=this.map.playerStart;
     this.player.reset(entry.x,entry.z,entry.yaw);
     this.player.setMaxHealth(this.mode==='nightmare'?65:100);
     this.player.health=this.player.maxHealth;
@@ -743,7 +872,7 @@ export class Game {
       }
     }
     this.rollLayout();
-    this.forms.reset(this.runSeed,!!this.officeFX);
+    this.forms.reset(this.runSeed,!!this.officeFX,this.ward);
 
     this.hud.clearCaption();
     this.hud.setPerks([]);
@@ -826,6 +955,7 @@ export class Game {
     this.kills=s.kills;
     this.headshots=s.headshots;
     Object.assign(this.operation!,s.op);
+    this.operation!.mercy=this.ward;
     Object.assign(this.session.pack!,s.pack);
     Object.assign(this.grid,s.grid);
     this.setGridLighting();
@@ -865,7 +995,7 @@ export class Game {
     this.refreshGeometry();
     for(const [name,value] of s.random)this.session.random[name as keyof typeof this.session.random].restore(value);
     this.hud.setWave(s.wave);
-    this.hud.showWaveBanner('CHECKPOINT · '+s.wave,chapters[chapter(s.wave)][0]);
+    this.hud.showWaveBanner('CHECKPOINT · '+s.wave,this.story[chapter(s.wave)][0]);
     return true;
   }
 
@@ -943,6 +1073,26 @@ export class Game {
       this.titleShot.visible=menu;
       this.player.camera.visible=!menu;
       const camera=menu?this.titleShot.frame(this.player.camera.aspect,this.settings.reducedMotion?0:frameDt):this.player.camera;
+      if(menu&&this.ward){
+        this.titleShot.position.x+=128;
+        this.titleShot.position.z+=30;
+        camera.position.set(128,1.61,37);
+      }
+      this.air.position.y=this.ward?floorAt(camera.position.x,camera.position.z):0;
+      if(menu||playing)this.air.update(this.settings.reducedMotion?0:frameDt,camera,
+        !!this.officeFX||(this.ward&&camera.position.z>-32),true);
+      if(playing&&this.monitorLive)
+        this.monitors.renderFeed(this.renderer,this.scene,this.player.camera,[this.air,this.contacts],feed=>{
+          // Batch only actors in this lens and use the same light count as the main pass.
+          try{
+            this.horde.prepare(this.zombies.actors,feed);
+            this.lights.prepare(this.scene,feed,this.settings.graphics);
+            this.renderer.render(this.scene,feed);
+          }finally{
+            this.lights.restore();
+            this.horde.restore();
+          }
+        });
       this.contacts.refresh(this.zombies.actors,camera,!!this.officeFX);
       this.horde.prepare(this.zombies.actors,camera);
       try {
@@ -977,6 +1127,25 @@ export class Game {
     this.updateCourt?.(activeDt,this.settings.reducedMotion,this.settings.reducedFlashes,blackout,this.grid.online);
     this.storm.update(activeDt, this.wave);
     this.officeFX?.update(this.phase==='menu'?dt:activeDt,this.settings.reducedMotion);
+    const boss=this.zombies.fight.status;
+    const alarm=this.alarms.some(a=>a.remaining>0) ? .35 : 0;
+    const emergency=this.reviewEmergency??Math.max(
+      this.grid.online ? .08 : .58,
+      blackout*.9,
+      boss ? .34 : 0,
+      alarm,
+    );
+    this.emergency.update(this.phase==='menu'?dt:activeDt,emergency,this.settings.reducedFlashes);
+    this.monitorLive=this.monitors.update(activeDt,{
+      active:this.phase==='playing',
+      powered:this.grid.online,
+      blackout,
+      emergency,
+      wave:this.wave,
+      enemies:this.zombies.activeCount,
+      elapsed:this.session.elapsed,
+      reducedFlashes:this.settings.reducedFlashes,
+    },this.player.camera);
     const beacon=this.builtMap!.expansion.beacon;
     const pickup=this.operation?.extraction;
     beacon.intensity=pickup==='approach'||pickup==='assault'?
@@ -985,19 +1154,22 @@ export class Game {
     if (!this.officeFX && this.director.encounter === 'Whiteout' && this.scene.fog instanceof THREE.FogExp2)
       this.scene.fog.density += weather * 0.044;
     this.fieldMap.update(this.player.x,this.player.z,this.player.yaw,this.grid,
-      this.phase === 'playing' && this.input.isDown('KeyM'), id => this.collision.dynamicBox(id)?.active ?? false,this.operation?.target(this.wave),this.stations,this.powerups.pickups,this.sites.cases,!!this.officeFX);
+      this.phase === 'playing' && this.input.isDown('KeyM'), id => this.collision.dynamicBox(id)?.active ?? false,this.operation?.target(this.wave),this.stations,this.powerups.pickups,this.sites.cases,!!this.officeFX,this.ward);
     this.destruction.update(activeDt);
     this.brass.update(activeDt);
     this.forms.update(activeDt);
     this.time += activeDt;
     // Flicker lights
     for (const fl of this.builtMap!.flickerLights) {
+      const baseColor=fl.light.userData.baseColor as THREE.Color|undefined;
+      if(baseColor&&fl.light.userData.floodlight)
+        fl.light.color.copy(baseColor).lerp(this.emergencyHue,emergency*.86);
       const base = this.flickerBase.get(fl.light.uuid) ?? fl.baseIntensity;
       const flick = fl.min + (base - fl.min) * (0.75 + 0.25 * Math.sin(this.time * fl.speed + fl.phase));
       const fault = fl.speed > 0 && Math.sin(this.time * 0.91 + fl.phase) > 0.97;
       const indoor = fl.light.position.y < 3.6;
-      fl.light.intensity = indoor && this.grid.online ? base * 1.9 :
-        (this.settings.reducedFlashes ? base : fault ? base * 0.12 : flick) * (indoor ? 0.42 : 1);
+      fl.light.intensity = indoor && this.grid.online ? base * 1.35 :
+        (this.settings.reducedFlashes ? base : fault ? base * 0.16 : flick) * (indoor ? .55 : 1);
       fl.light.intensity *= 1 - 0.96 * blackout;
       fl.light.userData.lens.color.copy(fl.light.color).multiplyScalar(fl.light.intensity / base);
     }
@@ -1035,7 +1207,7 @@ export class Game {
         if(event.cue!=='radio')this.audio.play(event.cue,{pos:event.point});
       }
       if(this.operation.zeroDead && this.operation.extraction==='approach' &&
-        Math.hypot(this.player.x-pad.x,this.player.z-pad.z)<2.1){
+        Math.hypot(this.player.x-this.operation.pad.x,this.player.z-this.operation.pad.z)<2.1){
         if(this.input.pressed('KeyY'))this.operation.choice='ashes';
         if(this.input.pressed('KeyU')&&this.operation.tapes.length===3)this.operation.choice='silence';
         if(this.input.pressed('KeyP'))this.operation.choice='carrier';
@@ -1236,8 +1408,9 @@ export class Game {
       this.director.update(dt,this.situation());
       this.spawnTimer-=dt;
       if (this.spawnTimer<=0 && this.zombies.activeCount<Math.min(72,24+this.wave)) {
-        const site=this.approaches.pick(this.player.camera,this.nav,this.zombies,this.director);
-        if (site) this.zombies.spawn('shambler',site.x,site.z,1+this.wave*0.025,1.35)?.mind.remember(pad.x,pad.z,90);
+        const site=this.approaches.pick(this.player.camera,this.nav,this.zombies,this.director,
+          this.ward?mercy.spawns:undefined,this.ward?this.collision:undefined);
+        if (site) this.zombies.spawn('shambler',site.x,site.z,1+this.wave*0.025,1.35)?.mind.remember(op.pad.x,op.pad.z,90);
         this.spawnTimer=site ? 0.25+op.remaining/300 : 0.2;
       }
       hold=true;
@@ -1258,7 +1431,7 @@ export class Game {
       }
     }
     const section=chapter(this.wave);
-    const readout=(this.plus?'NG+ · ':'')+'CH '+(section+1)+' / '+chapters[section][0].toUpperCase()+'\n'+line+'\n'+op.payout+' XP pending · ×'+op.multiplier+' · REC '+op.tapes.length+'/3'+
+    const readout=(this.plus?'NG+ · ':'')+'CH '+(section+1)+' / '+this.story[section][0].toUpperCase()+'\n'+line+'\n'+op.payout+' XP pending · ×'+op.multiplier+' · REC '+op.tapes.length+'/3'+
       (op.messageTime>0?'\n'+op.message:'');
     if (this.missionHud.textContent!==readout) this.missionHud.textContent=readout;
     return hold;
@@ -1270,8 +1443,9 @@ export class Game {
   private horrorTimer = 0;
   private updateWaves(dt: number): void {
     // Safe rooms: no spawning, no wave start, checkpoint on entry.
-    const room = !this.officeFX && safeRoomAt(this.player.x, this.player.z);
-    if (room && !this.waveActive) {
+    const room = this.ward ? (Math.hypot(this.player.x-mercyMed.x,this.player.z-mercyMed.z)<2.4?{name:'Ward C triage'}:undefined)
+      : !this.officeFX && safeRoomAt(this.player.x, this.player.z);
+    if (room && !this.waveActive && (!this.ward || (!this.operation?.decision && this.operation?.extraction==='none'))) {
       if (!this.safeRoomFlag) { this.safeRoomFlag = true; this.saveCheckpoint(); }
       this.hud.showKillfeed('SAFE ROOM · '+room.name.toUpperCase()+'','#95e4ce');
       return;
@@ -1316,10 +1490,10 @@ export class Game {
         return;
       }
       this.hud.showWaveBanner(`WAVE ${this.wave} COMPLETE`,`+${xp} XP   /   ${this.career.xp} CAREER XP`);
-      if (this.operation && this.wave===30 && this.operation.zeroDead && this.operation.step===objectives.length) {
+      if (this.operation && this.wave===30 && this.operation.zeroDead && this.operation.step===this.operation.tasks.length) {
         this.operation.extraction='approach';
         this.saveCheckpoint();
-        this.hud.showWaveBanner('SIGNAL SILENT','Reach the depot roof for pickup');
+        this.hud.showWaveBanner('SIGNAL SILENT',this.ward?'Reach the air ambulance pad':'Reach the depot roof for pickup');
         this.broadcast('PILOT / The sample is still listening. Decide on the roof.');
         return;
       }
@@ -1337,14 +1511,14 @@ export class Game {
     if(this.officeFX&&['Blackout','Whiteout'].includes(this.director.encounter))this.director.encounter='Horde';
     if(this.operation){
       this.transmission.schedule(this.wave,this.session.random.events);
-      if(this.wave%5===1){
-        this.broadcast('CONTROL / '+chapters[chapter(this.wave)][1]);
-        const lines = CHAPTER_LINES[chapter(this.wave)];
+      if(this.ward?(this.wave-1)%4===0:this.wave%5===1){
+        this.broadcast('CONTROL / '+this.story[chapter(this.wave)][1]);
+        const lines = this.ward?undefined:CHAPTER_LINES[chapter(this.wave)];
         if (lines?.mercer) this.radio.say('mercer', lines.mercer, 1);
         if (lines?.echo) this.radio.say('echo', lines.echo, 1);
       }
     }
-    if (this.operation && this.wave===6) {
+    if (!this.ward && this.operation && this.wave===6) {
       // Keep the mandatory generator accessible even after spending all credits.
       this.unlockDoor('bunker_door',true);
       this.unlockDoor('annex_door',true);
@@ -1352,7 +1526,7 @@ export class Game {
     if (this.grid.advance(this.wave)) {
       this.audio.play('grid_off');
       this.setGridLighting();
-      this.hud.showKillfeed('GRID TRIPPED — RESET AT TRIAGE OR ANNEX', '#ff7755');
+      this.hud.showKillfeed(this.ward?'GRID TRIPPED — RESET AT TRIAGE OR ADMISSIONS':'GRID TRIPPED — RESET AT TRIAGE OR ANNEX', '#ff7755');
     } else if (this.grid.online && this.grid.tripWave === this.wave + 1) {
       this.hud.showKillfeed('OVERLOAD WARNING — POWER FAILS NEXT WAVE', '#ffcc66');
     }
@@ -1372,7 +1546,7 @@ export class Game {
     const sleeper=id==='shambler' && this.session.sleepers>0
       ? dormantSite(this.player.camera,this.nav,this.zombies,this.session.random.dormant) : undefined;
     const site=sleeper??this.approaches.pick(this.player.camera,this.nav,this.zombies,this.director,
-      this.officeFX?office.spawns:undefined,this.officeFX?this.collision:undefined);
+      this.ward||this.officeFX?this.map.spawns:undefined,this.ward||this.officeFX?this.collision:undefined);
     if(!site) return false;
     const actor=this.zombies.spawn(id,site.x,site.z,hp,speed,spec);
     if(!actor)return false;
@@ -1382,7 +1556,7 @@ export class Game {
     }else actor.mind.remember(this.session.waveOrigin.x,this.session.waveOrigin.z,35);
     if (id==='boss' && spec) {
       this.hud.showWaveBanner(spec.name.toUpperCase(),spec.hint);
-      this.audio.play('scream',{pos:new THREE.Vector3(site.x,1,site.z)});
+      this.audio.play('scream',{pos:new THREE.Vector3(site.x,floorAt(site.x,site.z)+1,site.z)});
     }
     this.session.queue.pop();
     this.spawnBudget--;
@@ -1668,7 +1842,7 @@ export class Game {
     const {status,lamps} = this.builtMap!.expansion;
     status.color.setHex(this.grid.online ? 0x76ffcc : 0xff4828);
     for (const lamp of lamps) {
-      lamp.color.setHex(this.grid.online ? 0x97edff : 0xff5422);
+      lamp.color.setHex(this.ward ? (this.grid.online?0xb7fff4:0x91a8ae) : this.grid.online ? 0x97edff : 0xff5422);
       lamp.intensity = this.grid.online ? 34 : 7;
     }
   }
@@ -1687,6 +1861,9 @@ export class Game {
     const px = this.player.x;
     const pz = this.player.z;
     const op=this.operation;
+    const generator=this.ward?mercyPower:outpostGenerator;
+    const hospital=this.ward?mercyMed:outpostMed;
+    const recordings=this.ward?mercyTapes:outpostTapes;
     const target=op?.target(this.wave);
     if (op && target && Math.hypot(px-target.x,pz-target.z)<2.1) {
       if (op.extraction==='approach') return {prompt:'[F] CALL PICKUP · '+(op.zeroDead?({carrier:'KEEP SAMPLE',ashes:'BURN SAMPLE',silence:'SEND COUNTERTONE'})[op.choice]:'HOLD 90 SECONDS'),action:()=>{
@@ -1704,7 +1881,7 @@ export class Game {
       if (op.extraction==='none') return {prompt:'[F] '+target.label.toUpperCase(),action:()=>{
         if (target.x===generator.x && target.z===generator.z && !this.grid.online) this.restorePower();
         op.complete(this.wave,this.waveActive);
-        if(!this.waveActive && this.wave===30 && op.zeroDead && op.step===objectives.length)op.extraction='approach';
+        if(!this.waveActive && this.wave===30 && op.zeroDead && op.step===op.tasks.length)op.extraction='approach';
         this.saveCheckpoint();
         this.audio.play('objective');
       }};
@@ -1749,7 +1926,7 @@ export class Game {
     const atGenerator = Math.hypot(px-generator.x,pz-generator.z);
     const atHospital = Math.hypot(px-hospital.x,pz-hospital.z);
     if (!this.officeFX && !this.grid.online) {
-      if (pz > 15) consider(atGenerator, '[F] START GENERATOR', () => this.restorePower());
+      if (this.ward || pz > 15) consider(atGenerator, '[F] START GENERATOR', () => this.restorePower());
       if (this.grid.commissioned) consider(atHospital, '[F] RESET GRID', () => this.restorePower());
     } else if(!this.officeFX) {
       const available = this.grid.canTreat(this.wave);
@@ -1799,7 +1976,7 @@ export class Game {
       if (!group) continue;
       const d = Math.hypot(px - group.position.x, pz - group.position.z);
       if(st.type==='wallbuy' && (d>=2.6 || (px-st.x)*Math.sin(st.rot)+(pz-st.z)*Math.cos(st.rot)<0 ||
-        !this.collision.clearSegment(px,this.player.camera.position.y,pz,st.x-px,1.4-this.player.camera.position.y,st.z-pz)))continue;
+        !this.collision.clearSegment(px,this.player.camera.position.y,pz,st.x-px,group.position.y+1.4-this.player.camera.position.y,st.z-pz)))continue;
       if ((st.type === 'perk' || st.type === 'reforge') && !this.grid.online) {
         consider(d, 'POWER REQUIRED — CHECK [M] MAP', () => {});
         continue;
@@ -2178,6 +2355,8 @@ export class Game {
     this.brass.dispose();
     this.contacts.dispose();
     this.horde.dispose();
+    this.monitors.dispose();
+    this.air.dispose();
     this.signal.dispose();
     this.renderer.dispose();
   }

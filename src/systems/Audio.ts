@@ -1,3 +1,4 @@
+import {HorrorScore} from './Score';
 import * as THREE from 'three';
 import {acoustics,Soundscape} from './Acoustics';
 import {firearms,renderCue,sampleRate,shotIds,shotDuration,vocalProfiles} from './Foley';
@@ -10,6 +11,7 @@ export class AudioSystem {
   office=false;
   private ctx:AudioContext|null=null;
   private master!:GainNode;
+  private score?:HorrorScore;
   private music!:GainNode;
   private effects!:GainNode;
   private ambience!:GainNode;
@@ -46,7 +48,7 @@ export class AudioSystem {
 
   get started(){return this.ctx!==null;}
 
-  init(){
+  init(site:'outpost'|'office'|'hospital'='outpost',seed=0){
     if(this.ctx){this.pause(false);return;}
     try{this.ctx=new AudioContext({latencyHint:'interactive'});}catch{return;}
     const ctx=this.ctx;
@@ -63,7 +65,8 @@ export class AudioSystem {
     for(const bus of [this.effects,this.ambience,this.music])bus.connect(this.master);
     this.applyVolumes(true);
     void this.loadBank(ctx);
-    this.environment=new Soundscape(ctx,this.effects,this.master,this.ambience,this.music);
+    this.environment=new Soundscape(ctx,this.effects,this.master,this.ambience);
+    this.score=new HorrorScore(ctx,this.music,site,seed);
     this.pause(false);
   }
 
@@ -115,7 +118,8 @@ export class AudioSystem {
     if(!this.ctx)return;
     const p=this.ear,room=acoustics(p.x,p.z,this.office);
     const fire=this.office?0:Math.max(0,1-Math.hypot(p.x-6.1,p.z+5.1)/9);
-    this.environment.update(room,mix.weather,mix.powered,mix.pickup,fire,this.pressure);
+    this.environment.update(room,mix.weather,mix.powered,mix.pickup,fire);
+    this.score?.update(this.pressure,mix.powered,mix.pickup,health<40);
     if(health>0&&health<40){
       this.heartbeat-=dt;
       if(this.heartbeat<=0){
@@ -212,6 +216,8 @@ export class AudioSystem {
     }
     output.connect(background?this.ambience:this.effects);
     if(gun||soundId==='zombie_attack'||soundId==='explosion')this.environment.duck();
+    if(soundId==='radio')this.score?.duck(2.6);
+    else if(gun||soundId==='zombie_attack'||soundId==='explosion'||soundId==='grab')this.score?.duck(.24);
     const voice={source,gain,priority};
     this.voices.add(voice);
     source.onended=()=>{this.voices.delete(voice);source.disconnect();output.disconnect();};
@@ -227,6 +233,7 @@ export class AudioSystem {
     const ctx=this.ctx;
     if(!ctx)return;
     this.ctx=null;
+    this.score=undefined;
     this.loading?.abort();
     this.bank=undefined;
     this.variations.clear();

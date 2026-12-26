@@ -1,3 +1,4 @@
+import {inMercy} from '../world/Elevation';
 import * as THREE from 'three';
 
 export type Roof = readonly [number, number, number, number];
@@ -6,12 +7,12 @@ export function stormLevel(wave: number, seconds: number): number {
   return THREE.MathUtils.smoothstep(Math.max((wave - 1) / 8, seconds / 420), 0, 1);
 }
 
-const dusk = new THREE.Color(0x99664f);
-const night = new THREE.Color(0x203036);
-const sunset = new THREE.Color(0xffca94);
-const moonlight = new THREE.Color(0x91c7cc);
-const overcast = new THREE.Color(0x92a7bc);
-const midnight = new THREE.Color(0x536989);
+const dusk = new THREE.Color(0x6b5146);
+const night = new THREE.Color(0x10191c);
+const sunset = new THREE.Color(0xd99667);
+const moonlight = new THREE.Color(0x94abb0);
+const overcast = new THREE.Color(0x78878a);
+const midnight = new THREE.Color(0x34454d);
 
 export class Storm {
   readonly lamp = new THREE.SpotLight(0xfff0d5, 0, 24, 0.36, 0.66, 1.55);
@@ -59,6 +60,8 @@ export class Storm {
   constructor(private scene: THREE.Scene, private camera: THREE.Camera,
     private sun: THREE.DirectionalLight, private fill: THREE.HemisphereLight,
     private roofs: Roof[], private indoors=false) {
+    // Outdoor maps share a mutable sky color from the very first menu frame.
+    if(!indoors)scene.background ??= dusk.clone();
     this.lamp.name = 'flashlight';
     this.lamp.position.set(0.09, -0.05, -0.65);
     this.lamp.target.position.set(0, 0, -10);
@@ -98,14 +101,14 @@ export class Storm {
     this.lamp.shadow.autoUpdate=this.enabled||this.lamp.shadow.map===null;
     if(this.indoors){
       const fog=this.scene.fog as THREE.FogExp2;
-      fog.color.setHex(0xffecd2);
-      fog.density=.018;
+      fog.color.setHex(0xf3ddc0);
+      fog.density=.012;
       this.sun.position.set(-16,54,12);
-      this.sun.color.setHex(0xfff5e0);
-      this.sun.intensity=1.62;
-      this.fill.color.setHex(0xfff9f2);
-      this.fill.groundColor.setHex(0xd5ad8a);
-      this.fill.intensity=2.24;
+      this.sun.color.setHex(0xfff1da);
+      this.sun.intensity=1.15;
+      this.fill.color.setHex(0xf5eee3);
+      this.fill.groundColor.setHex(0xbc9c83);
+      this.fill.intensity=1.1;
       this.lamp.intensity=THREE.MathUtils.damp(this.lamp.intensity,this.enabled?35:0,28,dt);
       return;
     }
@@ -119,17 +122,20 @@ export class Storm {
     this.sky.position.copy(this.camera.position);
     this.sky.material.uniforms.horizon.value.copy(fog.color);
     this.sky.material.uniforms.zenith.value.setHex(0x465c75).lerp(night, t).multiplyScalar(1 - t * 0.78);
-    fog.density = this.density + 0.006 + t * 0.012;
+    fog.density = this.density * .64 + 0.0035 + t * 0.0065;
     this.sun.color.lerpColors(sunset, moonlight, t);
-    this.sun.intensity = 2.4 - t * 1.45;
+    this.sun.intensity = 1.65 - t * 1.05;
     this.fill.color.lerpColors(overcast, midnight, t);
-    this.fill.intensity = 1.85 - 0.42 * t;
+    this.fill.intensity = 1.02 - 0.38 * t;
     this.lamp.intensity = THREE.MathUtils.damp(this.lamp.intensity, this.enabled ? 90 : 0, 32, dt);
     if (!this.enabled && this.lamp.intensity < 0.01) this.lamp.intensity = 0;
 
 
     // Wrap the volume around the viewer without dragging falling drops along with them.
     const eye = this.camera.position;
+    const ward=inMercy(eye.x);
+    this.streaks.visible=!ward||eye.z<=-32;
+    if(!this.streaks.visible)return;
     const data = this.rain.array;
     const count = Math.floor((700 + t * 1100)*this.rainScale);
     this.streaks.geometry.setDrawRange(0, count * 2);
@@ -137,10 +143,12 @@ export class Storm {
       let x = data[i] + dt * (1 + t * 2);
       let y = data[i + 1] - dt * (10 + t * 5);
       let z = data[i + 2];
-      if (y < 0) y += 12;
+      const base=ward?12:0;
+      while (y < base) y += 12;
       if (Math.abs(x - eye.x) > 20) x -= Math.round((x - eye.x) / 40) * 40;
       if (Math.abs(z - eye.z) > 20) z -= Math.round((z - eye.z) / 40) * 40;
       let length = 0.23 + t * 0.14;
+      if(ward&&z>-32)length=0;
       if (y < 3.7) {
         for (const [left, top, right, bottom] of this.roofs)
           if (x >= left && x <= right && z >= top && z <= bottom) { length = 0; break; }

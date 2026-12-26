@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {buildCorpse} from '../entities/Corpse';
 import {flightGear} from '../entities/FlightGear';
-import {floorAt} from '../world/Elevation';
+import {floorAt,inMercy,mercyX} from '../world/Elevation';
 import type {CollisionWorld} from '../world/Collision';
 
 export class Transmission {
@@ -42,7 +42,7 @@ export class Transmission {
     const p=camera.position;
     if(this.kind===0)return {line:'DISPATCH / Voltage drop. Ten seconds to backup power.',cue:'grid_off'};
     if(this.kind===1){
-      const point=new T.Vector3(p.x>0?21.5:-31.5,1,p.x>0?-10.5:11);
+      const point=inMercy(p.x)?new T.Vector3(mercyX, floorAt(mercyX,p.z)+1,p.z-2):new T.Vector3(p.x>0?21.5:-31.5,1,p.x>0?-10.5:11);
       return {line:'PILOT / Follow my beacon. I’m still breathing.',point,cue:'alarm'};
     }
     const f=camera.getWorldDirection(new T.Vector3()).setY(0).normalize();

@@ -124,4 +124,37 @@ render('research',[11, -1.87,35.85],[19,-1.91,33.43],67);
 render('relay',[-24,-1.84,35.56],[-19,-1.85,34.2],72);
 render('helipad',[24,5.19,23.56],[30,4.16,23.43],65);
 render('motor',[-30.6,1.61,-13.47],[-31,2.04,-20],64);
-render('hospital',[18,1.69,-9],[30,3.43,-13.6],65);
+render('hospital',[22,1.68,-15],[29,2.5,-23.5],65);
+
+// Inspect Saint Mercy's batched geometry without a browser or GPU.
+const hospitalBundle=await build({stdin:{contents:"export {buildMercy} from './src/world/Mercy';export {MissionMarkers} from './src/world/MissionMarkers';export {mercyPad} from './src/world/MercyData';",resolveDir:process.cwd()},bundle:true,format:'esm',write:false});
+const {buildMercy,MissionMarkers,mercyPad}=await import('data:text/javascript;base64,'+Buffer.from(hospitalBundle.outputFiles[0].contents).toString('base64'));
+scene.clear();
+const hospital=new T.Group();
+buildMercy(hospital);
+const padMarker=new MissionMarkers(mercyPad);
+padMarker.track();
+padMarker.visible=true;
+hospital.add(padMarker);
+hospital.updateMatrixWorld();
+const flat=new Map();
+hospital.traverseVisible(obj=>{
+  if(!obj.isMesh||!obj.geometry.attributes.uv||!obj.material.color)return;
+  const g=obj.geometry;
+  if(!flat.has(g))flat.set(g,g.index?g.toNonIndexed():g);
+  for(let i=0;i<(obj.isInstancedMesh?obj.count:1);i++){
+    const m=new T.Matrix4(), color=obj.material.color.clone();
+    if(obj.isInstancedMesh){
+      obj.getMatrixAt(i,m);
+      if(obj.instanceColor)obj.getColorAt(i,color);
+    }
+    const mesh=new T.Mesh(flat.get(g),new T.MeshBasicMaterial({color}));
+    mesh.applyMatrix4(m.premultiply(obj.matrixWorld));
+    scene.add(mesh);
+  }
+});
+scene.updateMatrixWorld();
+render('mercy-intake',[128,1.64,37],[130,1.5,29],67);
+render('mercy-ward',[126,5.64,13],[120,5.2,7],68);
+render('mercy-surgical',[133,9.64,-10],[136,9.4,-16],68);
+render('mercy-roof',[128,13.64,-33],[128,13,-42],68);

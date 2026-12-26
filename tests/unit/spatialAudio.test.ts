@@ -45,7 +45,7 @@ it('renders distinct bounded samples with quiet endpoints',()=>{
     return energy;
   });
   expect(new Set(energies).size).toBe(ids.length);
-  for(const name of ['drone','plant','rotor','wind','hiss','rain','fire'] as const){
+  for(const name of ['plant','rotor','wind','hiss','rain','fire'] as const){
     const samples=texture(name);
     expect(samples.every(x=>Number.isFinite(x)&&Math.abs(x)<1),name).toBe(true);
   }
@@ -169,4 +169,45 @@ it('renders every horror event, infected voice and material response without cli
     expect(Math.abs(data.at(-1)!),id).toBeLessThan(.01);
   }
   for(const id of ['lights','duct'] as const)expect(texture(id).some(x=>x>.02)).toBe(true);
+});
+
+import {HorrorScore,instrument} from '../../src/systems/Score';
+
+it('renders soft-edged stereo score voices with finite samples and no hard cuts',()=>{
+  for(const voice of ['bow','wire','reed','glass','tine','veil'] as const){
+    const channels=instrument(voice);
+    expect(channels).toHaveLength(2);
+    expect(channels[0].some((v,i)=>v!==channels[1][i])).toBe(true);
+    for(const channel of channels){
+      expect(channel.every(v=>Number.isFinite(v)&&Math.abs(v)<4)).toBe(true);
+      expect(Math.abs(channel[0])).toBeLessThan(.0001);
+      expect(Math.abs(channel.at(-1)!)).toBeLessThan(.0001);
+      expect(channel.some(v=>Math.abs(v)>.1)).toBe(true);
+    }
+  }
+});
+
+it.each(['outpost','hospital','office'] as const)('balances the %s score and skips missed notes after a long stall',site=>{
+  const graph=new Graph();
+  const starts=vi.spyOn(graph,'createBufferSource');
+  const score=new HorrorScore(graph as unknown as AudioContext,graph.createGain() as unknown as GainNode,site,317);
+  const tracks=score['mix'];
+  score.update(0,true,0,false);
+  expect(starts).toHaveBeenCalledTimes(1);
+  const quietBass=tracks.bass.gain.value;
+  const quietMemory=tracks.memory.gain.value;
+  expect(tracks.tension.gain.value).toBe(0);
+  score.duck(2.6);
+  score.duck(.24);
+  graph.currentTime=1;
+  score.update(1,false,1,true);
+  expect(score['bus'].gain.value).toBeLessThan(1);
+  expect(tracks.tension.gain.value).toBeGreaterThan(0);
+  expect(tracks.memory.gain.value).toBeLessThan(quietMemory);
+  expect(tracks.bass.gain.value).toBeLessThan(quietBass);
+  starts.mockClear();
+  graph.currentTime=360;
+  for(let i=0;i<60;i++)score.update(.3,true,0,false);
+  expect(starts).toHaveBeenCalledTimes(4);
+  expect(score['bus'].gain.value).toBe(1);
 });

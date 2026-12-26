@@ -1,4 +1,5 @@
-import {endings,chapter,chapters,objectives,recordings} from './systems/Operation';
+import {mercyChapters,mercyTasks,mercyTapes,mercyEndings} from './world/MercyData';
+import {endings as defaultEndings,chapter,chapters as defaultChapters,objectives as defaultTasks,recordings as defaultTapes} from './systems/Operation';
 import {parseSeed} from './core/SeededRandom';
 import { kits } from './systems/Progression';
 import { Game, type GamePhase } from './Game';
@@ -17,10 +18,26 @@ async function boot(): Promise<void> {
   const menuMain = $('menu-main');
   const url=new URL(window.location.href);
   const office=url.searchParams.get('map')==='office';
+  const ward=url.searchParams.get('map')==='hospital';
+  const site=ward?'hospital':office?'office':'outpost';
+  const chapters=ward?mercyChapters:defaultChapters;
+  const objectives=ward?mercyTasks:defaultTasks;
+  const recordings=ward?mercyTapes:defaultTapes;
+  const endings=ward?mercyEndings:defaultEndings;
+  if(ward){
+    menuMain.querySelector('.menu-sub')!.textContent='SAINT MERCY   /   03:17';
+    const modes=$<HTMLSelectElement>('mode');
+    for(const opt of Array.from(modes.options)){
+      if(opt.value==='operation')opt.textContent='Saint Mercy · Night Intake';
+      else if(opt.value!=='plus')opt.disabled=opt.hidden=true;
+    }
+    modes.value='operation';
+    $('brief').textContent='A dead pilot is calling from an abandoned hospital. Answer the admissions phone, trace the signal upstairs and get to the roof. Hold M for routes.';
+  }
   const locationSelect=$<HTMLSelectElement>('location');
-  locationSelect.value=office?'office':'outpost';
+  locationSelect.value=site;
   locationSelect.onchange=()=>{
-    if(locationSelect.value==='office')url.searchParams.set('map','office');
+    if(locationSelect.value!=='outpost')url.searchParams.set('map',locationSelect.value);
     else url.searchParams.delete('map');
     window.location.assign(url.href);
   };
@@ -124,10 +141,10 @@ async function boot(): Promise<void> {
 
   const start=$<HTMLButtonElement>('btn-start');
   start.disabled=true;
-  start.textContent=office?'LOADING ORBIT SYSTEMS…':'LOADING OUTPOST 13…';
+  start.textContent=ward?'LOADING SAINT MERCY…':office?'LOADING ORBIT SYSTEMS…':'LOADING OUTPOST 13…';
   menuMain.inert=true;
   try {
-    game = new Game(canvas, { onPhaseChange, onGameOver },office?'office':'outpost');
+    game = new Game(canvas, { onPhaseChange, onGameOver },site);
     await game.loadCourtyard();
     syncCareer();
     game.run();

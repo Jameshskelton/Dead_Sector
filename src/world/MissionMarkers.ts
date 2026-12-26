@@ -1,19 +1,19 @@
 import * as THREE from 'three';
-import {pad} from '../systems/Operation';
+import {pad as depot} from '../systems/Operation';
 import {floorAt} from './Elevation';
 
 export class MissionMarkers extends THREE.Group {
   private beacon = new THREE.Group();
-  constructor() {
+  constructor(pad=depot) {
     super();
     const paint=new THREE.MeshBasicMaterial({color:0xffe0a1,side:THREE.DoubleSide});
     const ring=new THREE.Mesh(new THREE.RingGeometry(2.72,2.95,64),paint);
     ring.rotation.x=-Math.PI/2;
-    ring.position.set(pad.x,3.53,pad.z);
+    ring.position.set(pad.x,floorAt(pad.x,pad.z)+.03,pad.z);
     this.add(ring);
     for (const x of [-1,0,1]) {
       const stripe=new THREE.Mesh(new THREE.BoxGeometry(x?0.4:2,0.02,x?3.4:0.4),paint);
-      stripe.position.set(pad.x+x,3.54,pad.z);
+      stripe.position.set(pad.x+x,floorAt(pad.x,pad.z)+.04,pad.z);
       this.add(stripe);
     }
     const glow=new THREE.MeshBasicMaterial({color:0x64ffce});

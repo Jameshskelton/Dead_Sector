@@ -36,12 +36,38 @@ const sharedGeo = {
 
 function materialFor(mat: string): THREE.Material {
   switch (mat) {
-    case 'concrete': return new THREE.MeshLambertMaterial({ map: TX.concreteTexture(0.6) });
-    case 'brick': return new THREE.MeshLambertMaterial({ map: TX.brickTexture() });
-    case 'metal': return new THREE.MeshLambertMaterial({ map: TX.metalPanelTexture([74, 82, 74]) });
-    case 'bunker': return new THREE.MeshLambertMaterial({ map: TX.metalPanelTexture([92, 96, 90]) });
-    default: return new THREE.MeshLambertMaterial({ color: 0x888888 });
+    case 'concrete': return new THREE.MeshStandardMaterial({ map: TX.concreteTexture(0.6), roughness:.94, metalness:0 });
+    case 'brick': return new THREE.MeshStandardMaterial({ map: TX.brickTexture(), roughness:.91, metalness:0 });
+    case 'metal': return new THREE.MeshStandardMaterial({ map: TX.metalPanelTexture([74, 82, 74]), roughness:.68, metalness:.2 });
+    case 'bunker': return new THREE.MeshStandardMaterial({ map: TX.metalPanelTexture([82, 88, 82]), roughness:.72, metalness:.16 });
+    default: return new THREE.MeshStandardMaterial({ color: 0x888888, roughness:.88 });
   }
+}
+
+const weatheredProps=new Map<string,THREE.MeshStandardMaterial>();
+// Props enter the same tonal/material response as the authored GLBs. The old
+// Lambert props were the main reason vehicles and furniture read as flat toys.
+function weatherProp(root:THREE.Object3D,type:string){
+  const metal=['truck','jeep','locker','floodlight','rack','fence','terminal'].includes(type);
+  const texture=patina(type==='bed'?'shell':type==='tree'?'rubber':'gunmetal');
+  root.traverse(node=>{
+    if(!(node instanceof THREE.Mesh))return;
+    const old=node.material as THREE.MeshLambertMaterial;
+    if(!old.isMeshLambertMaterial||old.transparent)return;
+    const map=old.map??texture;
+    const roughness=type==='bed' ? .94 : type==='tree' ? .96 : metal ? .58 : .83;
+    const metalness=metal ? .26 : .02;
+    const key=[old.color.getHex(),map.uuid,old.emissive.getHex(),roughness,metalness,node.material.side].join('|');
+    let finish=weatheredProps.get(key);
+    if(!finish){
+      finish=new THREE.MeshStandardMaterial({
+        color:old.color,map,emissive:old.emissive,emissiveIntensity:old.emissiveIntensity,
+        roughness,metalness,side:old.side,
+      });
+      weatheredProps.set(key,finish);
+    }
+    node.material=finish;
+  });
 }
 
 function addBox(parent: THREE.Object3D, mat: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number): THREE.Mesh {
@@ -348,7 +374,10 @@ function buildWallBuy(station:StationDef): THREE.Group {
   const ctx=canvas.getContext('2d')!;
   ctx.fillStyle='#121914';ctx.fillRect(0,0,512,104);
   ctx.fillStyle='#ffd47c';ctx.fillRect(0,0,10,104);
-  ctx.font='bold 47px monospace';ctx.textAlign='center';
+  ctx.fillStyle='#7fbba0';ctx.font='bold 19px monospace';
+  ctx.fillText('ISSUE  /  '+station.id.toUpperCase().slice(0,14),24,22);
+  for(let j=0;j<22;j++)ctx.fillRect(381+j*5,7,j%3?2:4,17);
+  ctx.fillStyle='#ffd47c';ctx.font='bold 43px monospace';ctx.textAlign='center';
   ctx.fillText(WEAPONS[station.weapon!].name+' / '+station.cost,258,68,466);
   const map=new THREE.CanvasTexture(canvas);
   map.colorSpace=THREE.SRGBColorSpace;
@@ -509,9 +538,6 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
       parent.add(rails);
       for(const section of sections)section.dispose();
     }
-    const light = new THREE.PointLight(0xffb02e, 2, 4);
-    light.position.set(0, d.h + 0.3, 0);
-    frame.add(light);
     doorMeshes.set(d.id, g);
   }
 
@@ -539,12 +565,7 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
   // Props
   for (const p of data.props) {
     const built = buildProp(p, scene);
-    if(built) built.group.traverse(part=>{
-      if(!(part instanceof THREE.Mesh)) return;
-      const mat=part.material;
-      if(mat.isMeshLambertMaterial && !mat.map && !mat.transparent)
-        mat.map=patina(p.type==='bed'?'shell':p.type==='tree'?'rubber':'gunmetal');
-    });
+    if(built) weatherProp(built.group,p.type);
     if (built) propColliders.push({
       x: p.x, z: p.z, hx: built.hx, hz: built.hz, rot: p.rot ?? 0,
       // The motor pool's sloped cab and canvas are batched in sectors.glb.
@@ -585,6 +606,8 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
       scene.add(pole);
     }
     light.userData.lens = lens;
+    light.userData.floodlight = l.y >= 4.5;
+    light.userData.baseColor = new THREE.Color(l.color);
     {
       flickerLights.push({
         light,

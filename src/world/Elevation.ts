@@ -7,7 +7,15 @@ export const lanes = [
   { left: 3, right: 35, north: 33, south: 37, height: -3.5, name: 'East maintenance' },
 ];
 export const ramp = 7;
+// Saint Mercy occupies a separate coordinate band. Keeping a single surface
+// per column lets the player, horde, pickups and ballistics share the same grade.
+export const mercyX=128;
+export const inMercy=(x:number)=>x>mercyX-36 && x<mercyX+36;
 export function floorAt(x: number, z: number): number {
+  if(inMercy(x)){
+    const rise=(start:number)=>Math.min(4,Math.max(0,(start-z)*.5));
+    return rise(24)+rise(0)+rise(-24);
+  }
   for (const lane of lanes) {
     if (z < lane.north || z > lane.south || x <= lane.left || x >= lane.right) continue;
     return lane.height * Math.min(1, (x - lane.left) / ramp, (lane.right - x) / ramp);

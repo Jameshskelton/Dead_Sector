@@ -2,7 +2,7 @@ import {readFileSync,existsSync} from 'node:fs';
 import {Mesh,Raycaster,Vector3} from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {expect,it} from 'vitest';
-import {OUTPOST_13,links} from '../../src/world/MapData';
+import {OUTPOST_13,SECTORS,THRESHOLDS,links} from '../../src/world/MapData';
 import {floorAt,lanes} from '../../src/world/Elevation';
 
 const glb=readFileSync('public/art/sectors.glb');
@@ -11,7 +11,7 @@ scene.updateMatrixWorld();
 
 it('ships the area meshes, surface maps and vertex colors used at startup',()=>{
   for(const name of ['Quarters','Ordnance','Dynamo','Infirmary','Virology','Shelter',
-    'Isolation','Relay','Garage','Extraction','MotorPool','Transmitter','Waterworks'])
+    'ConcreteStructure','Isolation','Relay','Garage','Extraction','MotorPool','Transmitter','Waterworks'])
     expect(scene.getObjectByName(name),name).toBeDefined();
   scene.traverse(node=>{
     if(!(node instanceof Mesh))return;
@@ -21,10 +21,26 @@ it('ships the area meshes, surface maps and vertex colors used at startup',()=>{
   });
 });
 
+it('keeps sector identity and structural thresholds in the level data',()=>{
+  expect(OUTPOST_13.sectors).toBe(SECTORS);
+  expect(SECTORS.map(s=>s.name)).toEqual(['Quarters','Infirmary','Ordnance','Virology','Shelter','Dynamo']);
+  expect(SECTORS.filter(s=>s.hero)).toHaveLength(3);
+  for(const sector of SECTORS){
+    expect(sector.l).toBeLessThan(sector.r);
+    expect(sector.n).toBeLessThan(sector.s);
+    expect(sector.structural).toBeGreaterThan(0);
+  }
+  expect(THRESHOLDS).toHaveLength(8);
+  expect(THRESHOLDS.every(t=>t.width>2&&t.height>=2.6&&['x','z'].includes(t.axis))).toBe(true);
+  expect(OUTPOST_13.doors.find(d=>d.id==='bunker_door')?.style).toBe('blast');
+  expect(OUTPOST_13.doors.find(d=>d.id==='annex_door')?.style).toBe('bulkhead');
+});
+
 it('leaves destructible openings and doorways clear through the art layer',()=>{
   const openings=[...OUTPOST_13.walls.filter(w=>w.breach),...OUTPOST_13.doors,
     ...links.map(({x,n,s,side})=>({x,z:side>0?n:s,w:3,d:.6})),
-    ...OUTPOST_13.barricades.map(b=>({...b,w:b.axis==='x'?b.width:.6,d:b.axis==='z'?b.width:.6}))];
+    ...OUTPOST_13.barricades.map(b=>({...b,w:b.axis==='x'?b.width:.6,d:b.axis==='z'?b.width:.6})),
+    ...THRESHOLDS.map(t=>({x:t.x,z:t.z,w:t.axis==='x'?t.width:.6,d:t.axis==='z'?t.width:.6}))];
   for(const {x,z,w,d} of openings){
     const direction=new Vector3(w>d?0:1,0,w>d?1:0);
     for(const y of [.52,1.6])for(const offset of [-.78,0,.78]){

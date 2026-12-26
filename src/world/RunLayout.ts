@@ -90,9 +90,10 @@ export function rollCover(nav:NavigationGrid,objects:Movable[],stations:StationD
   return placements;
 }
 
+import {inMercy,mercyX} from './Elevation';
 export function safePickup(nav:NavigationGrid,x:number,z:number){
   const i=nav.cellIndex(x,z);
-  if(i<0||nav.dist[i]===IMPASSABLE||nav.cost[i]!==1||Math.abs(x)>46||Math.abs(z)>38)return false;
+  if(i<0||nav.dist[i]===IMPASSABLE||nav.cost[i]!==1||(inMercy(x)?Math.abs(x-mercyX)>25||z>39||z< -51:Math.abs(x)>46||Math.abs(z)>38))return false;
   for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++){
     const cell=i+j*nav.cols+k;
     if(nav.blocked[cell]||nav.cost[cell]!==1)return false;

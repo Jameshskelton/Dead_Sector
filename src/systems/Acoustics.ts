@@ -1,4 +1,4 @@
-import {lanes,inTunnel,serviceLink} from '../world/Elevation';
+import {inMercy,lanes,inTunnel,serviceLink} from '../world/Elevation';
 import type {Surface} from './Foley';
 
 type Room={floor:Surface; reflections:number; wind:number; plant:number; hiss:number; detail:string};
@@ -20,6 +20,7 @@ const rooms:Record<string,Room>={
 
 export function acoustics(x:number,z:number,office=false):Room{
   if(office)return rooms.office;
+  if(inMercy(x))return z<=-32?rooms.roof:z<=-8?rooms.lab:z<=16?rooms.ward:rooms.bunker;
   const link=serviceLink(x,z);
   if(link)return link.id==='decon'?rooms.research:rooms.tunnel;
   if(inTunnel(x,z))return x>0?rooms.research:rooms.tunnel;
@@ -34,7 +35,7 @@ export function acoustics(x:number,z:number,office=false):Room{
   return rooms.yard;
 }
 
-const layers=['wind','rain','hiss','plant','rotor','fire','drone','lights','duct'] as const;
+const layers=['wind','rain','hiss','plant','rotor','fire','lights','duct'] as const;
 type Layer=typeof layers[number];
 
 // Pre-render periodic beds with a short wraparound splice to avoid loop clicks.
@@ -58,7 +59,6 @@ export function texture(kind:Layer,length=4,rate=16000){
         v=(.077*wave(120*t)+.037*wave(240*t)+.018*wave(960*t)+.027*fast)
           *(.83+.09*wave(.75*t)+.08*wave(7*t));break;
       case 'duct':v=(.55*slow+.16*low+.054*wave(72*t+.13*wave(2*t)))*(.74+.26*wave(.5*t));break;
-      case 'drone':v=.12*(wave(45*t)+wave(46.5*t))+.031*wave(91*t);break;
     }
     if(i<samples)out[i]=v;
     else{
@@ -74,7 +74,7 @@ export class Soundscape{
   private wet:GainNode;
   private next=0;
   private duckUntil=0;
-  constructor(private ctx:AudioContext,fx:GainNode,output:GainNode,ambience:GainNode,music:GainNode){
+  constructor(private ctx:AudioContext,fx:GainNode,output:GainNode,ambience:GainNode){
     // One stereo impulse response shared by all world sounds. The dry path
     // keeps the initial transient localizable even in a long concrete corridor.
     const impulse=ctx.createBuffer(2,Math.ceil(ctx.sampleRate*.74),ctx.sampleRate);
@@ -100,12 +100,12 @@ export class Soundscape{
       level.gain.value=0;
       this.levels.set(kind,level);
       src.loop=true;src.buffer=buffer;
-      src.connect(level).connect(kind==='drone'?music:ambience);
+      src.connect(level).connect(ambience);
       src.start();
     }
   }
   duck(){this.duckUntil=this.ctx.currentTime+.19;this.next=0;}
-  update(room:Room,weather:number,powered:boolean,rotor:number,fire:number,pressure:number){
+  update(room:Room,weather:number,powered:boolean,rotor:number,fire:number){
     const t=this.ctx.currentTime;
     if(t<this.next)return;
     this.next=t+.1;
@@ -114,7 +114,7 @@ export class Soundscape{
       lights:room===rooms.office?.32:room.hiss*(powered?.19:0),
       duct:room===rooms.office?.31:room.plant*(powered?.25:.08),
       wind:.215*room.wind,rain:room===rooms.office?0:weather*(.049+.184*room.wind),plant:room.plant*(powered ? 0.249:.041),
-      hiss:room.hiss*(powered ? 0.172:.086),fire:.156*fire,rotor:.38*rotor,drone:.127+.193*pressure,
+      hiss:room.hiss*(powered ? 0.172:.086),fire:.156*fire,rotor:.38*rotor,
     };
     for(const [kind,node] of this.levels)
       node.gain.setTargetAtTime(levels[kind]*duck,t,duck<1 ? 0.048:.38);

@@ -12,6 +12,7 @@
     "test:browser": "playwright test",
     "art": "node tools/art/build.mjs",
     "art:proof": "node tools/art/proof.mjs",
+    "art:review": "node tools/art/review.mjs",
     "audio:bank": "node tools/audio/bank.mjs",
     "audio:proof": "node tools/audio/proof.mjs"
   },

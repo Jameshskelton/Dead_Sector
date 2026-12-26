@@ -28,10 +28,19 @@ export async function loadCourtyard(scene:T.Scene){
       // Vertex colors carry individual amber, red and green light temperatures.
       node.material=fixtures;
     }else if(mat.name==='glass'){
-      mat.roughness=.24;
+      mat.roughness=.18;
+      mat.metalness=.04;
       node.receiveShadow=true;
     }else{
       mat.map=surfaces[mat.name];
+      // One authored source per finish so masonry, enamel and metal catch
+      // the emergency light differently instead of sharing a flat response.
+      const finish={
+        masonry:[.95,.005], enamel:[.72,.06], zinc:[.57,.24],
+        tread:[.66,.16], fabric:[.96,0], porcelain:[.46,.03], parquet:[.73,0],
+      }[mat.name]??[.84,0];
+      mat.roughness=finish[0];
+      mat.metalness=finish[1];
       node.castShadow=node.receiveShadow=true;
     }
   });
@@ -49,14 +58,14 @@ export async function loadCourtyard(scene:T.Scene){
     [14,-1.35,34.2,0x47f9db,5],[-19,-1.28,34.2,0xe7652e,5],
     [6,2.85,-25,0xffa45a,12],[6,2.85,-17,0xffa45a,9]
   ]){
-    const light=new T.PointLight(color,power,8);
+    const light=new T.PointLight(color,power*2.2,8);
     light.position.set(x,y,z);
     scene.add(light);
-    practicals.push({light,power});
+    practicals.push({light,power:power*2.2});
   }
-  const spill=new T.PointLight(0x83e3da,14,8);
+  const spill=new T.PointLight(0x83e3da,26,8);
   spill.position.set(10.94,2.76,0);
-  const flare=new T.PointLight(0xff5b19,11,7);
+  const flare=new T.PointLight(0xff5b19,18,7);
   flare.position.set(5.98,2.82,-4.68);
   scene.add(spill,flare);
 
@@ -83,8 +92,8 @@ export async function loadCourtyard(scene:T.Scene){
     const voltage=(online?1.35:1)*(1-.92*blackout);
     for(const {light,power} of practicals)light.intensity=power*voltage;
     fixtures.color.setScalar(.18+.82*voltage);
-    spill.intensity=14*(1-blackout);
-    flare.intensity=dim?5:11+1.5*Math.sin(clock*9)+Math.sin(clock*17);
+    spill.intensity=26*(1-blackout);
+    flare.intensity=dim?8:18+2.1*Math.sin(clock*9)+1.4*Math.sin(clock*17);
     wisps.forEach((sprite,i)=>{
       const ember=i<4;
       const u=(clock*(ember ? .79 : .23)+i*.381966)%1;

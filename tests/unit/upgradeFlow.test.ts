@@ -1,5 +1,7 @@
 import { Raycaster, Vector3 } from 'three';
 import {PowerUpManager,POWERUP_INFO} from '../../src/systems/PowerUps';
+import {mercy,mercyCases,mercyTasks,mercyPad,mercyMed} from '../../src/world/MercyData';
+import {floorAt as hospitalFloor} from '../../src/world/Elevation';
 import {objectives,pad} from '../../src/systems/Operation';
 import {IMPASSABLE} from '../../src/systems/Navigation';
 
@@ -22,6 +24,7 @@ vi.mock('../../src/systems/Audio',()=>({AudioSystem:class {
   setMusicIntensity() {}
   setVolumes() {}
   follow() {}
+  update() {}
 }}));
 
 class ElementStub extends EventTarget {
@@ -42,7 +45,7 @@ class ElementStub extends EventTarget {
 
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
 
-function setupGame(location:'outpost'|'office'='outpost') {
+function setupGame(location:'outpost'|'office'|'hospital'='outpost', autoStart=true) {
   vi.useFakeTimers();
   vi.stubGlobal('localStorage',{getItem:()=>null,setItem:vi.fn()});
   const nodes = new Map<string,ElementStub>();
@@ -55,7 +58,7 @@ function setupGame(location:'outpost'|'office'='outpost') {
   }));
   vi.stubGlobal('window',Object.assign(new EventTarget(),{innerWidth:1280,innerHeight:720,devicePixelRatio:1}));
   const game = new Game(new ElementStub() as unknown as HTMLCanvasElement,{onPhaseChange:vi.fn(),onGameOver:vi.fn()},location);
-  game.start();
+  if(autoStart)game.start();
   const tick = ()=>game['update'](1/60);
   return {game,tick,element};
 }
@@ -441,8 +444,9 @@ it('can fire the first shell during a shotgun reload without conjuring ammunitio
   expect(gun.reserve).toBe(4);
 });
 
-it('simulates the full campaign with accelerated kills, phase choices and a timed pickup',()=>{
-  const {game,tick,element}=setupGame();
+it.each(['outpost','hospital'] as const)('simulates the full %s campaign with accelerated kills, phase choices and a timed pickup',location=>{
+  const {game,tick,element}=setupGame(location);
+  const ward=location==='hospital';
   const op=game.operation!;
   const bosses:string[]=[];
   let kills=0;
@@ -453,9 +457,9 @@ it('simulates the full campaign with accelerated kills, phase choices and a time
     while(op.target(wave)){
       const step=op.step;
       const target=op.target(wave)!;
-      game.player.position.set(target.x,0,target.z);
+      game.player.position.set(target.x,hospitalFloor(target.x,target.z),target.z);
       game['getNearestInteraction']()!.action();
-      game.player.position.set(0,0,0);
+      if(!ward)game.player.position.set(0,0,0);
       expect(op.step).toBe(step+1);
     }
     // Exercise each real spawn queue, skipping travel and death animations.
@@ -477,10 +481,10 @@ it('simulates the full campaign with accelerated kills, phase choices and a time
   expect(game.kills).toBe(kills);
   expect(bosses).toHaveLength(6);
   expect(bosses.at(-1)).toBe('Patient Zero');
-  expect(op.step).toBe(objectives.length);
+  expect(op.step).toBe(ward?mercyTasks.length:objectives.length);
   expect(op.multiplier).toBe(2);
   expect(op.extraction).toBe('approach');
-  game.player.position.set(pad.x,3.5,pad.z);
+  game.player.position.set(op.pad.x,hospitalFloor(op.pad.x,op.pad.z),op.pad.z);
   game.input.justPressed.add('KeyF');
   tick();
   const before=game.career.xp;
@@ -1098,4 +1102,71 @@ it('drops keyboard aim on pause, blur, sprint or a switch and allows Z for a hea
   tap();
   expect(game.player.staminaPoints).toBeCloseTo(stamina-28);
   expect(game.input.aiming).toBe(false);
+});
+
+it('connects every Saint Mercy objective, cache and station across the three ascents',()=>{
+  const {game}=setupGame('hospital');
+  game.nav.computeFlow(128,37);
+  for(const p of [...mercyTasks,...mercyCases,...mercy.stations,mercyPad,mercyMed,...mercy.spawns]){
+    const reachable=[-1,0,1].some(dx=>[-1,0,1].some(dz=>
+      game.nav.dist[game.nav.cellIndex(p.x+dx,p.z+dz)]<IMPASSABLE));
+    expect(reachable,JSON.stringify(p)).toBe(true);
+  }
+  game.input.setEnabled(true);
+  game.input.keys.add('KeyW');
+  for(let n=0;n<1600&&game.player.z>-42;n++)game.player.update(1/60,game.input,game.collision);
+  expect(game.player.z).toBeLessThan(-41);
+  expect(game.player.position.y).toBeCloseTo(12);
+  for(const [i,t] of mercyTasks.entries()){
+    game.wave=t.wave;
+    game.player.position.set(t.x,hospitalFloor(t.x,t.z),t.z);
+    game['getNearestInteraction']()!.action();
+    expect(game.operation!.step,t.label).toBe(i+1);
+  }
+});
+
+it('starts a Saint Mercy evacuation on the roof and completes a timed hold',()=>{
+  const {game,tick}=setupGame('hospital');
+  const op=game.operation!;
+  game.wave=10;
+  op.step=4;
+  op.decision=true;
+  game.input.justPressed.add('KeyX');
+  tick();
+  expect(op.target(game.wave)).toMatchObject(mercyPad);
+  game.player.position.set(mercyPad.x,12,mercyPad.z);
+  game.input.justPressed.add('KeyF');
+  tick();
+  expect(op.extraction).toBe('assault');
+  game['updateWaves'](91);
+  expect(game.phase).toBe('gameover');
+  expect(op.ending(true)).toBe('retreat');
+});
+
+it('keeps both stair routes open and resumes upstairs with the hospital story',()=>{
+  const {game}=setupGame('hospital');
+  game.input.setEnabled(true);
+  game.input.keys.add('KeyW');
+  for(const x of [108.5,147.5])for(const z of [24,0,-24]){
+    game.player.reset(x,z+1,0);
+    for(let n=0;n<270&&game.player.z>z-8.5;n++)game.player.update(1/60,game.input,game.collision);
+    expect(game.player.z).toBeLessThan(z-8);
+    expect(game.player.position.y).toBeCloseTo(hospitalFloor(x,z-8));
+  }
+  game.wave=16;
+  game.operation!.step=6;
+  game['saveCheckpoint']();
+  expect(game.continueCampaign()).toBe(true);
+  expect(game.player.position.y).toBe(12);
+  expect(game.operation!.target(16)).toEqual(mercyTasks[6]);
+  expect(game.collision.clearSegment(128,1.6,38,0,4,-22)).toBe(false);
+  expect(game.collision.clearSegment(128,1.6,24,0,4,-8)).toBe(true);
+});
+
+it.each(['hospital','outpost','office'] as const)('updates %s title visuals before starting a run',location=>{
+  const {game}=setupGame(location,false);
+  expect(game.phase).toBe('menu');
+  game['updateVisuals'](1/60);
+  game.start();
+  game['updateVisuals'](1/60);
 });

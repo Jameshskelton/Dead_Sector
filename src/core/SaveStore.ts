@@ -87,7 +87,7 @@ export class SaveStore {
       } catch { /* fall through */ }
     }
     try {
-      const raw = localStorage.getItem(SaveStore.key(slot)) ?? localStorage.getItem('dead-sector.checkpoint.v4');
+      const raw = localStorage.getItem(SaveStore.key(slot)) ?? localStorage.getItem('dead-sector.checkpoint.v4'+(slot===1?'.mercy':''));
       const env = migrateEnvelope(JSON.parse(raw ?? 'null'));
       return env ? decodeSave(env) : undefined;
     } catch { return undefined; }

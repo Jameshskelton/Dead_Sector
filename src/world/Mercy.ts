@@ -1,0 +1,265 @@
+import * as T from 'three';
+import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import {randomStream} from '../core/SeededRandom';
+import {buildStation,type BuiltMap} from './MapBuilder';
+import {mercyX as X,floorAt} from './Elevation';
+import {mercy,mercyTasks,mercyMed,mercyPower,mercyPad,levels,landings,rises} from './MercyData';
+
+const porcelain=0xcfcbb0, enamel=0x427c78, steel=0x637274, black=0x182427,
+  rust=0x702920, amber=0xffb350, ice=0xb7fff4, red=0xff3f29;
+export function buildMercy(scene:T.Scene):BuiltMap{
+  const random=randomStream(317);
+  const stationGroups=new Map<string,T.Group>(),props:BuiltMap['propColliders']=[];
+  const lamps:T.PointLight[]=[],status=new T.MeshBasicMaterial();
+  const cube=new T.BoxGeometry(),round=new RoundedBoxGeometry(1,1,1,2,.13);
+  const drum=new T.CylinderGeometry(.5,.5,1,16);
+  const paint=new T.MeshPhongMaterial({shininess:19,specular:0x24272b});
+  const lit=new T.MeshBasicMaterial();
+  const batch=new Map<T.Material,Map<T.BufferGeometry,{matrix:T.Matrix4;color:number}[]>>();
+  const part=new T.Object3D();
+  function piece(color:number,x:number,y:number,z:number,w:number,h:number,d:number,
+                 mat:T.Material=paint,geo:T.BufferGeometry=cube,pitch=0,roll=0,yaw=0){
+    let group=batch.get(mat);
+    if(!group)batch.set(mat,group=new Map());
+    let list=group.get(geo);
+    if(!list)group.set(geo,list=[]);
+    part.position.set(X+x,y,z);part.scale.set(w,h,d);
+    part.rotation.set(pitch,yaw,roll,'YXZ');part.updateMatrix();
+    list.push({matrix:part.matrix.clone(),color});
+  }
+  function surface(w:number,h:number,draw:(c:CanvasRenderingContext2D)=>void){
+    const canvas=document.createElement('canvas');
+    canvas.width=w;canvas.height=h;
+    draw(canvas.getContext('2d')!);
+    const map=new T.CanvasTexture(canvas);
+    map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+    return map;
+  }
+  function sign(text:string,x:number,y:number,z:number,width:number,back=false){
+    const map=surface(512,80,c=>{
+      c.fillStyle='#123836';c.fillRect(0,0,512,80);
+      c.fillStyle='#abeee0';c.fillRect(0,74,512,6);
+      c.font='bold 42px monospace';c.textAlign='center';
+      c.fillText(text,256,54,489);
+    });
+    const panel=new T.Mesh(new T.PlaneGeometry(width,.67),new T.MeshBasicMaterial({map}));
+    panel.position.set(X+x,y,z);
+    if(back)panel.rotation.y=Math.PI;
+    scene.add(panel);
+  }
+  const tile=surface(256,256,c=>{
+    c.fillStyle='#404d49';c.fillRect(0,0,256,256);
+    for(let i=0;i<64;i++){
+      c.fillStyle=['#a2a892','#919d90','#879487','#a5a994'][i%4===0?1:Math.floor(random()*4)];
+      c.fillRect(i%8*32,Math.floor(i/8)*32,31,31);
+    }
+    for(let i=0;i<3500;i++){
+      c.fillStyle=i%2?'#2e252218':'#e4dece20';
+      c.fillRect(random()*256,random()*256,random()*4,2);
+    }
+  });
+  tile.wrapS=tile.wrapT=T.RepeatWrapping;tile.repeat.set(13,4);
+  const terrazzo=new T.MeshPhongMaterial({map:tile,shininess:38,specular:0x49595a});
+  const stains=surface(128,128,c=>{
+    c.fillStyle='#e5e1d4';c.fillRect(0,0,128,128);
+    for(let i=0;i<180;i++){
+      c.fillStyle='#40372a15';c.fillRect(random()*128,0,random()*4,random()*47);
+      c.fillStyle='#2d241c24';c.fillRect(random()*128,127-random()*13,3,15);
+    }
+  });
+  const plaster=new T.MeshLambertMaterial({map:stains});
+  const monitor=surface(128,80,c=>{
+    c.fillStyle='#092626';c.fillRect(0,0,128,80);
+    c.fillStyle='#63ffc2';
+    for(let i=0;i<128;i++){
+      const p=i%58;
+      c.fillRect(i,38+(p===23?-24:p===24?14:p>14&&p<20?-5:0),2,p===23?34:2);
+    }
+    c.font='bold 15px monospace';c.fillText('000   03:17',6,70);
+  });
+  const pulse=new T.MeshBasicMaterial({map:monitor});
+  function bed(x:number,y:number,z:number,covered:boolean){
+    props.push({x:X+x,z,hx:.56,hz:1.12,top:1.13,rot:0});
+    piece(steel,x,y+.56,z,1.09,.13,2.15);
+    piece(porcelain,x,y+.73,z,1,.2,2,paint,round);
+    piece(0xbdb6a4,x,y+.87,z-.66,.83,.14,.45,paint,round);
+    piece(covered?0x7b8780:enamel,x,y+.86,z+.32,1.01,.08,1.28);
+    if(covered){
+      piece(0xb4b59f,x,y+1.02,z,.7,.39,1.76,paint,round,-.08);
+      piece(rust,x+.24,y+1.21,z-.3,.12,.02,.44,paint,cube,-.08);
+    }
+    for(const side of [-1,1]){
+      piece(steel,x,y+.88,z+side*1.05,1.12,.54,.06);
+      for(const foot of [-1,1]){
+        piece(steel,x+side*.44,y+.33,z+foot*.85,.06,.46,.06);
+        piece(black,x+side*.44,y+.12,z+foot*.85,.2,.1,.2,paint,drum,Math.PI/2);
+      }
+      piece(steel,x+side*.54,y+.95,z,.033,.04,1.95);
+    }
+    piece(steel,x-.54,y+1.42,z-.84,.036,2.13,.036);
+    piece(steel,x-.4,y+2.47,z-.84,.34,.035,.035);
+    piece(covered?rust:0xb7dace,x-.27,y+2.21,z-.84,.16,.38,.07,paint,round);
+    piece(black,x+.37,y+1.39,z-1.02,.54,.39,.2,paint,round);
+    piece(0xffffff,x+.37,y+1.39,z-.915,.46,.31,.015,pulse);
+  }
+  for(const w of mercy.walls){
+    const y=w.y??0,x=w.x-X;
+    const outside=w.z<=-32;
+    piece(outside?steel:porcelain,x,y+w.h/2,w.z,w.w,w.h,w.d,outside?paint:plaster);
+    if(outside){
+      for(let i=-3;i<=3;i++)piece(black,x,y+.88+i*.17,w.z+w.d/2,w.w*.81,.083,.07);
+    }else{
+      piece(enamel,x,y+.67,w.z,w.w+.025,1.34,w.d+.025);
+      piece(0xd4ac51,x,y+1.36,w.z,w.w+.04,.07,w.d+.04);
+      piece(black,x,y+.09,w.z,w.w+.06,.18,w.d+.06);
+    }
+  }
+  for(const [i,z] of landings.entries()){
+    const y=i*4,roof=i===3;
+    piece(roof?0x586066:0xffffff,0,y-.105,z,52,.21,roof?20:16,roof?paint:terrazzo);
+    if(roof)continue;
+    piece(0x71766d,0,y+4,z,52,.23,16);
+    for(const x of [-22,-11,0,11,22]){
+      for(const dz of [-5,0,5]){
+        piece(black,x,y+3.8,z+dz,2.45,.11,.52);
+        const dead=random()<.19;
+        for(const edge of [-.13,.13])piece(dead?0x393e39:ice,x,y+3.73,z+dz+edge,2.28,.05,.09,lit);
+      }
+      const light=new T.PointLight(ice,11,11,1.65);
+      light.position.set(X+x,y+3.32,z);lamps.push(light);scene.add(light);
+    }
+    for(const s of [-1,1]){
+      piece(0x237e89,s*1.29,y+.009,z,.13,.01,16);
+      piece(steel,s*16,y+3.72,z,.16,.17,16);
+      for(let j=0;j<12;j++)piece(j%2?0x576e66:0x758881,s*(12.46-j*.13),y+2.33,z-2.8,.16,2.46,.085,paint,cube,0,0,j%2?.38:-.38);
+      for(const k of [-1,1]){
+        if(i===0){
+          for(let j=0;j<3;j++){
+            const x=s*(6.8+j*1.21);
+            piece(0x386066,x,.46,z+k*2.65,1.11,.2,.72,paint,round);
+            piece(0x386066,x,.85,z+k*2.95,1.1,.82,.14,paint,round);
+            piece(steel,x,.21,z+k*2.65,.12,.42,.12);
+          }
+          props.push({x:X+s*8,z:z+k*2.65,hx:1.8,hz:.38,top:1.24,rot:0});
+        }else bed(s*8,y,z+k*1.71,i===2||s===k);
+      }
+      if(i===2){
+        for(let j=0;j<4;j++)for(let k=0;k<3;k++){
+          const x=s*(19.52+j*1.67);
+          piece(steel,x,y+.64+k*.91,z+.2,1.59,.84,.12);
+          piece(black,x,y+.62+k*.91,z+.28,.55,.09,.08);
+          piece(porcelain,x+.46,y+.78+k*.91,z+.27,.27,.13,.04);
+        }
+        piece(steel,s*8,y+3.25,z,.1,1.32,.1);
+        piece(enamel,s*8,y+2.64,z,1.42,.27,1.42,paint,drum);
+        for(let k=0;k<6;k++)piece(0xffe69d,s*8+.47*Math.sin(k*1.047),y+2.49,z+.47*Math.cos(k*1.047),.3,.06,.3,lit,drum);
+      }
+    }
+    for(let j=0;j<47;j++){
+      const a=random()*6.28,r=random()*1.02;
+      piece(0x5c2a27,3+r*Math.sin(a),y+.014,z+2+r*Math.cos(a),.05+random()*.25,.004,.08+random()*.21,paint,drum);
+    }
+    sign(levels[i],0,y+3.16,z+1,4);
+    sign(levels[i],0,y+3.16,z-1,4,true);
+    for(const x of [-19.5,0,19.5]){
+      const flight=rises[i];
+      const stair=x!==0;
+      const width=stair?5:6;
+      const incline=Math.atan(.5);
+      piece(0x656c68,x,y+1.92,flight,width,.14,Math.sqrt(80),paint,cube,incline);
+      if(stair)for(let j=0;j<24;j++){
+        piece(steel,x,y+j/6,flight+4-(j+.5)/3,width,.164,.334);
+        piece(amber,x,y+j/6+.085,flight+4-j/3-.045,width,.01,.082,lit);
+      }
+      for(const side of [-1,1]){
+        piece(stair?steel:ice,x+side*(width/2-.22),y+3,flight,.065,.075,8.9,stair?paint:lit,cube,incline);
+        for(const dz of [-3,0,3])piece(steel,x+side*(width/2-.22),y+.5+2-dz*.5,flight+dz,.05,1,.05);
+      }
+      piece(0x394643,x,y+6,flight,width,.21,Math.sqrt(80),paint,cube,incline);
+      sign('↑ '+levels[i+1],x,y+3.17,flight+4.18,4);
+      sign('↓ '+levels[i],x,y+7.12,flight-4.16,4,true);
+    }
+  }
+  // Reception switchboard, unclaimed keys and an off-hook handset.
+  props.push({x:X+3.7,z:29,hx:2.02,hz:.68,top:1.22,rot:0});
+  piece(enamel,3.7,.56,29,4,1.12,1.3);
+  piece(porcelain,3.7,1.15,29,4.2,.12,1.41);
+  piece(black,2.3,1.32,29,.49,.23,.37,paint,round);
+  piece(black,2,1.25,29.42,.54,.12,.12,paint,round,0,0,.37);
+  for(let i=0;i<9;i++)piece(i===5?red:amber,2.18+i%3*.12,1.44,28.91+Math.floor(i/3)*.08,.065,.01,.05,lit);
+  sign('ST MERCY   +   03:17',3.7,2.56,29,4.1);
+  for(const [i,p] of [mercyPower,mercyMed].entries()){
+    const x=p.x-X,y=floorAt(p.x,p.z),z=p.z+1.52;
+    props.push({x:p.x,z,hx:1.22,hz:.5,top:2,rot:0});
+    piece(steel,x,y+1,z,2.44,2,1);
+    piece(0xffffff,x,y+1.55,z-.52,1.83,.14,.05,status);
+    if(i===1){
+      for(const sign of [-1,1])piece(red,x,y+1,z-.53,sign>0?.24:1.08,sign>0?1.08:.24,.04,lit);
+    }else for(let j=0;j<9;j++)piece(black,x,y+.34+j*.11,z-.52,1.77,.05,.05);
+    sign(i?'TRIAGE  +':'EMERGENCY POWER',x,y+2.54,z,3.2,true);
+  }
+  // A physical console for each remote interaction. Keep the approach side free.
+  for(const [i,t] of mercyTasks.entries()){
+    if(i===0||i===2)continue;
+    const x=t.x-X||1.77,y=floorAt(t.x,t.z),z=t.z-1.2;
+    props.push({x:X+x,z,hx:.55,hz:.31,top:1.51,rot:0});
+    piece(steel,x,y+.61,z,1.08,1.22,.6);
+    piece(black,x,y+1.38,z,.77,.49,.52,paint,round);
+    piece(ice,x,y+1.39,z+.267,.58,.35,.015,pulse);
+    piece(i===11?red:amber,x+.39,y+1.15,z+.32,.17,.08,.04,lit);
+    for(let k=0;k<3;k++)piece(enamel,x,y+.21+k*.31,z+.3,.92,.27,.05);
+    sign(t.label.slice(5).toUpperCase(),x,y+2.09,z,2.65);
+  }
+  // Landing lights, aviation mast and a ring of rain-dark apartment towers.
+  const beacon=new T.PointLight(red,0,17);
+  beacon.position.set(mercyPad.x,14,mercyPad.z);scene.add(beacon);
+  for(let i=0;i<32;i++){
+    const a=i*Math.PI/16,x=Math.sin(a)*5,z=-42+Math.cos(a)*5;
+    piece(i%4?porcelain:amber,x,12.025,z,.88,.035,.26,lit,cube,0,0,a);
+    if(i%4===0)piece(red,x,12.11,z,.21,.19,.21,lit,drum);
+  }
+  for(const side of [-1,1]){
+    for(let j=0;j<10;j++)piece(amber,side*25,12.015,-33-j*2,.24,.02,1.16,lit);
+    for(let j=0;j<6;j++)piece(steel,side*23,12.92+j*1.5,-49,.22,1.5,.22,j%2?lit:paint,drum);
+    piece(red,side*23,21.98,-49,.28,.41,.28,lit,drum);
+  }
+  // The last ambulance never made it. Its windsock still points out over the city.
+  piece(steel,-23,14.75,-49,.09,5.5,.09,paint,drum);
+  for(let i=0;i<7;i++){
+    const diameter=.72-i*.067;
+    piece(i%2?porcelain:red,-23+.42*i,17.42-i*.115,-49,diameter,.44,diameter,lit,drum,0,1.305);
+  }
+  for(const s of [-1,1]){
+    piece(black,13*s,14.54,-42,3.1,.12,4.4);
+    for(const dz of [-1,1]){
+      piece(steel,13*s,14.7,-42+dz,1.83,.31,1.83,paint,drum);
+      for(let k=-4;k<=4;k++)piece(black,13*s+k*.175,14.87,-42+dz,.054,.04,1.66-Math.abs(k)*.17);
+    }
+    for(const width of [.48,2.08])
+      piece(red,s*13,13.34,-39.46,width,2.56-width,.055,lit);
+    piece(steel,s*13,15.74,-44,.115,2.6,.115,paint,drum);
+    piece(black,s*13,17,-44,2.5,.69,.28);
+    for(let i=-2;i<=2;i++)piece(ice,s*13+.45*i,16.97,-43.83,.38,.43,.08,lit,cube,-.34);
+  }
+  for(let i=0;i<44;i++){
+    const a=i*Math.PI/22,d=38+random()*23,x=d*Math.sin(a),z=-42+d*Math.cos(a);
+    if(z>-30&&Math.abs(x)<32)continue;
+    const h=11+random()*22;
+    piece(0x263139,x,h/2,z,7,h,7);
+    for(let j=0;j<18;j++)piece(random()<.6?0x4b5853:0xd19852,x+(random()-.5)*6,h-1-Math.floor(j/3)*2,z+(z< -42?3.52:-3.52),.74,.88,.05,lit);
+  }
+  for(const [mat,geometries] of batch)for(const [geo,items] of geometries){
+    const mesh=new T.InstancedMesh(geo,mat,items.length);
+    items.forEach((item,i)=>{mesh.setMatrixAt(i,item.matrix);mesh.setColorAt(i,new T.Color(item.color));});
+    mesh.receiveShadow=true;
+    scene.add(mesh);
+  }
+  for(const s of mercy.stations){
+    const group=buildStation(s,scene);
+    group.position.set(s.x,floorAt(s.x,s.z),s.z);
+    group.rotation.y=s.rot;
+    scene.add(group);stationGroups.set(s.id,group);
+  }
+  return {scene,stationGroups,propColliders:props,panels:new Map(),doorMeshes:new Map(),
+    barricadeMeshes:new Map(),roofs:[],flickerLights:[],expansion:{beacon,status,lamps}};
+}

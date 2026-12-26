@@ -3,6 +3,41 @@
 ## Current objective
 Deliver a complete, playable DEAD SECTOR vertical slice and verify it end-to-end.
 
+## P2 brutalist architecture
+- Added `tools/art/brutal.mjs`: data-driven portal surrounds, wall piers,
+  stepped bases, coffered ceiling bays, breach-window embrasures and hero details.
+- Courtyard: deep window surrounds, bearing bands, corner buttresses and a
+  flat-capped clock/communications block.
+- Hero interiors: armory bridge crane and utility light, lab airlock ribs and
+  service spine, bunker blast-door machinery and heavier coffer ribs.
+- `MapData.ts` now owns sector identities (`SECTORS`), open/gate framing
+  (`THRESHOLDS`) and portal styles on `DoorDef`; all six interiors use the
+  generated shell.
+- Added `src/render/Monitors.ts`: Outpost bunker and Orbit Records security
+  banks with a live low-resolution camera feed, procedural grid/threat screens,
+  power-aware OSD/static and physical CCTV props. Feed renders are visibility-
+  and cadence-gated.
+- Extended `src/render/Atmosphere.ts` with near-ground haze cards alongside the
+  existing dust/ash motes; both scale by graphics preset.
+- Door-opening clearance and horde routes remain covered by `sectorArt` and
+  expansion tests. Generated art: court 18.7k triangles; sectors 127.4k.
+- Verification: Vitest 172/172, Playwright 8/8, production build clean.
+
+## P0/P1 art foundation
+- Added `ART_DIRECTION.md`: palette, material families, emergency lighting states,
+  readability rules and quality guardrails.
+- Added `tools/art/review.mjs` / `npm run art:review`: deterministic in-engine
+  captures of the title, courtyard power states, horde readability, armory, bunker,
+  lab and Orbit reception.
+- Added neutral tone mapping and a tighter industrial grade.
+- Added depth-aware low atmosphere to `Signal`, plus camera-local dust/ash.
+- Added authored red emergency fixtures at thresholds, high/ultra fog shafts and
+  emergency color shift for courtyard floodlights. Red fixtures survive the light
+  budget without becoming a global tint.
+- Rebalanced moonlight/fill and practical intensities; converted architecture and
+  props to shared standard-material finishes and muted the brick/wood palettes.
+- Verification: Vitest 169/169, Playwright 8/8, production build clean.
+
 ## Completed & verified
 - Full source tree (core/world/entities/systems/ui) + `Game.ts` orchestrator + `main.ts` boot/menus.
 - `tsc --noEmit` clean; `vite build` clean (dist/ ~120KB app + 479KB three).

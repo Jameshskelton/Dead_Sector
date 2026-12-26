@@ -35,13 +35,24 @@ export class RasterBudget {
 
 const fragmentShader=`
 uniform sampler2D source;
+uniform sampler2D sceneDepth;
+uniform mat4 inverseProjection;
+uniform mat4 cameraWorld;
+uniform vec3 fogColor;
 uniform vec2 texel;
 uniform float tick, grain, distortion, injury, glow, office, focus, exposure;
+uniform float fogDensity, fogHeight, fogTime, atmosphere;
 varying vec2 vUv;
 float hash(vec2 p){
   vec3 p3=fract(vec3(p.xyx)*.1031);
   p3+=dot(p3,p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
+}
+float valueNoise(vec2 p){
+  vec2 i=floor(p),f=fract(p);
+  f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),
+             mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);
 }
 void main(){
   vec2 p=vUv*2.-1.;
@@ -52,6 +63,25 @@ void main(){
   uv.x+=distortion*texel.x*edge*(hash(vec2(row,tick))-.5)*.78;
   vec2 fringe=texel*p*edge*distortion*.88;
   vec3 c=texture2D(source,uv).rgb;
+
+  // Depth-aware, low-lying atmosphere. Height and two noise scales keep the
+  // haze out of the upper frame and stop it reading as a flat screen filter.
+  float depth=texture2D(sceneDepth,uv).x;
+  if(depth<.9999){
+    vec4 eye=inverseProjection*vec4(p,depth*2.-1.,1.);
+    eye/=eye.w;
+    float distance=length(eye.xyz);
+    vec3 world=(cameraWorld*eye).xyz;
+    float height=max(world.y,.0);
+    vec2 drift=world.xz*.115+vec2(fogTime*.009,fogTime*.004);
+    float broad=valueNoise(drift);
+    float fine=valueNoise(drift*2.7+vec2(5.3,17.1));
+    float ground=exp(-height*max(.04,fogHeight));
+    float bank=(.34+.66*ground)*(.66+.34*broad)*(.86+.14*fine);
+    float amount=(1.-exp(-distance*fogDensity*1.15))*bank*atmosphere;
+    c=mix(c,fogColor,clamp(amount,.0,1.));
+  }
+
   if(distortion>0.){
     c.r=texture2D(source,uv+fringe).r;
     c.b=texture2D(source,uv-fringe).b;
@@ -65,33 +95,49 @@ void main(){
     c+=max(mean-.52,0.)*mix(.13,.045,office);
   }
   float l=dot(c,vec3(.299,.587,.114));
-  c=mix(vec3(l),c,mix(.86,.97,office));
-  vec3 cold=c*mix(vec3(.92,1.015,1.09),vec3(1.095,1.02,.88),smoothstep(.038,.52,l));
+  c=mix(vec3(l),c,mix(.80,.96,office));
+  vec3 cold=c*mix(vec3(.90,1.015,1.075),vec3(1.085,1.02,.89),smoothstep(.038,.52,l));
   vec3 cream=c*vec3(1.035,1.,.943);
-  c=mix(cold,cream,office)+vec3(.004,.007,.009)*(1.-l);
-  c*=exposure*(1.-smoothstep(.17,2.,edge)*(mix(.44,.24,office)+.22*injury));
+  c=mix(cold,cream,office)+vec3(.004,.008,.005)*(1.-l);
+  c*=exposure*(1.-smoothstep(.17,2.,edge)*(mix(.49,.25,office)+.22*injury));
   c.r+=injury*.075*edge;
+
+  // Gentle filmic shoulder and a cool-to-warm industrial grade before the
+  // five-bit world palette. The HUD is never routed through this pass.
+  vec3 shaped=c*c*(3.-2.*c);
+  c=mix(c,shaped,mix(.13,.06,office));
+  c.r+=smoothstep(.54,.9,l)*.018;
+  c.g+=smoothstep(.42,.85,l)*.006;
+
   vec3 rgb=linearToOutputTexel(vec4(max(c,0.),1.)).rgb;
   vec2 cell=floor(uv/texel);
   float noise=hash(cell+tick*vec2(17.,31.))-.5;
+  float chroma=hash(cell*1.31+tick*vec2(7.,43.))-.5;
   float stipple=fract(dot(cell,vec2(.25,.625)))-.5;
   rgb= floor(rgb*31.+.5+stipple*.82)/31.;
-  rgb+=grain*noise*(.075-.038*l)*(1.-.78*focus*(1.-smoothstep(.02,.36,edge)));
-  rgb*=1.-distortion*.046*mod(row,2.);
+  float grainAmount=grain*(.064-.032*l)*(1.-.78*focus*(1.-smoothstep(.02,.36,edge)));
+  rgb+=grainAmount*noise*vec3(.92,1.,1.04);
+  rgb+=grainAmount*.18*chroma*vec3(.9,.98,1.08);
+  rgb*=1.-distortion*.042*mod(row,2.);
   gl_FragColor=vec4(rgb,1.);
 }`;
 
 export class Signal {
+  readonly depthTexture=new THREE.DepthTexture(1,1,THREE.UnsignedShortType);
   readonly buffer=new THREE.WebGLRenderTarget(1,1,{
     magFilter:THREE.NearestFilter,minFilter:THREE.NearestFilter,colorSpace:THREE.SRGBColorSpace,
-    generateMipmaps:false,stencilBuffer:false
+    generateMipmaps:false,stencilBuffer:false,depthTexture:this.depthTexture
   });
   private budget=new RasterBudget();
   private view=new THREE.Scene();
   private camera=new THREE.OrthographicCamera(-1,1,1,-1,0,2);
   private uniforms={
     office:{value:0},focus:{value:0},exposure:{value:1},
-    source:{value:this.buffer.texture},texel:{value:new THREE.Vector2()},
+    source:{value:this.buffer.texture},sceneDepth:{value:this.depthTexture},
+    inverseProjection:{value:new THREE.Matrix4()},cameraWorld:{value:new THREE.Matrix4()},
+    fogColor:{value:new THREE.Color(0x0a0d12)},fogDensity:{value:.01},
+    fogHeight:{value:.26},fogTime:{value:0},atmosphere:{value:1},
+    texel:{value:new THREE.Vector2()},
     tick:{value:0},grain:{value:1},distortion:{value:1},injury:{value:0},glow:{value:1}
   };
   private quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
@@ -101,20 +147,27 @@ export class Signal {
   private clock=0;
   private preset?:GraphicsPreset;
   constructor(){
+    this.buffer.depthTexture=this.depthTexture;
+    this.depthTexture.format=THREE.DepthFormat;
     this.quad.frustumCulled=false;
     this.view.add(this.quad);
   }
+
   resize(w:number,h:number,preset:GraphicsPreset){
     if(this.preset!==preset) this.budget=new RasterBudget();
     this.preset=preset;
     const [width,height]=this.budget.size(w,h,preset);
     this.buffer.setSize(width,height);
+    this.depthTexture.image.width=width;
+    this.depthTexture.image.height=height;
     this.uniforms.texel.value.set(1/width,1/height);
   }
+
   draw(renderer:THREE.WebGLRenderer,scene:THREE.Scene,camera:THREE.Camera,settings:Settings,dt:number,health:number,office=false,focus=0){
     if(this.budget.sample(dt)) this.resize(window.innerWidth,window.innerHeight,settings.graphics);
     this.clock+=dt;
     const u=this.uniforms;
+    camera.updateMatrixWorld();
     u.office.value=Number(office);
     u.focus.value=focus;
     u.exposure.value=settings.brightness;
@@ -123,6 +176,16 @@ export class Signal {
     u.distortion.value=Number(settings.distortion && !settings.reducedMotion);
     u.injury.value=THREE.MathUtils.clamp(1-health*2,0,1);
     u.glow.value=Number(settings.graphics==='high'||settings.graphics==='ultra');
+    const fog=scene.fog instanceof THREE.FogExp2?scene.fog:null;
+    if(fog)u.fogColor.value.copy(fog.color);
+    else u.fogColor.value.setHex(office?0x796b5b:0x0a0d12);
+    const presence={low:.38,medium:.68,high:1,ultra:1}[settings.graphics];
+    u.fogDensity.value=(fog?.density??.01)*.34*presence;
+    u.fogHeight.value=office?.62:.24;
+    u.fogTime.value=settings.reducedMotion?0:this.clock;
+    u.atmosphere.value=presence;
+    u.inverseProjection.value.copy(camera.projectionMatrixInverse);
+    u.cameraWorld.value.copy(camera.matrixWorld);
     renderer.info.autoReset=false;
     renderer.info.reset();
     renderer.setRenderTarget(this.buffer);
@@ -131,6 +194,7 @@ export class Signal {
     renderer.render(this.view,this.camera);
   }
   dispose(){
+    this.depthTexture.dispose();
     this.buffer.dispose();
     this.quad.geometry.dispose();
     this.quad.material.dispose();

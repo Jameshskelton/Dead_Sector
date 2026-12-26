@@ -230,6 +230,16 @@ export function buildCorpse(kind:string,variant:number){
     add(g,muscle,bare?skin:cloth,0,-.139,0,width,.444,width,s*.077);
     add(g,muscle,bare?gore:long?cloth:skin,s*.011,-.335,0,width*.85,.222,width*.86);
     add(g,muscle,skin,s*.012,-.577,.033,width*.83,.382,width*.87,0,-.19);
+    // Salvaged identifiers stay on the limb when it breaks away.
+    if(civilian&&s===side){
+      if(role==='patient'||role==='orderly'){
+        add(g,muscle,bone,0,-.65,.058,.17,.065,.153,0,-.19);
+        add(g,strip,black,0,-.65,.134,.074,.025,.012);
+      }else if(role==='guard'||role==='foreman'){
+        add(g,muscle,role==='guard'?0xaec0b3:0xe0ce78,0,-.191,0,.205,.075,.205);
+        add(g,strip,boot,0,-.19,.103,.061,.034,.015);
+      }
+    }
     if(s===side||bare)add(g,shard,gore,s*.014,-.532,.096,.078,.189,.05,s*.15);
     else if(long)add(g,muscle,cloth,s*.01,-.526,.027,width*.91,.309,width*.94,0,-.19);
     else if(civilian)add(g,muscle,bone,0,-.709,.058,.142,.043,.138);

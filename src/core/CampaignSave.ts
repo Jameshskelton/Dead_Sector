@@ -4,7 +4,7 @@ import {SaveStore} from './SaveStore';
 const store = new SaveStore();
 
 export type Checkpoint=ReturnType<Game['checkpointData']>;
-const slot='dead-sector.checkpoint.v4', archive='dead-sector.endings.v4';
+
 
 // Detect truncated or accidentally edited saves before mutating a live game.
 function checksum(text:string){
@@ -15,10 +15,15 @@ function checksum(text:string){
 export class CampaignSave {
   private data='';
   readonly seen=new Set<Ending>();
-  constructor(){
+  private readonly slot:string;
+  private readonly archive:string;
+  constructor(private mercy=false){
+    const suffix=mercy?'.mercy':'';
+    this.slot='dead-sector.checkpoint.v4'+suffix;
+    this.archive='dead-sector.endings.v4'+suffix;
     try{
-      this.data=localStorage.getItem(slot)??'';
-      const ids=JSON.parse(localStorage.getItem(archive)??'[]');
+      this.data=localStorage.getItem(this.slot)??'';
+      const ids=JSON.parse(localStorage.getItem(this.archive)??'[]');
       if(Array.isArray(ids))for(const id of ids)if(Object.hasOwn(endings,id))this.seen.add(id);
     }catch{ /* Storage unavailable. Keep the session playable. */ }
   }
@@ -35,9 +40,9 @@ export class CampaignSave {
     const body=JSON.stringify(save);
     this.data=JSON.stringify({version:1,body,sum:checksum(body)});
     let ok = false;
-    try{localStorage.setItem(slot,this.data); ok = true;}catch{ /* memory only */ }
+    try{localStorage.setItem(this.slot,this.data); ok = true;}catch{ /* memory only */ }
     // Durable IndexedDB slot 0 (async, best-effort); localStorage remains the sync fallback.
-    void store.write(0,save);
+    void store.write(this.mercy?1:0,save);
     return ok;
   }
   finish(ending:Ending,attempt:string,paid:number){
@@ -47,9 +52,9 @@ export class CampaignSave {
       if(ending==='lost')this.write({...saved,paid});
       else{
         this.data='';
-        try{localStorage.removeItem(slot);}catch{ /* memory only */ }
+        try{localStorage.removeItem(this.slot);}catch{ /* memory only */ }
       }
     }
-    try{localStorage.setItem(archive,JSON.stringify([...this.seen]));}catch{ /* memory only */ }
+    try{localStorage.setItem(this.archive,JSON.stringify([...this.seen]));}catch{ /* memory only */ }
   }
 }

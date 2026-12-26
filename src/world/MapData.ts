@@ -16,11 +16,15 @@ export interface WallDef {
   y?: number;
 }
 
+export type DoorStyle = 'standard' | 'blast' | 'bulkhead' | 'shutter';
+
 export interface DoorDef {
   id: string;
   x: number; z: number; w: number; d: number; h: number;
   cost: number;
   label: string;
+  /** Controls the generated structural portal around the opening. */
+  style?: DoorStyle;
 }
 
 export interface BarricadeDef {
@@ -55,6 +59,35 @@ export interface StationDef {
   cost?: number;
 }
 
+export type SectorStyle = 'quarters' | 'infirmary' | 'armory' | 'laboratory' | 'bunker' | 'generator';
+export type FloorFinish = 'parquet' | 'porcelain' | 'tread';
+
+/** Open or powered thresholds that receive a generated structural surround. */
+export interface ThresholdDef {
+  x: number; z: number;
+  width: number; height: number;
+  /** x = opening runs along x, z = opening runs along z. */
+  axis: 'x' | 'z';
+  style?: DoorStyle;
+}
+
+/**
+ * Sector-level presentation metadata. The generated art kit addresses rooms by
+ * these bounds and identities, so a layout change cannot leave a hand-built
+ * architectural treatment behind in the wrong space.
+ */
+export interface SectorDef {
+  name: string;
+  style: SectorStyle;
+  l: number; r: number; n: number; s: number;
+  wall: number;
+  trim: number;
+  light: number;
+  structural: number;
+  floor: FloorFinish;
+  hero?: boolean;
+}
+
 export interface MapData {
   walls: WallDef[];
   doors: DoorDef[];
@@ -63,6 +96,8 @@ export interface MapData {
   props: PropDef[];
   lights: LightDef[];
   stations: StationDef[];
+  sectors?: SectorDef[];
+  thresholds?: ThresholdDef[];
   playerStart: { x: number; z: number; yaw: number };
   perimeter: { minX: number; maxX: number; minZ: number; maxZ: number };
   landmarks: Array<{ x: number; z: number; type: string }>;
@@ -245,10 +280,10 @@ for(const {x,n,s} of links){
 
 // === Doors (locked, player-only) ============================================
 const doors: DoorDef[] = [
-  ...links.map(({id,x,n,s,label,side})=>({id,x,z:side>0?s:n,w:3,d:.6,h:2.8,cost:0,label})),
-  { id: 'east_gate', x: 14, z: 23, w: 0.6, d: 4, h: 4.2, cost: 0, label: 'EAST SHUTTER' },
-  { id: 'bunker_door', x: 0, z: 12.5, w: 2.8, d: 0.6, h: 2.8, cost: 1200, label: 'BUNKER' },
-  { id: 'annex_door', x: -20, z: 18, w: 0.6, d: 2.8, h: 2.8, cost: 900, label: 'GENERATOR' },
+  ...links.map(({id,x,n,s,label,side})=>({id,x,z:side>0?s:n,w:3,d:.6,h:2.8,cost:0,label,style:'standard' as const})),
+  { id: 'east_gate', x: 14, z: 23, w: 0.6, d: 4, h: 4.2, cost: 0, label: 'EAST SHUTTER', style: 'shutter' },
+  { id: 'bunker_door', x: 0, z: 12.5, w: 2.8, d: 0.6, h: 2.8, cost: 1200, label: 'BUNKER', style: 'blast' },
+  { id: 'annex_door', x: -20, z: 18, w: 0.6, d: 2.8, h: 2.8, cost: 900, label: 'GENERATOR', style: 'bulkhead' },
 ];
 
 // === Barricaded windows (zombie entry points through buildings) =============
@@ -326,26 +361,27 @@ const props: PropDef[] = [
 
 // === Lights =================================================================
 const lights: LightDef[] = [
-  ...links.map(({x,n,s})=>({x,z:(n+s)/2,y:2.9,color:x<0?0xff9838:0x79efff,intensity:11,range:6})),
-  { x: 25, y: 3.2, z: -17, color: 0x9effdf, intensity: 20, range: 16, flicker: true },
-  { x: 29, y: 3.2, z: -29, color: 0xff4835, intensity: 18, range: 16, flicker: true },
-  // Courtyard floodlights (sodium west, clinical east)
-  { x: -11, y: 4.6, z: -9, color: 0xffb02e, intensity: 28, range: 22, flicker: true },
-  { x: 11, y: 4.6, z: -9, color: 0x8bccc8, intensity: 24, range: 22, flicker: true },
-  { x: -11, y: 4.6, z: 9, color: 0xffb02e, intensity: 20, range: 20 },
-  { x: 11, y: 4.6, z: 9, color: 0xffb02e, intensity: 20, range: 20 },
+  ...links.map(({x,n,s})=>({x,z:(n+s)/2,y:2.9,color:x<0?0xe9a05d:0xa9c3bc,intensity:34,range:8})),
+  { x: 25, y: 3.2, z: -17, color: 0x9ebdb8, intensity: 58, range: 18, flicker: true },
+  { x: 29, y: 3.2, z: -29, color: 0xff3b24, intensity: 42, range: 15, flicker: true },
+  // Courtyard floodlights (sodium west, neutral clinical east)
+  { x: -11, y: 4.6, z: -9, color: 0xffa45a, intensity: 82, range: 24, flicker: true },
+  { x: 11, y: 4.6, z: -9, color: 0xb1c8c0, intensity: 72, range: 24, flicker: true },
+  { x: -11, y: 4.6, z: 9, color: 0xe9a05d, intensity: 64, range: 22 },
+  { x: 11, y: 4.6, z: 9, color: 0xd79650, intensity: 64, range: 22 },
   // Barracks room 1 (z -12..-21)
-  { x: -6, y: 3.2, z: -16.5, color: 0xd8e4d0, intensity: 14, range: 14, flicker: true },
+  { x: -6, y: 3.2, z: -16.5, color: 0xc6c6b7, intensity: 56, range: 16, flicker: true },
   // Barracks room 2 (z -21..-30)
-  { x: -6, y: 3.2, z: -25.5, color: 0xd8e4d0, intensity: 12, range: 14, flicker: true },
-  // Armory (emergency red)
-  { x: -27, y: 3.2, z: -3, color: 0xff4433, intensity: 12, range: 12, flicker: true },
-  // Lab (cyan)
-  { x: 24, y: 3.2, z: 0, color: 0x66ddff, intensity: 14, range: 14, flicker: true },
+  { x: -6, y: 3.2, z: -25.5, color: 0xc6c6b7, intensity: 52, range: 16, flicker: true },
+  // Armory: a hard utility work light against the red emergency circuit.
+  { x: -22, y: 3.12, z: -4.6, color: 0xb8c4b8, intensity: 46, range: 13, flicker: true },
+  { x: -27, y: 3.2, z: -3, color: 0xff3b24, intensity: 66, range: 16, flicker: true },
+  // Lab (cold, desaturated fluorescent)
+  { x: 24, y: 3.2, z: 0, color: 0x9fbcbb, intensity: 62, range: 17, flicker: true },
   // Bunker (amber pulse)
-  { x: -6, y: 3.4, z: 20, color: 0xffb02e, intensity: 16, range: 16 },
-  // Annex (green)
-  { x: -27, y: 3.2, z: 18, color: 0x7dff8a, intensity: 14, range: 14, flicker: true },
+  { x: -6, y: 3.4, z: 20, color: 0xd79650, intensity: 68, range: 18, flicker:true },
+  // Annex (aged amber)
+  { x: -27, y: 3.2, z: 18, color: 0xc3b792, intensity: 58, range: 16, flicker: true },
 ];
 
 // === Stations ===============================================================
@@ -376,6 +412,38 @@ const stations: StationDef[] = [
   { type: 'ammo', x: 0, z: 13, rot: Math.PI, id: 'ammo_bunker', cost: 500 },
 ];
 
+// === Sector identities ======================================================
+// These bounds describe the handcrafted interiors and their architectural kit.
+// Hero sectors receive additional structural framing, service detail and light.
+export const SECTORS: SectorDef[] = [
+  { name:'Quarters', style:'quarters', l:-14, r:14, n:-30, s:-12,
+    wall:0xa68c77, trim:0x7d3e2e, light:0xffbb68, structural:0x77766a, floor:'parquet' },
+  { name:'Infirmary', style:'infirmary', l:18, r:37, n:-34, s:-13,
+    wall:0xbbc0b6, trim:0x397c73, light:0x9bffdf, structural:0x85867b, floor:'porcelain' },
+  { name:'Ordnance', style:'armory', l:-38, r:-16, n:-8, s:8,
+    wall:0x747a72, trim:0x9c472f, light:0xff5839, structural:0x626760, floor:'tread', hero:true },
+  { name:'Virology', style:'laboratory', l:16, r:38, n:-8, s:8,
+    wall:0x95a6a2, trim:0x2d6570, light:0x6bf4ff, structural:0x858c84, floor:'porcelain', hero:true },
+  { name:'Shelter', style:'bunker', l:-14, r:14, n:12.5, s:30,
+    wall:0x848379, trim:0x9b722f, light:0xffb946, structural:0x65665d, floor:'tread', hero:true },
+  { name:'Dynamo', style:'generator', l:-34, r:-20, n:14, s:22,
+    wall:0x888578, trim:0x507c55, light:0xb6ff79, structural:0x717167, floor:'tread' },
+];
+
+// === Structural thresholds ==================================================
+// These are the deep portal surrounds in the art kit. Door-bearing thresholds
+// use their DoorDef style; these cover open passages and the courtyard gates.
+export const THRESHOLDS: ThresholdDef[] = [
+  { x: 0, z: -10, width: 2.8, height: 2.8, axis: 'x', style: 'bulkhead' },
+  { x: 0, z: 10, width: 2.8, height: 2.8, axis: 'x', style: 'bulkhead' },
+  { x: -12.5, z: 0, width: 2.8, height: 2.8, axis: 'z', style: 'bulkhead' },
+  { x: 12.5, z: 0, width: 2.8, height: 2.8, axis: 'z', style: 'bulkhead' },
+  { x: 0, z: -12, width: 2.8, height: 2.8, axis: 'x', style: 'standard' },
+  { x: -16, z: 0, width: 2.8, height: 2.8, axis: 'z', style: 'bulkhead' },
+  { x: 16, z: 0, width: 2.8, height: 2.8, axis: 'z', style: 'standard' },
+  { x: 0, z: -21, width: 2.8, height: 2.6, axis: 'x', style: 'standard' },
+];
+
 // === Landmarks (visual reference points) ====================================
 const landmarks = [
   { x: 0, z: 0, type: 'courtyard_center' },
@@ -391,6 +459,8 @@ export const OUTPOST_13: MapData = {
   props,
   lights,
   stations,
+  sectors: SECTORS,
+  thresholds: THRESHOLDS,
   playerStart: { x: 0, z: 0, yaw: 0 },
   perimeter: { minX: -48, maxX: 48, minZ: -40, maxZ: 40 },
   landmarks,

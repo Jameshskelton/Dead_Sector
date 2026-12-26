@@ -1,3 +1,4 @@
+import {floorAt} from '../world/Elevation';
 import type {CollisionWorld} from '../world/Collision';
 import * as THREE from 'three';
 import { OUTPOST_13, type SpawnDef } from '../world/MapData';
@@ -31,11 +32,12 @@ export class Approaches {
       const path = index < 0 || nav.blocked[index] || nav.dist[index] === IMPASSABLE
         ? Infinity : nav.dist[index]*CELL_SIZE;
       // Includes the full boss silhouette, not just the point at its feet.
-      this.volume.center.set(x,1,z);
+      const y=floorAt(x,z)+1;
+      this.volume.center.set(x,y,z);
       // A wide FOV from a corner can include every distant anchor. The reserve
       // on the opposite side is behind a continuous 4.5 m perimeter wall.
       const eye=camera.position;
-      const screened = world ? !world.clearSegment(eye.x,eye.y,eye.z,x-eye.x,1-eye.y,z-eye.z)
+      const screened = world ? !world.clearSegment(eye.x,eye.y,eye.z,x-eye.x,y-eye.y,z-eye.z)
         : Math.abs(x) === 50 && x*camera.position.x <= 0 &&
         z*camera.position.z >= 0 && camera.position.y <= 6.5;
       return {x,z,path,visible:!screened && this.frustum.intersectsSphere(this.volume),

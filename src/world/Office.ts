@@ -120,6 +120,28 @@ export function buildOffice(scene:T.Scene,effects:OfficeEffects):BuiltMap{
     for(let i=1;i<Math.max(w.w,w.d);i+=1.25)
       piece(cream,w.x+(along?i-w.w/2:0),2.62,w.z+(along?0:i-w.d/2),along?.018:w.w+.02,2.42,along?w.d+.02:.018);
   }
+  // The pneumatic mail loop and the striped transoms share the six suite bays.
+  // Everything below the transom rests on the existing solid wall, clear of glass.
+  const service=new T.MeshPhongMaterial({shininess:22,specular:0x69574a});
+  for(const [i,name] of suites.entries()){
+    const x=(i%3-1)*20,s=i<3?-1:1,z=s*5;
+    piece(coffee,x,3.47,z,12.94,1.03,.47);
+    piece(cream,x,3.49,z,12.82,.91,.53);
+    piece(tangerine,x,3.08,z,12.79,.09,.55);
+    for(const side of [-1,1]){
+      for(let k=0;k<9;k++)piece(coffee,x+side*(2.84+k*.38),3.55,z,.12,.49,.56);
+      const u=x+side*5.95;
+      piece(orange,u,1.48,z,.6,2.94,.44,round);
+      piece(coffee,u,1.41,z-s*.232,.42,.76,.066,round);
+      for(let k=0;k<3;k++)piece(k===i%3?0xb9fbd8:amber,u,1.23+k*.18,z-s*.28,.22,.065,.048,cube,lit);
+    }
+    sign('0'+(i+1)+'   /   '+name.toUpperCase(),x,3.55,z-s*.282,5.16,.71,s<0?0:Math.PI);
+    for(const offset of [0,.24]){
+      const mailZ=s*(4.13+offset);
+      piece(offset?chrome:orange,x,3.73,mailZ,.15,20,.15,cyl,service,0,Math.PI/2);
+      for(let j=-8;j<10;j+=4)piece(coffee,x+j,3.73,mailZ,.21,.135,.21,cyl,service,0,Math.PI/2);
+    }
+  }
   const pane=new T.MeshPhongMaterial({color:0xb0ded8,transparent:true,opacity:.21,depthWrite:false,shininess:96});
   const handle=new T.MeshPhongMaterial({color:coffee});
   const trim=new T.MeshBasicMaterial({color:orange});

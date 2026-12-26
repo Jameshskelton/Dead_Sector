@@ -2,36 +2,31 @@ import {build} from 'esbuild';
 import {part,iron,black,white,gold,oxide} from './kit.mjs';
 import {dress,floorStory} from './interiors.mjs';
 import {outside} from './outside.mjs';
+import {brutalRoom,thresholdStructure} from './brutal.mjs';
 
-// Read the actual level, including the ramp layout, without a dev server.
+// Read the actual level, including the ramp layout and sector metadata,
+// without a dev server. MapData is the single source for room identities.
 async function level(){
   const bundle=await build({stdin:{contents:"export * from './src/world/MapData'; export * from './src/world/Elevation';",resolveDir:process.cwd()},bundle:true,format:'esm',write:false});
   return import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 }
-const rooms=[
-  ['Quarters',-14,14,-30,-12,0xbd8868,0x9b4932,0xffbb68],
-  ['Infirmary',18,37,-34,-13,0xd0d5c6,0x397c73,0x9bffdf],
-  ['Ordnance',-38,-16,-8,8,0x808b82,0xb44c2e,0xff5839],
-  ['Virology',16,38,-8,8,0xa1bbb8,0x2d6570,0x6bf4ff],
-  ['Shelter',-14,14,12.5,30,0x969287,0xe0a038,0xffb946],
-  ['Dynamo',-34,-20,14,22,0x8d897a,0x507c55,0xb6ff79],
-];
 
 export async function sectors(){
-  const {OUTPOST_13:map,lanes,links}=await level();
-  for(const [name,l,r,n,s,wall,trim,light] of rooms){
+  const {OUTPOST_13:map,lanes,links,SECTORS}=await level();
+  const openings=[...(map.thresholds??[]),...map.doors,...map.barricades];
+  for(const sector of SECTORS){
+    const {name,l,r,n,s,wall,trim,light,style,floor}=sector;
     const kit=part(name,[0,0,0],[0,0,0]);
     const {box,rod,panel,finish}=kit;
     const cx=(l+r)/2,cz=(n+s)/2,w=r-l,d=s-n;
-    const medical=name==='Infirmary'||name==='Virology';
-    const brick=name==='Quarters'||name==='Infirmary';
-    const industrial=name==='Shelter'||name==='Dynamo';
+    const medical=style==='infirmary'||style==='laboratory';
+    const brick=style==='quarters'||style==='infirmary';
+    const industrial=style==='bunker'||style==='generator';
     const inside=o=>o.x>=l&&o.x<=r&&o.z>=n&&o.z<=s;
     const props=map.props.filter(inside);
     const walls=map.walls.filter(o=>inside(o)&&!o.breach&&!o.y&&o.h>=3.5);
     // A continuous tiled floor with vertex-baked grime and contact shading.
-    const floor=medical?'porcelain':name==='Quarters'?'parquet':'tread';
-    kit.deck(l,r,n,s,.014,medical?0xc9d3ca:name==='Quarters'?0xb09979:0x92958c,floor,(x,z)=>{
+    kit.deck(l,r,n,s,.014,medical?0xc9d3ca:style==='quarters'?0xa7937d:0x92958c,floor,(x,z)=>{
       let near=Math.min(x-l,r-x,z-n,s-z);
       for(const p of props){
         if(['barrel','crate','crate_stack','sandbags'].includes(p.type))continue;
@@ -99,8 +94,12 @@ export async function sectors(){
     }
     floorStory(name,kit,l,r,n,s,trim);
     dress(name,kit,props);
+    brutalRoom(kit,sector,walls,openings);
     finish();
   }
+  const structure=part('ConcreteStructure',[0,0,0],[0,0,0]);
+  thresholdStructure(structure,map);
+  structure.finish();
   for(const {x,n,s,id} of links){
     const {deck,box,rod,finish}=part(id,[0,0,0],[0,0,0]);
     const z=(n+s)/2, tint=x<0?gold:0x79efff;

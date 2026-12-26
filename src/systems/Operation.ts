@@ -1,3 +1,4 @@
+import {mercyTasks,mercyPad} from '../world/MercyData';
 import {generator} from './PowerGrid';
 
 export const pad = {x:29,z:23.5,label:'Depot roof · helipad'};
@@ -17,6 +18,9 @@ export const objectives = [
   {wave:26,x:39,z:-31,label:'Tune the evacuation frequency',log:'Command / Bring the sample intact. Pilot / Burn it. Please.'},
 ];
 export class Operation {
+  mercy=false;
+  get tasks(){return this.mercy?mercyTasks:objectives;}
+  get pad(){return this.mercy?mercyPad:pad;}
   tapes:number[]=[];
   choice:'carrier'|'ashes'|'silence'='carrier';
   ending(escaped:boolean):Ending{
@@ -36,13 +40,13 @@ export class Operation {
   messageTime=0;
 
   target(wave:number) {
-    if (this.extraction!=='none') return pad;
-    const task=objectives[this.step];
+    if (this.extraction!=='none') return this.pad;
+    const task=this.tasks[this.step];
     return task && wave>=task.wave ? task : undefined;
   }
 
   complete(wave:number,combat:boolean) {
-    const task=objectives[this.step];
+    const task=this.tasks[this.step];
     if (!task || wave<task.wave || this.extraction!=='none') return;
     this.step++;
     this.message=task.log;

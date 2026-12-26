@@ -80,9 +80,9 @@ export function brickTexture(): THREE.Texture {
   const key = 'brick';
   if (texCache.has(key)) return texCache.get(key)!;
   const [c, ctx] = makeCanvas(64);
-  ctx.fillStyle = '#4a3b33';
+  ctx.fillStyle = '#3f3a34';
   ctx.fillRect(0, 0, 64, 64);
-  const colors = ['#5d4a3e', '#67524a', '#54423a', '#6a5648'];
+  const colors = ['#514b42', '#595248', '#48443c', '#5c5347'];
   for (let row = 0; row < 8; row++) {
     const offset = row % 2 === 0 ? 0 : 8;
     for (let col = -1; col < 5; col++) {
@@ -150,10 +150,10 @@ export function woodTexture(): THREE.Texture {
   const key = 'wood';
   if (texCache.has(key)) return texCache.get(key)!;
   const [c, ctx] = makeCanvas(32);
-  ctx.fillStyle = '#5a4632';
+  ctx.fillStyle = '#504438';
   ctx.fillRect(0, 0, 32, 32);
   for (let i = 0; i < 32; i += 2) {
-    ctx.fillStyle = Math.random() < 0.5 ? '#63503a' : '#503e2c';
+    ctx.fillStyle = Math.random() < 0.5 ? '#5a4d3e' : '#453b30';
     ctx.fillRect(0, i, 32, 2);
   }
   for (let i = 0; i < 10; i++) {
