@@ -19,6 +19,11 @@ export async function loadCourtyard(scene:T.Scene){
   }
   const slab=scene.getObjectByName('Apron') as T.Mesh<T.PlaneGeometry,T.MeshStandardMaterial>;
   slab.material.map=apron;
+  slab.material.roughnessMap=apron;
+  slab.material.roughness=.94;
+  slab.material.bumpMap=apron;
+  slab.material.bumpScale=.042;
+  slab.material.needsUpdate=true;
   const fixtures=new T.MeshBasicMaterial({vertexColors:true});
   model.scene.add(sectors.scene);
   model.scene.traverse(node=>{
@@ -39,6 +44,10 @@ export async function loadCourtyard(scene:T.Scene){
         masonry:[.95,.005], enamel:[.72,.06], zinc:[.57,.24],
         tread:[.66,.16], fabric:[.96,0], porcelain:[.46,.03], parquet:[.73,0],
       }[mat.name]??[.84,0];
+      if(mat.name==='masonry'||mat.name==='zinc'){
+        mat.bumpMap=surfaces[mat.name];
+        mat.bumpScale=mat.name==='masonry'?.065:.032;
+      }
       mat.roughness=finish[0];
       mat.metalness=finish[1];
       node.castShadow=node.receiveShadow=true;
@@ -91,7 +100,7 @@ export async function loadCourtyard(scene:T.Scene){
     if(!steady)clock+=dt;
     const voltage=(online?1.35:1)*(1-.92*blackout);
     for(const {light,power} of practicals)light.intensity=power*voltage;
-    fixtures.color.setScalar(.18+.82*voltage);
+    fixtures.color.setScalar(.14+.63*voltage);
     spill.intensity=26*(1-blackout);
     flare.intensity=dim?8:18+2.1*Math.sin(clock*9)+1.4*Math.sin(clock*17);
     wisps.forEach((sprite,i)=>{

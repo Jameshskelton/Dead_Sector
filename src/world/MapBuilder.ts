@@ -1,3 +1,4 @@
+import {residue} from './Residue';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {buildWeaponModel} from '../entities/WeaponModels';
 import { WEAPONS } from '../entities/weapons';
@@ -446,6 +447,7 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
   // Ground: asphalt base + courtyard slab
   const expansion = buildExpansion(scene);
   buildAftermath(scene,data);
+  residue(scene,data,false);
   const court = new THREE.Mesh(new THREE.PlaneGeometry(25, 21), new THREE.MeshStandardMaterial({ roughness:0.68 }));
   court.name='Apron';
   court.rotation.x = -Math.PI / 2;

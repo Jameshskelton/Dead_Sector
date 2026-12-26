@@ -1225,7 +1225,7 @@ export class Game {
     for (const fl of this.builtMap!.flickerLights) {
       const baseColor=fl.light.userData.baseColor as THREE.Color|undefined;
       if(baseColor&&fl.light.userData.floodlight)
-        fl.light.color.copy(baseColor).lerp(this.emergencyHue,emergency*.86);
+        fl.light.color.copy(baseColor).lerp(this.emergencyHue,emergency*.18);
       const base = this.flickerBase.get(fl.light.uuid) ?? fl.baseIntensity;
       const flick = fl.min + (base - fl.min) * (0.75 + 0.25 * Math.sin(this.time * fl.speed + fl.phase));
       const fault = fl.speed > 0 && Math.sin(this.time * 0.91 + fl.phase) > 0.97;

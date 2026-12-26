@@ -28,9 +28,9 @@ function loft(rows:Ring[], sides=8){
 }
 
 const skull=loft([
-  [-.143,.065,.073,.021],[-.089,.107,.105,.01],[-.032,.144,.136],
+  [-.143,.072,.083,.032],[-.108,.094,.089,.025],[-.067,.109,.108,.02],[-.032,.136,.137],
   [.029,.142,.152,-.009],[.088,.151,.157,-.008],[.15,.115,.121,-.016],[.177,.055,.069,-.015]
-],12);
+],16);
 const coat=loft([
   [-.36,.246,.164,0,.085],[-.275,.249,.168],[-.126,.217,.145],
   [.132,.281,.186,-.014],[.279,.324,.172,-.026],[.365,.184,.14,-.026]
@@ -44,7 +44,7 @@ const strip=new T.BoxGeometry().toNonIndexed();
 // Low-resolution dried streaks, mottling and flecks. Linear RGB modulation
 // leaves the palette per instance, including when the horde is batched.
 function decay(face:boolean){
-  const size=face?128:64, data=new Uint8Array(size*size*4);
+  const size=face?256:128, data=new Uint8Array(size*size*4);
   let seed=4321;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   const streaks=Array.from({length:size},()=>rand()**9);
@@ -56,13 +56,19 @@ function decay(face:boolean){
     let shade=.81+.19*v;
     if(face){
       const dx=Math.abs(u-.5);
-      const eye=((dx-.078)/.063)**2+((v-.547-dx*.32)/.149)**2;
+      const eye=((dx-.074)/.058)**2+((v-.465-dx*.21)/.101)**2;
       // Sunken cheeks and broken capillaries under the eyes.
       if(v<.52 && v>.26 && dx>.083 && dx<.19)shade*=.72+.19*Math.sin(v*19);
       if(v>.33 && v<.59 && Math.abs(dx-.095-.012*Math.sin(v*51))<.008)rot=.61;
-      if(eye<1.7) shade*=.09+.5*eye;
-      if(v<.56 && dx<.132 && (dx<.077||streaks[x]>v*.43))rot=.89;
-      if(dx<.037 && v<.46) shade*=.26;
+      if(eye<2.5) shade*=.14+.34*eye;
+      // Eyelid folds and streaming old bruises follow the face UVs.
+      if(eye>1.12&&eye<1.32)shade*=.51;
+      const vein=Math.abs(dx-.064-.016*Math.sin(v*41)-.012*Math.cos(v*23));
+      if(v>.18&&v<.45&&vein<.004+rand()*.003){rot=.72;shade*=.63;}
+      if(v>.55&&v<.75&&dx<.13&&Math.cos(v*163+dx*18)>.82)shade*=.72;
+      if(v>.55&&v<.91&&u>.522&&Math.abs(v-.64-(u-.54)*1.6)<.009+rand()*.011)rot=.77;
+      if(v<.32 && dx<.132 && (dx<.077||streaks[x]>v*.43))rot=.89;
+      if(dx<.037 && v<.32) shade*=.52;
       if(u>.61 && u<.69 && v<.76+rand()*.08)rot=.87;
     } else {
       const fold=Math.sin(55*v+3*Math.sin(17*u));
@@ -82,7 +88,7 @@ function decay(face:boolean){
 }
 const skinMap=decay(true), grime=decay(false);
 const materials=new Map<number,T.MeshLambertMaterial>();
-const eye=new T.MeshLambertMaterial({color:0xfff4d2,emissive:0xc8c1a4,emissiveIntensity:.56});
+const eye=new T.MeshLambertMaterial({color:0xfff4d2,emissive:0xc8c1a4,emissiveIntensity:.105});
 function material(color:number,face:boolean){
   const key=color+(face?0x1000000:0);
   let m=materials.get(key);
@@ -129,29 +135,41 @@ export function buildCorpse(kind:string,variant:number){
   const head=add(root,skull,skin,0,1.8,.042,brute?1.14:1,1,1);
   const side=variant%2?1:-1;
   const bald=scream||brute||role==='patient'||runner;
-  const gap=scream?.102:[.012,.025,.046,.009,0,.038][variant%6];
+  const gap=scream?.102:[.002,.013,.025,.006,0,.034][variant%6];
+  const sunken=variant%3===2;
+  head.scale.z*=sunken?.94:1.035;
   head.scale.x*=role==='patient'?.9:role==='foreman'?1.09:1;
   head.scale.y*=role==='clerk'?1.07:role==='guard'?.96:1;
   // Hollow orbits, hanging mandible and a crooked row of broken incisors.
   for(const s of [-1,1]){
     add(head,shard,skin,s*.146,-.018,-.018,.044,.085,.047,s*.2);
-    add(head,shard,black,s*.064,.009,.128,.104,s===side?.067:.056,.041,s*.035);
+    add(head,shard,black,s*.061,.009,.129,.074,s===side?.043:.034,.031,s*.035);
     if(s!==side||variant%3!==1)
-      add(head,shard,-1,s*.062,.007,.153,.021,.014,.014,s*.2);
+      add(head,shard,-1,s*.061,.008,.145,.029,.012,.013,s*.2);
     if(s!==side||variant%3!==2)
-      add(head,shard,skin,s*.071,.042,.131,.121,.034,.048,s*(variant%3-.8)*.105);
-    add(head,shard,s===side&&variant%3!==1?gore:skin,s*.088,-.035,.113,.093,.044,.052,s*.42);
-    add(head,shard,scab,s*.062,-.091-gap*.42,.104,.047,.117+gap,.058,s*.14);
+      add(head,shard,skin,s*.067,.036,.126,.105,.028,.038,s*(variant%3-.8)*.105);
+    add(head,shard,s===side&&variant%3!==1?gore:skin,s*.083,-.031,.105,.087,.044,.049,s*.42);
+    add(head,shard,s===side&&sunken?scab:skin,s*.058,-.092-gap*.42,.096,.058,.112+gap,.053,s*.14);
+    add(head,shard,skin,s*.034,-.054,.13,.064,.046,.045,s*.29);
   }
   add(head,shard,skin,0,-.014,.146,.048,.092,.061,0,-.28);
-  add(head,shard,black,0,-.046,.163,.05,.03,.019);
-  add(head,shard,black,0,-.103-gap*.5,.127,.136,.078+gap,.063,-.07);
-  const jaw=add(head,shard,skin,side*.012,-.144-gap,.116,.146,.062,.084,side*.16);
+  add(head,shard,black,0,-.041,.167,.037,.018,.016);
+  add(head,shard,black,0,-.102-gap*.5,.122,scream?.136:.108,.047+gap,.056,-.07);
+  const jaw=add(head,shard,skin,side*.009,-.144-gap,.108,.152,.077,.092,side*.12);
   for(const i of [-2,-1,0,1,2]){
-    if(i===variant%5-2) continue;
-    add(head,strip,bone,i*.019,-.074+Math.abs(i)*.002,.157,.016,.016+(i+2)*.003,.014,i*.09);
+    if(i===variant%5-2||(!scream&&gap<.01&&Math.abs(i)>1)) continue;
+    add(head,strip,bone,i*.016,-.083+Math.abs(i)*.002,.15,.013,.009+(i+2)*.002,.012,i*.09);
   }
   const teeth=add(head,strip,bone,.024,-.126-gap,.15,.049,.015,.012,.12);
+  if(civilian&&role==='patient'){
+    // Slipped hospital dressing above one orbit.
+    for(let i=0;i<3;i++)add(head,muscle,i===1?0x8b7561:0xbcb295,0,.064+i*.026,-.006,.312,.053,.32,-.21);
+    add(head,shard,scab,.08,.063,.138,.079,.072,.024);
+  }
+  if(civilian&&role==='orderly'){
+    add(head,shard,0x79918a,-.006,-.117,.153,.189,.089,.034,.23);
+    for(const s of [-1,1])add(head,strip,0xb4a996,s*.104,-.074,.077,.012,.012,.18,0,.49);
+  }
   if(helmet){
     add(head,muscle,0x41483f,0,.122,-.018,.395,.192,.42);
     add(head,shard,boot,0,.064,.07,.466,.064,.367);
@@ -179,6 +197,10 @@ export function buildCorpse(kind:string,variant:number){
   });
 
   // Clothing follows the chest during recoil. All coordinates below are local.
+  if(civilian&&role!=='patient'){
+    for(const s of [-1,1])add(torso,shard,cloth,s*.085,.298,.134,.119,.161,.051,-s*.64);
+    for(let j=0;j<4;j++)add(torso,strip,boot,-.012,.189-j*.088,.166,.016,.016,.017);
+  }
   const band=(color:number,y:number,h:number)=>add(torso,muscle,color,0,y,0,.535,h,.392);
   if(helmet||civilian&&role==='guard'){
     band(boot,-.265,.092);

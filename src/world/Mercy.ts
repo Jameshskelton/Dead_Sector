@@ -1,3 +1,4 @@
+import {residue} from './Residue';
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {randomStream} from '../core/SeededRandom';
@@ -8,6 +9,7 @@ import {serviceGates,lifts,purge,sprinkler,mercy,mercyTasks,mercyMed,mercyPower,
 const porcelain=0xcfcbb0, enamel=0x427c78, steel=0x637274, black=0x182427,
   rust=0x702920, amber=0xffb350, ice=0xb7fff4, red=0xff3f29;
 export function buildMercy(scene:T.Scene):BuiltMap{
+  residue(scene,mercy,true);
   const random=randomStream(317);
   const stationGroups=new Map<string,T.Group>(),props:BuiltMap['propColliders']=[];
   const lamps:T.PointLight[]=[],status=new T.MeshBasicMaterial();
@@ -48,11 +50,37 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     if(back)panel.rotation.y=Math.PI;
     scene.add(panel);
   }
+  const wear=randomStream(609);
+  const ceilingMap=surface(256,256,c=>{
+    c.fillStyle='#333838';c.fillRect(0,0,256,256);
+    for(let j=0;j<16;j++){
+      const x=j%4*64,y=Math.floor(j/4)*64;
+      c.fillStyle=wear()<.18?'#645846':'#928f7e';c.fillRect(x+1,y+1,62,62);
+      c.fillStyle='#b6b39c';c.fillRect(x+2,y+1,61,1);
+      for(let i=0;i<400;i++){
+        c.fillStyle=i%3?'#251f155e':'#ece1bc47';
+        c.fillRect(x+wear()*62,y+wear()*62,1,1);
+      }
+    }
+    for(let j=0;j<135;j++){
+      const a=wear()*6.28,r=39+wear()*13;
+      c.fillStyle='#47301c34';c.fillRect(185+Math.cos(a)*r,67+Math.sin(a)*r*.73,6,7);
+    }
+  });
+  ceilingMap.wrapS=ceilingMap.wrapT=T.RepeatWrapping;ceilingMap.repeat.set(13,4);
+  const ceiling=new T.MeshLambertMaterial({map:ceilingMap});
   const tile=surface(256,256,c=>{
     c.fillStyle='#404d49';c.fillRect(0,0,256,256);
     for(let i=0;i<64;i++){
       c.fillStyle=['#a2a892','#919d90','#879487','#a5a994'][i%4===0?1:Math.floor(random()*4)];
       c.fillRect(i%8*32,Math.floor(i/8)*32,31,31);
+    }
+    for(let j=0;j<48;j++){
+      let x=wear()*256,y=wear()*256;
+      for(let i=0;i<32;i++){
+        c.fillStyle='#342e277a';c.fillRect(x,y,1.6,1.3);
+        x+=wear()*2.8-1.25;y+=.81;
+      }
     }
     for(let i=0;i<3500;i++){
       c.fillStyle=i%2?'#2e252218':'#e4dece20';
@@ -60,7 +88,7 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     }
   });
   tile.wrapS=tile.wrapT=T.RepeatWrapping;tile.repeat.set(13,4);
-  const terrazzo=new T.MeshPhongMaterial({map:tile,shininess:38,specular:0x49595a});
+  const terrazzo=new T.MeshPhongMaterial({map:tile,bumpMap:tile,bumpScale:.034,shininess:29,specular:0x49595a});
   const stains=surface(128,128,c=>{
     c.fillStyle='#e5e1d4';c.fillRect(0,0,128,128);
     for(let i=0;i<180;i++){
@@ -80,7 +108,20 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     const y=random()*96;
     for(let k=0;k<22;k++){x+=random()*2-1;stainContext.fillRect(x,y+k,.76,1.4);}
   }
-  const plaster=new T.MeshLambertMaterial({map:stains});
+  const plaster=new T.MeshPhongMaterial({map:stains,bumpMap:stains,bumpScale:.042,shininess:4,specular:0x131414});
+  const lower=new T.MeshLambertMaterial({map:stains});
+  const age=surface(128,128,c=>{
+    c.fillStyle='#a09c85';c.fillRect(0,0,128,128);
+    for(let i=0;i<1000;i++){
+      c.fillStyle=i%4?'#56473244':'#dfd9b333';
+      c.fillRect(128*wear(),128*wear(),1,wear()*7);
+    }
+    for(let i=0;i<32;i++){
+      c.fillStyle='#56292064';c.fillRect(wear()*128,113+wear()*18,wear()*15,10);
+    }
+    for(let i=0;i<7;i++){c.fillStyle='#49362b6a';c.fillRect(wear()*128,0,1,128);}
+  });
+  const cloth=new T.MeshLambertMaterial({map:age});
   const monitor=surface(128,80,c=>{
     c.fillStyle='#092626';c.fillRect(0,0,128,80);
     c.fillStyle='#63ffc2';
@@ -96,9 +137,9 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     piece(steel,x,y+.56,z,1.09,.13,2.15);
     piece(porcelain,x,y+.73,z,1,.2,2,paint,round);
     piece(0xbdb6a4,x,y+.87,z-.66,.83,.14,.45,paint,round);
-    piece(covered?0x7b8780:enamel,x,y+.86,z+.32,1.01,.08,1.28);
+    piece(covered?0x7b8780:enamel,x,y+.86,z+.32,1.01,.08,1.28,cloth);
     if(covered){
-      piece(0xb4b59f,x,y+1.02,z,.7,.39,1.76,paint,round,-.08);
+      piece(0xb4b59f,x,y+1.02,z,.7,.39,1.76,cloth,round,-.08);
       piece(rust,x+.24,y+1.21,z-.3,.12,.02,.44,paint,cube,-.08);
     }
     for(const side of [-1,1]){
@@ -122,7 +163,7 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     if(outside){
       for(let i=-3;i<=3;i++)piece(black,x,y+.88+i*.17,w.z+w.d/2,w.w*.81,.083,.07);
     }else{
-      piece(enamel,x,y+.67,w.z,w.w+.025,1.34,w.d+.025);
+      piece(enamel,x,y+.67,w.z,w.w+.025,1.34,w.d+.025,lower);
       piece(0xd4ac51,x,y+1.36,w.z,w.w+.04,.07,w.d+.04);
       piece(black,x,y+.09,w.z,w.w+.06,.18,w.d+.06);
     }
@@ -131,13 +172,36 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     const y=i*4,roof=i===3;
     piece(roof?0x586066:0xffffff,0,y-.105,z,52,.21,roof?20:16,roof?paint:terrazzo);
     if(roof)continue;
-    piece(0x71766d,0,y+4,z,52,.23,16);
+    piece(0xb4b9ac,0,y+4,z,52,.23,16,ceiling);
+    // Each bed bay has a sealed observation window, headwall and service rail.
+    for(const side of [-1,1])for(const end of [-1,1]){
+      const x=side*8,face=z+end*3.32;
+      piece(black,x,y+2.18,face,3.12,1.34,.082);
+      for(let j=-2;j<=2;j++){
+        const u=x+j*.59;
+        piece((j+i+side)%3?0x4b625e:0x243436,u,y+2.17,face+end*.045,.55,1.19,.03);
+        piece(steel,u+.284,y+2.17,face+end*.079,.032,1.24,.055);
+        if(i===2&&j===side)continue;
+        for(let k=0;k<4+(j+i)%3;k++)
+          piece(k%2?0x907e67:0x686c5e,u,y+2.7-k*.123,face+end*.103,.55,.082,.04,paint,cube,.4,k===5?.18:0);
+      }
+      piece(steel,x,y+1.47,face,3.3,.084,.32);
+      piece(black,x,y+1.12,face,3.97,.12,.16);
+      if(i>0){
+        piece(steel,x,y+1.64,face-end*.36,3.6,.2,.14);
+        for(let j=-2;j<=2;j++)piece(j%2?red:ice,x+j*.45,y+1.64,face-end*.45,.112,.135,.052);
+      }
+      // Galvanized return grille with two missing slats.
+      piece(black,x,y+3.842,z+end*4.25,1.42,.062,.76);
+      for(let k=-5;k<=5;k++)if(k!==i)
+        piece(steel,x+k*.12,y+3.796,z+end*4.25,.074,.046,.72);
+    }
     // Exposed oxygen and vacuum lines, ferrules and wet oxidized welds.
     for(const s of [-1,1]){
       for(let k=0;k<3;k++){
         const x=s*(3.44+k*.27);
-        piece([0x79503d,0x697c72,0x9c8945][k],x,y+3.48,z,.145,.145,16,paint,drum,Math.PI/2);
-        for(const dz of [-6,-2,2,6])piece(black,x,y+3.48,z+dz,.19,.19,.12,paint,drum,Math.PI/2);
+        piece([0x79503d,0x697c72,0x9c8945][k],x,y+3.48,z,.145,16,.145,paint,drum,Math.PI/2);
+        for(const dz of [-6,-2,2,6])piece(black,x,y+3.48,z+dz,.19,.12,.19,paint,drum,Math.PI/2);
       }
       for(const dz of [-6,-2,2,6]){
         piece(steel,s*3.71,y+3.36,z+dz,1.04,.07,.11);
@@ -161,7 +225,13 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     for(const s of [-1,1]){
       piece(0x237e89,s*1.29,y+.009,z,.13,.01,16);
       piece(steel,s*16,y+3.72,z,.16,.17,16);
-      for(let j=0;j<12;j++)piece(j%2?0x576e66:0x758881,s*(12.46-j*.13),y+2.33,z-2.8,.16,2.46,.085,paint,cube,0,0,j%2?.38:-.38);
+      // Suspended curtain track, torn hem and hooks. Keep the aisle open.
+      piece(steel,s*11.38,y+3.52,z-2.79,2.52,.07,.09);
+      for(let j=0;j<12;j++){
+        const x=s*(12.46-j*.13),height=2.84-wear()*.22;
+        piece(black,x,y+3.39,z-2.8,.022,.26,.04);
+        piece(j%2?0x769b93:0xaeccc0,x,y+3.28-height/2,z-2.8,.168,height,.085,cloth,cube,0,0,j%2?.46:-.46);
+      }
       for(const k of [-1,1]){
         if(i===0){
           for(let j=0;j<3;j++){
@@ -228,6 +298,23 @@ export function buildMercy(scene:T.Scene):BuiltMap{
       for(const sign of [-1,1])piece(red,x,y+1,z-.53,sign>0?.24:1.08,sign>0?1.08:.24,.04,lit);
     }else for(let j=0;j<9;j++)piece(black,x,y+.34+j*.11,z-.52,1.77,.05,.05);
     sign(i?'TRIAGE  +':'EMERGENCY POWER',x,y+2.54,z,3.2,true);
+  }
+  // Evacuation paperwork, shortwave set, fallen handset and records rack.
+  for(let j=0;j<11;j++){
+    const h=.27+wear()*.14;
+    piece([0x664f36,0x474f42,0x967248][j%3],4.37+j*.098,1.21+h/2,28.64,.082,h,.31);
+    piece(porcelain,4.37+j*.098,1.32,28.802,.066,.095,.018);
+  }
+  piece(black,3.56,1.47,28.86,.86,.53,.47,paint,round);
+  piece(steel,3.56,1.48,29.102,.79,.41,.03);
+  piece(black,3.4,1.53,29.124,.39,.17,.02);
+  for(let j=0;j<9;j++)piece(j===6?red:amber,3.24+j*.04,1.53,29.14,.012,j%3?.045:.09,.012,lit);
+  for(const x of [3.76,3.87])piece(black,x,1.41,29.156,.092,.07,.092,paint,drum,Math.PI/2);
+  piece(steel,3.88,2.04,28.7,.015,.72,.015,paint,cube,0,-.14);
+  for(let j=0;j<7;j++)piece(j%2?porcelain:0x978771,4.54,1.214+j*.01,29.29,.39,.009,.25,paint,cube,0,0,wear()*.78);
+  for(let j=0;j<13;j++){
+    const t=j/12;
+    piece(black,2.12+t*.59,1.24-.69*Math.sin(t*Math.PI),29.74,.055,.19,.026,paint,cube,0,-.4*Math.cos(t*Math.PI));
   }
   // A physical console for each remote interaction. Keep the approach side free.
   for(const [i,t] of mercyTasks.entries()){

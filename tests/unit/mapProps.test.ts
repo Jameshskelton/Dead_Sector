@@ -63,3 +63,19 @@ it('keeps skyline and incident detail inside their instance buffers',()=>{
     expect(batch.count).toBeLessThanOrEqual(batch.instanceMatrix.count);
   }
 });
+
+it('keeps surface marks in a single finite atlas batch and static instances within capacity',()=>{
+  const scene=new THREE.Scene();
+  buildMap(scene);
+  const sheet=scene.getObjectByName('Quarantine / surface history') as THREE.Mesh;
+  const {uv,position,normal}=sheet.geometry.attributes;
+  expect(uv.count).toBe(position.count);
+  expect(normal.count).toBe(position.count);
+  expect(position.array.every(Number.isFinite)).toBe(true);
+  expect(uv.array.every(n=>n>0&&n<1)).toBe(true);
+  for(const name of ['Outpost / storm litter','Outpost / bare trees']){
+    const mesh=scene.getObjectByName(name) as THREE.InstancedMesh;
+    expect(mesh.count).toBe(mesh.instanceMatrix.count);
+    expect(mesh.instanceMatrix.array.every(Number.isFinite)).toBe(true);
+  }
+});

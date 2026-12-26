@@ -44,7 +44,13 @@ export function paint(){
         a+=32*(hash(floor((x+64*(floor(y/32)%2))/128),floor(y/32))-.5);
         if(joint<3||y%32<3)a-=65;
         else if(y%32===3||joint===3)a+=30;
-        return [a,a*.97,a*.9];
+        // Mineral bloom over spalled block, with runs below mortar joints.
+        const damp=max(0,min(1,3*(noise(x,y,64)+.34*drip-.74)));
+        const pit=noise(x,y,8)+g*.004;
+        if(pit<.19+damp*.14)a*=.46;
+        if(pit>.84&&damp>.3)a+=32;
+        const wash=a*(1-damp*.41);
+        return [wash,wash*(.97-.045*damp),wash*(.93-.13*damp)];
       }
       const u=x%128,v=y%128;
       if(surface==='enamel'){
@@ -80,6 +86,15 @@ export function paint(){
     if(abs(hypot(x+6,z-2)-5.7)% .52<.18&&z>2&&x<0)shade*=.68;
     const trail=abs(z+4.5+x*1.16+.48*sin(x*1.7));
     if(x<1.8&&x>-4&&trail<.033+.003*g+.16*(.5+.5*sin(x*9))&&p>.24)rgb=[79+g*.4,29,22];
+    // Rain gathers in chipped joints. Ochre aggregate shows through the old tar.
+    const gritBed=noise(i,j,16)*.32+stain*.6+p*.08;
+    if(gritBed>.57&&gritBed<.59)shade*=1.21;
+    if(gritBed>.59){shade*=.64;rgb[2]+=15;}
+    if(p>.94&&noise(i,j,8)>.57)rgb=[174,159,128];
+    for(const sign of [-1,1]){
+      const rut=abs(z-2.8+.31*x+.045*x*x+sign*.88);
+      if(x<2&&rut<.17&&p>.14)shade*=.52+.22*cos(x*43+z*17);
+    }
     return rgb.map(v=>v*shade);
   });
 }

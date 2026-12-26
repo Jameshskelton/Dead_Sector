@@ -72,6 +72,54 @@ export function buildAftermath(scene:THREE.Scene,data:MapData){
   // Overhead service racks leave the corridors free.
   for(const x of [-26,26]) for(let j=0;j<4;j++)
     stamp(x,3.27,-1.5+j*.23,18,.125,.13,j===1?0x884329:0x343d3c);
+  // A single low-sided branch mesh breaks up the industrial skyline.
+  const wood=new THREE.InstancedMesh(new THREE.CylinderGeometry(.27,.5,1,5,1,true),
+    new THREE.MeshLambertMaterial({color:0x433c34}),32*31);
+  const up=new THREE.Vector3(0,1,0);
+  wood.count=0;
+  function branch(start:THREE.Vector3,direction:THREE.Vector3,width:number,level:number){
+    pose.position.copy(start).addScaledVector(direction,.5);
+    pose.scale.set(width,direction.length(),width);
+    pose.quaternion.setFromUnitVectors(up,direction.clone().normalize());
+    pose.updateMatrix();wood.setMatrixAt(wood.count++,pose.matrix);
+    if(!level)return;
+    const end=start.clone().add(direction);
+    const a=random()*Math.PI*2;
+    for(const s of [-1,1]){
+      const v=direction.clone().multiplyScalar(.6);
+      v.x+=Math.cos(a)*s*level*.48;
+      v.z+=Math.sin(a)*s*level*.48;
+      v.y*=.71+random()*.66;
+      branch(end,v,width*.62,level-1);
+    }
+  }
+  for(let i=0;i<32;i++){
+    const t=i/8*Math.PI/2;
+    const r=1/Math.max(Math.abs(Math.cos(t)),Math.abs(Math.sin(t)));
+    branch(new THREE.Vector3(52*r*Math.cos(t),-.3,44*r*Math.sin(t)),
+      new THREE.Vector3(random()-.5,3.6+random()*3,random()-.5),.46+random()*.35,4);
+  }
+  wood.name='Outpost / bare trees';
+  scene.add(wood);
+  // Windblown deposits collect against the four courtyard wings, with
+  // scattered shale and curled leaves trailing toward the impact site.
+  const litter=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.5,0),new THREE.MeshLambertMaterial(),720);
+  litter.name='Outpost / storm litter';
+  litter.receiveShadow=true;
+  for(let i=0;i<litter.count;i++){
+    const t=i%4,side=t<2?-1:1,along=(random()*2-1);
+    const depth=.33+random()**4*3.9;
+    let x=t%2?side*(12.2-depth):along*11.8;
+    let z=t%2?along*9.15:side*(9.7-depth);
+    if(i%7===0){x=4.8+(random()-.5)*6;z=-5.1+(random()-.5)*3.6;}
+    const stone=i%5===0,r=.046+random()*.17;
+    pose.position.set(x,.017,z);
+    pose.rotation.set(random()*.15,random()*6.28,.16*random());
+    pose.scale.set(r,stone?r*.47:.021,r*(stone?.78:.46));pose.updateMatrix();
+    litter.setMatrixAt(i,pose.matrix);
+    litter.setColorAt(i,new THREE.Color(stone?0x69655a:[0x745233,0x4f442e,0x9d793d,0x503825][i%4]));
+  }
+  scene.add(litter);
   paint.receiveShadow=true;
   paint.name='Outpost / static detail';
   hot.name='Outpost / skyline lights';

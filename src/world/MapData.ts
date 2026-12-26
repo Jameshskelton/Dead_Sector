@@ -420,10 +420,10 @@ const lights: LightDef[] = [
   { x: 25, y: 3.2, z: -17, color: 0x9ebdb8, intensity: 58, range: 18, flicker: true },
   { x: 29, y: 3.2, z: -29, color: 0xff3b24, intensity: 42, range: 15, flicker: true },
   // Courtyard floodlights (sodium west, neutral clinical east)
-  { x: -11, y: 4.6, z: -9, color: 0xffa45a, intensity: 82, range: 24, flicker: true },
-  { x: 11, y: 4.6, z: -9, color: 0xb1c8c0, intensity: 72, range: 24, flicker: true },
-  { x: -11, y: 4.6, z: 9, color: 0xe9a05d, intensity: 64, range: 22 },
-  { x: 11, y: 4.6, z: 9, color: 0xd79650, intensity: 64, range: 22 },
+  { x: -11, y: 4.6, z: -9, color: 0xd8c08d, intensity: 73, range: 18, flicker: true },
+  { x: 11, y: 4.6, z: -9, color: 0xa3bad5, intensity: 82, range: 19, flicker: true },
+  { x: -11, y: 4.6, z: 9, color: 0xa8bacb, intensity: 69, range: 18 },
+  { x: 11, y: 4.6, z: 9, color: 0xc3bca4, intensity: 60, range: 17 },
   // Barracks room 1 (z -12..-21)
   { x: -6, y: 3.2, z: -16.5, color: 0xc6c6b7, intensity: 56, range: 16, flicker: true },
   // Barracks room 2 (z -21..-30)

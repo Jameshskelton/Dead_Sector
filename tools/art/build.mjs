@@ -17,7 +17,7 @@ globalThis.FileReader=class {
   readAsArrayBuffer(blob){blob.arrayBuffer().then(data=>{this.result=data; this.onloadend();});}
 };
 async function save(name){
-if(name==='sectors')scene.traverse(node=>{
+scene.traverse(node=>{
   if(!node.isMesh)return;
   const g=node.geometry=mergeVertices(node.geometry,1e-5);
   const rgb=Uint8Array.from(g.attributes.color.array,c=>Math.min(255,Math.round(255*c)));

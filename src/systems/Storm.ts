@@ -7,15 +7,15 @@ export function stormLevel(wave: number, seconds: number): number {
   return THREE.MathUtils.smoothstep(Math.max((wave - 1) / 8, seconds / 420), 0, 1);
 }
 
-const dusk = new THREE.Color(0x6b5146);
+const dusk = new THREE.Color(0x606469);
 const night = new THREE.Color(0x10191c);
-const sunset = new THREE.Color(0xd99667);
+const sunset = new THREE.Color(0xbac2cf);
 const moonlight = new THREE.Color(0x94abb0);
 const overcast = new THREE.Color(0x78878a);
 const midnight = new THREE.Color(0x34454d);
 
 export class Storm {
-  readonly lamp = new THREE.SpotLight(0xfff0d5, 0, 24, 0.36, 0.66, 1.55);
+  readonly lamp = new THREE.SpotLight(0xfff4df, 0, 26, 0.415, 0.81, 1.55);
   private rain = new THREE.BufferAttribute(new Float32Array(1800 * 6), 3);
   private streaks = new THREE.LineSegments(
     new THREE.BufferGeometry().setAttribute('position', this.rain),
@@ -46,7 +46,9 @@ export class Storm {
           float bank=cloud(coord)*.58+cloud(coord*2.4)*.28+cloud(coord*6.)*.14;
           float radius=distance(n,normalize(vec3(-.36,.39,-1.)));
           vec3 sky=mix(horizon,zenith,1.-exp(-4.*h));
-          sky+=vec3(.95,.68,.43)*(.24*exp(-radius*7.)+1.-smoothstep(.061,.064,radius));
+          float lunar=cloud(n.xz*96.)*.22+cloud(n.xz*35.)*.34+.41;
+          float disc=lunar*(1.-smoothstep(.044,.046,radius));
+          sky+=vec3(.76,.81,.84)*(.21*exp(-radius*9.)+disc);
           sky=mix(sky,horizon*.48,smoothstep(.28,.78,bank)*smoothstep(0.,.19,h));
           gl_FragColor=vec4(sky,1.);
           #include <colorspace_fragment>

@@ -17,7 +17,17 @@ export function facades(){
       const f=.195;
       box(black,u,y,f,w+.16,height+.16,.15);
       for(const s of [-1,1]){
-        box(lit?(hospital?0x73cbbd:0xfcb266):0x36484c,u+s*w*.25,y,.274,w*.48,height,.023,[],lit?'lamp':'glass');
+        // Separate dirty lights, blackout inserts and uneven blinds.
+        const glow=hospital?[0x809897,0x9aa9a2,0x636f6a]:[0xc18c54,0xcdad78,0x806248];
+        for(let j=0;j<3;j++){
+          const row=y+height*(j-1)/3;
+          const index=Math.floor(Math.abs(u*11+j*5+s*4));
+          const on=lit&&index%9!==1;
+          box(on?glow[index%3]:0x354349,u+s*w*.25,row,.274,w*.48,height*.328,.023,[],on?'lamp':'glass');
+          box(iron,u+s*w*.25,row-height/6,.305,w*.5,.028,.055);
+          if(index%7===0)for(let t=0;t<3;t++)
+            box(black,u+s*(.19+t*.04)*w,row+.036*t,.303,.022,height*.29,.016,[0,0,.34-t*.44]);
+        }
         box(iron,u+s*w*.5,y,.31,.063,height+.08,.13);
         box(iron,u,y+s*height*.5,.31,w+.18,.075,.13);
       }
@@ -78,6 +88,29 @@ export function facades(){
       else box(iron,u,4.21,.2,1.75,.68,.22,[],'zinc');
       box(iron,u-1.13,h-.28,.27,.12,.88,.16,[-.7,0,0]);
     }
+    // Low perimeter parapet, cable trays, porcelain insulators and conduit drops.
+    for(const s of [-1,1]){
+      const u=s*(width-1.19);
+      for(let j=0;j<3;j++){
+        const y=2.64+j*.115;
+        rod(j===2?oxide:iron,[s*2.25,y,.26],[u,y,.26],.038);
+        rod(iron,[u-s*j*.15,y,.27],[u-s*j*.15,.29,.27],.046);
+        for(let i=0;i<4;i++)box(black,u-s*j*.15,.32+i*.62,.265,.121,.046,.14);
+      }
+      for(let j=0;j<6;j++)box(black,s*(2.55+j*.96),2.78,.31,.062,.42,.085);
+      const x=s*2.21;
+      box(black,x,1.84,.24,.55,.93,.22);
+      box(0x697469,x,1.84,.36,.49,.87,.064);
+      for(let k=0;k<5;k++)box(iron,x,1.52+k*.06,.404,.36,.028,.031);
+      for(let k=0;k<3;k++)box(k===1?oxide:gold,x-.13+k*.13,2.09,.402,.067,.057,.035);
+      for(let k=0;k<3;k++){
+        const a=s*(width-2.75);
+        if(k===0)box(iron,a,h+1.08,-.44,.074,1.15,.085);
+        rod(white,[a,h+1.12+k*.17,-.44],[a,h+1.21+k*.17,-.44],.08);
+        const span=t=>[a*(1-2*t),h+1.18+k*.17-2.35*t*(1-t),-.44];
+        if(s>0)for(let j=0;j<10;j++)rod(black,span(j/10),span((j+1)/10),.015,.015,'enamel',5);
+      }
+    }
     if(plant||!hospital&&!north){
       for(const u of [-7,-5.6]){
         rod(oxide,[u,h,-1.94],[u,h+3,-1.94],.49,.35,'zinc',12);
@@ -119,10 +152,14 @@ export function facades(){
         box(concreteDark,x,3.62,.64,.94,.22,.3,[],'masonry');
       }
       rod(black,[0,7.34,.64],[0,7.34,.91],1.36,1.36,'enamel',32);
-      rod(0xbbab82,[0,7.34,.92],[0,7.34,.96],1.21,1.21,'lamp',32);
+      rod(0x9a937d,[0,7.34,.92],[0,7.34,.96],1.21,1.21,'lamp',32);
       for(let i=0;i<12;i++){
         const a=i*Math.PI/6;
         box(black,1.05*Math.sin(a),7.34+1.05*Math.cos(a),.98,.067,i%3?.17:.26,.04,[0,0,-a]);
+      }
+      for(let i=0;i<60;i++){
+        const a=i*Math.PI/30;
+        box(iron,1.155*Math.sin(a),7.34+1.155*Math.cos(a),.99,.018,.07,.017,[0,0,-a]);
       }
       for(const [t,len] of [[6.7/12,.58],[42/60,.92]]){
         const a=t*2*Math.PI;

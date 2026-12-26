@@ -7,6 +7,9 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {png} from './surfaces.mjs';
 const glb=readFileSync('public/art/court.glb');
 const {scene}=await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.length),'');
+scene.traverse(node=>{
+  if(node.isMesh&&node.geometry.index)node.geometry=node.geometry.toNonIndexed();
+});
 const slab=new T.Mesh(new T.PlaneGeometry(25,21,16,16).toNonIndexed(),new T.MeshBasicMaterial());
 slab.material.name='apron';
 slab.rotation.x=-Math.PI/2;

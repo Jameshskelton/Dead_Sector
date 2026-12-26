@@ -125,7 +125,7 @@ export class EmergencyLighting extends THREE.Group {
       stamp.updateMatrix();
       lenses.setMatrixAt(i, stamp.matrix);
 
-      const light = new THREE.PointLight(RED, 5, 12, 1.55);
+      const light = new THREE.PointLight(RED, 5, 6.4, 1.85);
       light.position.set(spot.x, spot.y - .1, spot.z);
       light.userData.emergency = true;
       const shaft = new THREE.Mesh(shaftGeometry, shaftMaterial);
@@ -163,7 +163,7 @@ export class EmergencyLighting extends THREE.Group {
     this.haloMaterial.opacity = .13 + this.level * .52;
     for (const lamp of this.lamps) {
       const localPulse = reducedFlashes ? 1 : .93 + .07 * Math.sin(this.clock * 3.1 + lamp.phase);
-      lamp.light.intensity = power * 72 * localPulse;
+      lamp.light.intensity = power * 42 * localPulse;
       lamp.halo.scale.setScalar(.88 + .28 * this.level);
       lamp.shaft.visible = (this.quality === 'high' || this.quality === 'ultra') && this.level > .08;
     }
