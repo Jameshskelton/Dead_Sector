@@ -10,9 +10,9 @@ import type { ZombieSystem } from '../entities/Zombies';
 // Never seed the starting courtyard, tunnels, or a room behind a locked door.
 export const sites = [...OUTPOST_13.spawns,
   {x:-16,z:-16},{x:16,z:-17},{x:0,z:-35},{x:42,z:-12},
-  {x:-43,z:4},{x:42,z:6},{x:-16,z:25},{x:16,z:17},
+  {x:-43,z:4},{x:42,z:6},{x:-42,z:28},{x:42,z:17},
   {x:-50,z:27},{x:50,z:27},{x:-50,z:-27},{x:50,z:-27},
-  {x:-38,z:27},{x:0,z:35},{x:38,z:32},{x:30,z:11},
+  {x:-43,z:-21},{x:0,z:38.5},{x:38,z:32},{x:32,z:9.5},
 ];
 
 export class Approaches {

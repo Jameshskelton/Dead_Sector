@@ -3,7 +3,7 @@ import {mercyX} from '../world/Elevation';
 import {office,officeLabel,suites} from '../world/OfficeData';
 import solids from '../world/CourtSolids.json';
 import type {PowerUpManager} from '../systems/PowerUps';
-import { links, OUTPOST_13,type StationDef } from '../world/MapData';
+import { exposedAt, passageAt, passages, links, OUTPOST_13,type StationDef } from '../world/MapData';
 import { lanes, sectorAt } from '../world/Elevation';
 import { generator, hospital, type PowerGrid } from '../systems/PowerGrid';
 
@@ -15,7 +15,7 @@ export class FieldMap {
   update(x:number, z:number, yaw:number, power:PowerGrid, held:boolean, locked:(id:string)=>boolean, target?:{x:number;z:number},stations:StationDef[]=[],pickups:PowerUpManager['pickups']=[],cases:{x:number;z:number;items:unknown[]}[]=[],indoors=false,ward=false) {
     const objective = power.online ? 'ONLINE  /  TRIP W' + power.tripWave :
       power.commissioned ? 'TRIPPED  /  RESET AT MED OR ANNEX' : 'OFFLINE  /  START AT ANNEX';
-    const label = ward?mercyArea(z)+'    [M] ROUTES\n'+(power.online?objective:power.commissioned?'RESET AT WARD C OR INTAKE':'POWER AT INTAKE'):indoors?officeLabel(x,z).toUpperCase()+'    [M] FLOOR PLAN\nORBIT SYSTEMS  /  1966':sectorAt(x,z).toUpperCase()+'    [M] MAP\n'+objective;
+    const label = ward?mercyArea(z)+'    [M] ROUTES\n'+(power.online?objective:power.commissioned?'RESET AT WARD C OR INTAKE':'POWER AT INTAKE'):indoors?officeLabel(x,z).toUpperCase()+'    [M] FLOOR PLAN\nORBIT SYSTEMS  /  1966':(exposedAt(x,z)?'EXPOSED / ':'')+(passageAt(x,z)?.label??sectorAt(x,z)).toUpperCase()+'    [M] MAP\n'+objective;
     if (label !== this.previous) {
       this.readout.textContent = this.previous = label;
       this.readout.classList.toggle('online',power.online);
@@ -65,6 +65,8 @@ export class FieldMap {
         c.fillRect(w.x-w.w/2,w.z-w.d/2,w.w,Math.max(.28,w.d));
       }
     }else{
+    c.fillStyle='#355559';
+    for(const {bounds:[l,n,r,s]} of passages)c.fillRect(l,n,r-l,s-n);
     for (const l of lanes) {
       c.fillStyle = l.height > 0 ? '#404436' : '#183d47';
       c.fillRect(l.left,l.north,l.right-l.left,l.south-l.north);
@@ -75,6 +77,11 @@ export class FieldMap {
       c.fillStyle=w.breach ? '#ffbc49' : '#8397a1';
       c.fillRect(w.x-w.w/2,w.z-w.d/2,w.w,w.d);
     }
+    c.fillStyle='#e8a35b';
+    for(const b of OUTPOST_13.barricades)if(locked(b.id)){
+      const w=b.axis==='x'?b.width:.6,d=b.axis==='z'?b.width:.6;
+      c.fillRect(b.x-w/2,b.z-d/2,w,d);
+    }
     c.fillStyle = '#ff6d50';
     for (const d of OUTPOST_13.doors) if (locked(d.id))
       c.fillRect(d.x-d.w/2,d.z-d.d/2,d.w,d.d);
@@ -82,14 +89,15 @@ export class FieldMap {
     c.font = 'bold 1.75px monospace';
     c.textAlign = 'center';
     for (const [title,dx,dz] of [
-      ['MOTOR POOL',-28,-18],['GARAGE ROOF',-29,-30],['HOSPITAL',27,-25],
+      ['RADIO',40,-31],['PUMPS',-38,24],['B1',0,34],['DISPATCH',22,14],['MOTOR POOL',-28,-18],['GARAGE ROOF',-29,-30],['HOSPITAL',27,-25],
       ['BARRACKS',0,-25],['ARMORY',-27,1],['LAB',27,1],['COURTYARD',0,-5],
       ['BUNKER',0,24],['ANNEX',-27,20],['HELIPAD',29,24],
       ['WEST TUNNEL',-19,35.6],['RESEARCH B1',19,35.6],
     ] as const) c.fillText(title,dx,dz);
     c.fillStyle = '#ffbf65';
     c.fillText('N  ↑',0,-42);
-    c.fillText('AMBER  /  BREAKER     +  /  TRIAGE     RED  /  LOCKED',0,43);
+    c.fillText('AMBER  /  BOARDS     +  /  TRIAGE     RED  /  LOCKED',0,43);
+    c.fillText('PWR',generator.x,generator.z+2.4);
     c.fillRect(generator.x-0.8,generator.z-0.8,1.6,1.6);
     c.fillStyle = '#8fffe1';
     c.fillText('+',hospital.x,hospital.z);

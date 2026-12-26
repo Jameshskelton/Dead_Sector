@@ -30,9 +30,9 @@ const wallBays=[
   [[-32.1,-7.38,0],[-22,-7.38,0],[-23,7.38,2]],
   [[-5,-29.38,0],[5,-29.38,0],[13.38,-20,-1]],
   [[-38.38,-18,1],[-34.5,-13.62,2],[-20.5,-13.62,2]],
-  [[24,7.38,2],[33,7.38,2],[32,-7.38,0]],
+  [[24,7.38,2],[33,7.38,2],[36.5,-7.38,0]],
   [[24,-33.38,0],[31.5,-33.38,0],[18.62,-19,1]],
-  [[-7,29.38,2],[8,29.38,2],[-13.38,23,1]],
+  [[-13.38,26,1],[8,29.38,2],[-13.38,23,1]],
 ] as const;
 
 export function rollStations(random:()=>number){
@@ -46,6 +46,31 @@ export function rollStations(random:()=>number){
     const [x,z,turn]=choices[Math.floor(random()*choices.length)];
     return {...s,x,z,rot:turn*Math.PI/2};
   })];
+}
+
+// Supply cases have persistent slot IDs in checkpoints. Rotate the seven
+// ordinary cases between wings, but keep each recording in its story room.
+export function rollCases(nav:NavigationGrid,stations:StationDef[],random:()=>number){
+  const spare=shuffle([armory,dorm,ward,bunker,lab,armory,bunker],random);
+  const protectedSpots=[...protectedPoints,...stations];
+  const positions:Point[]=[];
+  for(let i=0;i<10;i++){
+    const zone=i===0?dorm:i===5?ward:i===7?lab:spare.pop()!;
+    const [l,r,n,s]=zone;
+    const options:Point[]=[];
+    for(let x=l+1;x<r;x++)for(let z=n+1;z<s;z++){
+      // Keep the middle of the main travel lanes free, even in a blackout.
+      if(Math.abs(x)<2||Math.abs(z)<2)continue;
+      if(protectedSpots.some(p=>Math.hypot(x-p.x,z-p.z)<2.85))continue;
+      if(positions.some(p=>Math.hypot(x-p.x,z-p.z)<3.5))continue;
+      // Leave room for a player at the near edge and a clear lid sightline.
+      if([0,.5,1,1.5].some(d=>[-.42,0,.42].some(dx=>nav.blocked[nav.cellIndex(x+dx,z+d)])))continue;
+      options.push({x,z});
+    }
+    if(!options.length)throw new Error('Supply wing has no free approach: '+zone);
+    positions.push(options[Math.floor(random()*options.length)]);
+  }
+  return positions;
 }
 
 export type Movable={hx:number;hz:number;barrel:boolean};

@@ -1,3 +1,4 @@
+import {exposedAt} from '../../src/world/MapData';
 import { Raycaster, Vector3 } from 'three';
 import {PowerUpManager,POWERUP_INFO} from '../../src/systems/PowerUps';
 import {mercy,mercyCases,mercyTasks,mercyPad,mercyMed} from '../../src/world/MercyData';
@@ -1169,4 +1170,105 @@ it.each(['hospital','outpost','office'] as const)('updates %s title visuals befo
   game['updateVisuals'](1/60);
   game.start();
   game['updateVisuals'](1/60);
+});
+
+
+it('requires a breach from exterior approaches and keeps the campaign connected behind intact boards',async()=>{
+  const {sites}=await import('../../src/systems/Approaches');
+  const {game}=setupGame();
+  const nav=game.nav;
+  for(const seed of [3,42,317,1842]){
+    game.start('operation',seed);
+    game['unlockDoor']('bunker_door',true);
+    game['unlockDoor']('annex_door',true);
+    game['restorePower']();
+    for(const board of game['barricadeBoxes'])nav.markSolid(board.box);
+    nav.computeFlow(0,0);
+    const reachable=(x:number,z:number)=>nav.dist[nav.cellIndex(x,z)]!==IMPASSABLE;
+    expect(sites.filter(p=>reachable(p.x,p.z))).toEqual([]);
+    for(let i=0;i<nav.blocked.length;i++){
+      const {x,z}=nav.cellCenter(i);
+      if(exposedAt(x,z)&&!(x>=18&&x<=40&&z>=20&&z<=27)&&!(x>=-40&&x<=-18&&z>=-34&&z<=-27))nav.blocked[i]=1;
+    }
+    nav.markDirty();
+    nav.computeFlow(0,0);
+    for(const p of [...objectives,pad,{x:-29,z:-30},{x:-37,z:28},...game['sites'].cases]){
+      expect([-1,0,1].some(dx=>[-1,0,1].some(dz=>reachable(p.x+dx,p.z+dz))),seed+' '+JSON.stringify(p)).toBe(true);
+    }
+  }
+});
+
+it('a shambler tears down a boarded entrance, crosses it, and leaves a rebuildable opening',()=>{
+  const {game}=setupGame();
+  game.start('operation',317);
+  const b=game['barricades'].get('bar_north')!;
+  const g=game['builtMap']!.barricadeMeshes.get(b.id)!;
+  game.player.position.set(0,0,-26);
+  game.nav.computeFlow(0,-26);
+  const z=game.zombies.spawn('shambler',0,-33)!;
+  z.mind.remember(0,-26,35);
+  let damaged=false;
+  for(let i=0;i<720&&z.pos.z< -28;i++){
+    game.zombies.update(1/60,{playerX:0,playerZ:-26,nav:game.nav,collision:game.collision,
+      barricadeBoxes:game['barricadeBoxes'],time:i/60});
+    if(b.alive){
+      expect(z.pos.z).toBeLessThan(-30);
+      if(g.children.filter(c=>c.visible).length<5)damaged=true;
+    }
+  }
+  expect(damaged).toBe(true);
+  expect(z.pos.z).toBeGreaterThan(-28.5);
+  expect(g.visible).toBe(false);
+  expect(b.box.active).toBe(false);
+  game.player.position.set(0,0,-30);
+  game['repairBarricade'](b.id);
+  expect(b.alive).toBe(false);
+  game.player.position.set(0,0,-31.5);
+  const interaction=game['getNearestInteraction']()!;
+  expect(interaction.prompt).toContain('REBUILD');
+  interaction.action();
+  expect(b.box.active&&g.visible).toBe(true);
+  expect(game.nav.costAt(0,-30)).toBeGreaterThan(1);
+  game.restart();
+  expect(g.position.y).toBe(0);
+  expect(g.children.every(c=>c.visible)).toBe(true);
+});
+
+it('moves supplies with the seed and keeps tapes and searched cases across checkpoints',()=>{
+  const {game}=setupGame();
+  const layout=()=>game['sites'].cases.map(c=>[c.x,c.z]);
+  game.start('operation',177);
+  const first=layout();
+  game.start('operation',178);
+  expect(layout()).not.toEqual(first);
+  game.start('operation',177);
+  expect(layout()).toEqual(first);
+  game.wave=12;
+  for(const c of game['sites'].cases.filter(c=>c.tape>=0)){
+    game.player.position.set(c.x,0,c.z+1.4);
+    game.player.camera.position.set(c.x,1.6,c.z+1.4);
+    const interaction=game['getNearestInteraction']()!;
+    expect(interaction.prompt).toContain('REC');
+    interaction.action();
+  }
+  expect(game.operation!.tapes).toEqual([0,1,2]);
+  game['saveCheckpoint']();
+  expect(game.continueCampaign()).toBe(true);
+  expect(layout()).toEqual(first);
+  expect(game.operation!.tapes).toEqual([0,1,2]);
+  expect(game['sites'].cases.filter(c=>c.tape>=0).every(c=>!c.items.length)).toBe(true);
+});
+
+it('sounds the perimeter alarm in exposed yards and resets under cover',()=>{
+  const {game,tick}=setupGame();
+  game.start('operation',317);
+  game['startWave']();
+  game.player.position.set(43,0,1);
+  const noise=vi.spyOn(game.zombies,'noise');
+  game['exposure']=2.999;
+  tick();
+  expect(noise.mock.calls.some(([,sound])=>sound==='generator')).toBe(true);
+  game.player.position.set(0,0,0);
+  tick();
+  expect(game['exposure']).toBe(0);
 });

@@ -40,6 +40,8 @@ it('leaves destructible openings and doorways clear through the art layer',()=>{
   const openings=[...OUTPOST_13.walls.filter(w=>w.breach),...OUTPOST_13.doors,
     ...links.map(({x,n,s,side})=>({x,z:side>0?n:s,w:3,d:.6})),
     ...OUTPOST_13.barricades.map(b=>({...b,w:b.axis==='x'?b.width:.6,d:b.axis==='z'?b.width:.6})),
+    {x:-29,z:-8,w:4,d:.6},{x:-14,z:-21,w:.6,d:3.4},{x:-18,z:-21,w:.6,d:3.4},
+    {x:37,z:-31,w:.6,d:4},{x:27,z:-8,w:3.4,d:.6},
     ...THRESHOLDS.map(t=>({x:t.x,z:t.z,w:t.axis==='x'?t.width:.6,d:t.axis==='z'?t.width:.6}))];
   for(const {x,z,w,d} of openings){
     const direction=new Vector3(w>d?0:1,0,w>d?1:0);

@@ -1,3 +1,4 @@
+import {passageAt} from '../world/MapData';
 import {inMercy,lanes,inTunnel,serviceLink} from '../world/Elevation';
 import type {Surface} from './Foley';
 
@@ -21,6 +22,8 @@ const rooms:Record<string,Room>={
 export function acoustics(x:number,z:number,office=false):Room{
   if(office)return rooms.office;
   if(inMercy(x))return z<=-32?rooms.roof:z<=-8?rooms.lab:z<=16?rooms.ward:rooms.bunker;
+  const passage=passageAt(x,z);
+  if(passage)return passage.cold?rooms.research:rooms.tunnel;
   const link=serviceLink(x,z);
   if(link)return link.id==='decon'?rooms.research:rooms.tunnel;
   if(inTunnel(x,z))return x>0?rooms.research:rooms.tunnel;

@@ -26,7 +26,8 @@ import {firearms,renderCue} from '../../src/systems/Foley';
 it('uses playable bounds, including slopes and outdoor alleys, for acoustics',()=>{
   expect(acoustics(0,-19).floor).toBe('wood');
   expect(acoustics(25,-25).floor).toBe('tile');
-  expect(acoustics(16,-25).floor).toBe('concrete');
+  expect(acoustics(16,-25).floor).toBe('metal'); // Ward bridge
+  expect(acoustics(16,-17).floor).toBe('concrete');
   expect(acoustics(24,35).reflections).toBeGreaterThan(acoustics(29,23).reflections);
   expect(acoustics(-5,35).floor).toBe('metal');
   expect(acoustics(-24,18).plant).toBeGreaterThan(acoustics(0,0).plant);

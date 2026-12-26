@@ -146,6 +146,37 @@ export function sandbagTexture(): THREE.Texture {
   return tex;
 }
 
+// Long-grain lumber with inset nails and a worn civil-defense paint band.
+export function boardTexture(variant:number){
+  const key='board-'+variant;
+  const cached=texCache.get(key);
+  if(cached)return cached;
+  const canvas=document.createElement('canvas');
+  canvas.width=512;canvas.height=32;
+  const c=canvas.getContext('2d')!;
+  let state=317+variant;
+  const rand=()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296);
+  c.fillStyle=['#ae8055','#a08065','#976742'][variant];
+  c.fillRect(0,0,512,32);
+  for(const x of [23,470]){
+    c.fillStyle='#dfac4d';
+    c.fillRect(x,0,19,32);
+  }
+  for(let i=0;i<290;i++){
+    c.fillStyle=i%3?'#3619092a':'#fff4c82d';
+    c.fillRect(rand()*560-48,rand()*32,rand()*89,1);
+  }
+  c.fillStyle='#4e3526';
+  c.fillRect(0,30,512,2);
+  for(const x of [15,495])for(const y of [7,23]){
+    c.fillStyle='#3a2417';c.fillRect(x-2,y-3,5,7);
+    c.fillStyle='#c2beb0';c.fillRect(x-1,y-2,3,3);
+  }
+  const tex=finish(canvas);
+  texCache.set(key,tex);
+  return tex;
+}
+
 export function woodTexture(): THREE.Texture {
   const key = 'wood';
   if (texCache.has(key)) return texCache.get(key)!;

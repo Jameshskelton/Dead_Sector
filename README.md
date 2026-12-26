@@ -72,13 +72,19 @@ At an extraction offer, press **X** to leave or **N** to stay. Reach the air amb
 
 ## Outpost 13 service routes
 
+Follow the amber service lines from the armory to the motor pool and garage ramp. From the lab, take the north transfer corridor to the ward and radio cabin, or go south through dispatch to the helipad ramp. Opening the bunker opens the B1 junction to both tunnels. The annex opens the waterworks route to the west relay.
+
+Exterior yards and the two roof decks are exposed. During a wave, infected spot you more easily there and reinforcements arrive sooner. After three seconds outside, the perimeter horn draws nearby infected. Duck back under cover to reset the alarm. The starting courtyard is exempt.
+
+Amber bars on **M** show intact wooden barriers. Shoot or bash the wood to open a shortcut. Infected tear boards down as they attack. Stand clear of an opening and press **F** to rebuild it, then repair it to full strength. Repairing zombie damage earns 10 credits.
+
 Open the freight shutter from inside the generator annex for a return route to the armory. Unlatch decontamination from the hospital to reach the lab. Both links have side exits to the yard. Once a shutter opens, infected can follow through it for the rest of the run.
 
 With power online, use **F** at the **!** panels to sound a nine-second alarm. Move away while infected investigate the panel. Enemies that can still see you will keep chasing. Each panel needs 45 seconds between activations.
 
 ## Field pack
 
-In Operation Dead Sector, hold **M** to find **S** cases in the barracks, hospital and lab. Press **F** to collect what fits. Extra supplies stay in the case. Each case has a fixed specialty and one seeded bonus. Searching makes noise. Kill drops are unchanged.
+In Operation Dead Sector, hold **M** to find **S** cases in the barracks, armory, bunker, hospital and lab. The run seed determines all ten case locations before barrels and cover are placed. The three recordings move with their cases within the barracks, hospital and lab. Retrying a seed reproduces the layout. Continuing a checkpoint also preserves what you took. Press **F** to collect what fits. Extra supplies stay in the case. Each case has a fixed specialty and one seeded bonus. Searching makes noise. Kill drops are unchanged.
 
 Press **I** to pause and manage 12 spaces outside of combat grabs. Equipped weapons, belt grenades and mission items are separate. Use a number or click to consume an item. Select salvage to turn two pieces into one dressing. **R** toggles discard mode. **I** or **Esc** returns to combat.
 

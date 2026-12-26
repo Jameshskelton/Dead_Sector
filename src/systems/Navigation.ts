@@ -8,7 +8,8 @@
 import type { AABB } from '../world/Collision';
 
 export const CELL_SIZE = 0.6;
-export const BARRICADE_COST = 8;
+// A short detour is worth taking. A long trip around a wing is not.
+export const BARRICADE_COST = 3;
 export const IMPASSABLE = 65535;
 
 const NEIGHBORS: Array<[number, number, number]> = [

@@ -117,7 +117,7 @@ function motorPool(map){
   deck(-39,-18,-24,-13,.002,0x7a7770,'tread',(x,z)=>.74+.22*Math.sin(x+z*.26));
   // Open-front maintenance shed. End piers sit inside existing solid walls.
   for(const x of [-38.92,-18.08]){
-    for(const z of [-23.8,-20.26]){
+    for(const z of [-23.8,x< -30?-20.26:-18.75]){
       box(iron,x,2.32,z,.28,4.64,.27);
       for(let j=0;j<6;j++)box(j%2?black:gold,x,.22+j*.23,z,.32,.219,.3);
     }
@@ -136,7 +136,7 @@ function motorPool(map){
     panel(oxide,[-28.5+side*10.77,4.8,-24.54],[-28.5+side*10.77,5.79,-19.55],[-28.5+side*10.77,4.8,-14.55],null,'zinc');
   }
   // Cantilever supports to the open edge of the canopy.
-  for(const x of [-38.92,-18.08])rod(iron,[x,2.76,-20.26],[x,4.72,-15.24],.117);
+  for(const x of [-38.92,-18.08])rod(iron,[x,2.76,x< -30?-20.26:-18.75],[x,4.72,-15.24],.117);
   for(const [u,len] of [[-35.5,7],[-22.5,9]]){
     box(0x908877,u,1.78,-12.672,len,3.56,.036,[],'zinc');
     box(black,u,3.57,-12.6,len,.17,.24);
@@ -240,6 +240,39 @@ export function outside(map,lanes){
   motorPool(map);
   landmarks();
   services();
+  // One merged set of utility ceilings, ribbed drip pans and route paint.
+  const kit=part('ServiceSpine',[0,0,0],[0,0,0]);
+  for(const {bounds:[l,n,r,s],cold} of map.passages){
+    const x=(l+r)/2,z=(n+s)/2,along=r-l>s-n;
+    const length=Math.max(r-l,s-n),half=Math.min(r-l,s-n)/2;
+    const accent=cold?mint:gold;
+    const point=(u,y,v)=>along?[x+u,y,z+v]:[x+v,y,z+u];
+    kit.deck(l,r,n,s,.016,0x757e7c,'tread',(u,v)=>.56+.35*Math.min(1,u-l,r-u,v-n,s-v));
+    for(const side of sides){
+      const edge=side*(half-.46);
+      kit.rod(side>0?oxide:iron,point(-length/2,3.31,edge),point(length/2,3.31,edge),.115,.115,'zinc');
+      kit.box(accent,...point(0,.031,edge),along?length:.09,.013,along?.09:length);
+    }
+    const bays=Math.ceil(length/3.6);
+    for(let j=0;j<bays;j++){
+      const u=length*((j+.5)/bays-.5);
+      kit.box(black,...point(u,3.48,0),along?.23:half*2,.17,along?half*2:.23,[],'zinc');
+      kit.box(iron,...point(u,3.31,0),along?.48:1.61,.17,along?1.61:.48);
+      for(const d of [-.12,.12])kit.box(accent,...point(u+d,3.21,0),along?.08:1.46,.049,along?1.46:.08,[],'lamp');
+      for(const side of sides)for(let k=-1;k<=1;k++)
+        kit.box(accent,...point(u+k*.28,.034,side*(half-.7)),.14,.012,.32,[0,along?.47:1.1,0]);
+    }
+  }
+  // Cabling from the aerial to the receiver, pump risers into the west hall.
+  for(const h of [2.92,3.14]){
+    kit.rod(oxide,[-40,h,32],[-37,h,32],.095);
+    kit.rod(iron,[40,h,-32],[37,h,-32],.062);
+  }
+  for(let i=0;i<6;i++){
+    kit.box(iron,38.22+i*.42,1.5,-33.58,.4,2.94,.24,[],'zinc');
+    for(let j=0;j<5;j++)kit.box(j===i%5?mint:black,38.22+i*.42,1.1+j*.22,-33.44,.27,.088,.05,[],'lamp');
+  }
+  kit.finish();
   for(const [i,o] of map.walls.filter(o=>o.h===4.5).entries()){
     const len=Math.max(o.w,o.d);
     const {box,rod,finish}=part('Fence_'+i,[o.x,0,o.z],[0,o.w>o.d?0:Math.PI/2,0]);

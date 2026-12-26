@@ -1,7 +1,8 @@
 import * as T from 'three';
 import {supplies,type FieldPack,type Supply} from '../systems/FieldPack';
 
-// Set on fixed bunks and benches, clear of the randomized cover pool.
+// Stable inventory and recording identities. World positions are assigned
+// before cover placement for Outpost, and by the Mercy map for the hospital.
 const anchors:[number,number,Supply][]=[
   [-6,-17,'ammo'],[10,-17,'dressing'],[2,-25,'frag'],[-10,-25,'scrap'],
   [20,-17,'kit'],[30,-31,'serum'],[35,-17,'dressing'],
@@ -9,7 +10,7 @@ const anchors:[number,number,Supply][]=[
 ];
 const bonus=Object.keys(supplies) as Supply[];
 export class FieldSites extends T.Group {
-  readonly cases=anchors.map(([x,z,stock])=>{
+  readonly cases=anchors.map(([x,z,stock],index)=>{
     const box=new T.Group();
     const medical=['kit','dressing','serum'].includes(stock);
     const paint=new T.MeshLambertMaterial({color:medical?0x934238:0x536447});
@@ -32,7 +33,7 @@ export class FieldSites extends T.Group {
     part(lid,tag,.12,.065,.025,0,-.012,.418);
     box.position.set(x+(Math.abs(z)>10?.23:-.02),Math.abs(z)>10?.592:.92,Math.abs(z)>10?z:z-.19);
     this.add(box);
-    return {x:box.position.x,z:box.position.z,y:box.position.y+.32,lid,tag,stock,items:[] as Supply[]};
+    return {tape:[0,5,7].indexOf(index),x:box.position.x,z:box.position.z,y:box.position.y+.32,lid,tag,stock,items:[] as Supply[]};
   });
   relocate(points:{x:number;z:number}[],height:(x:number,z:number)=>number){
     this.cases.forEach((c,i)=>{

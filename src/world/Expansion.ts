@@ -109,12 +109,21 @@ export function buildExpansion(scene: THREE.Scene) {
   sign(scene,'SPECIMEN  000',34,2.79,-7.55,0,'#99f2ff');
   sign(scene,'BUNK  /  A',-3.8,2.82,-20.39);
   sign(scene,'BUNK  /  B',3.8,2.82,-21.59,Math.PI);
-  sign(scene,'SECTOR  CONTROL',0,3.14,29.31,Math.PI);
+  sign(scene,'SECTOR  CONTROL',6,3.14,29.31,Math.PI);
+  // Two-sided signs are visible before the turn, above the combat sightline.
+  for(const [text,x,z,yaw] of [
+    ['B1  /  TUNNELS',0,29.36,Math.PI],['RELAY  ←   →  ISOLATION',0,36.58,Math.PI],
+    ['WATERWORKS',-33.47,18,Math.PI/2],['GENERATOR  →',-37,17.04,0],
+    ['AIR MED  /  RAMP',14.46,23,Math.PI/2],['←  AIR MED',28,15.58,Math.PI],
+    ['DISPATCH',28,7.56,Math.PI],['MOTOR POOL',-29,-7.52,0],
+    ['WEST  /  GARAGE',-16,-33.56,0],['RADIO  /  13',36.53,-31,-Math.PI/2],
+    ['MEDICAL',27,-7.5,0],['LAB TRANSFER',27,-13.5,Math.PI]
+  ] as const)sign(scene,text,x,2.85,z,yaw);
   // Radio aerial on the hospital exterior, visible from the north approach.
-  box(steel,37.12,5,-31,0.23,10,0.23);
+  box(steel,37.12,6.8,-31,0.23,6.4,0.23);
   for (const y of [6,7,8]) box(steel,37.12,y,-31,0.1,0.1,2.5);
   box(red,37.12,10,-31,0.28,0.32,0.28);
-  sign(scene,'COMMS',37.49,2,-31,Math.PI/2);
+  sign(scene,'COMMS',37.49,2.91,-31,Math.PI/2);
   // Inset route studs and reflective striping share a single draw call.
   const marks=new THREE.InstancedMesh(cube,new THREE.MeshBasicMaterial(),128);
   const stamp=new THREE.Object3D();

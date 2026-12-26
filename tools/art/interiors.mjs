@@ -159,13 +159,15 @@ export function dress(name,kit,props){
       }
     }
     if(!lab){
-      box(iron,0,1.98,z,6.9,2.39,.14);
-      box(0x88876a,0,1.98,z-.09,6.62,2.18,.053,[],'fabric');
-      for(let i=-6;i<=6;i++)box(black,i*.47,1.98,z-.128,.021,2.14,.013);
-      for(let i=-2;i<=2;i++)box(black,0,1.98+i*.42,z-.128,6.62,.017,.013);
+      // Move the situation board west of the new B1 gate.
+      const board=(color,x,...args)=>box(color,x-9.5,...args);
+      board(iron,0,1.98,z,6.9,2.39,.14);
+      board(0x88876a,0,1.98,z-.09,6.62,2.18,.053,[],'fabric');
+      for(let i=-6;i<=6;i++)board(black,i*.47,1.98,z-.128,.021,2.14,.013);
+      for(let i=-2;i<=2;i++)board(black,0,1.98+i*.42,z-.128,6.62,.017,.013);
       for(const [x,y,w,d] of [[0,2,1.39,.54],[-1.56,2,1.06,.44],[1.56,2,1.06,.44],[0,2.64,1.43,.46],[0,1.36,1.43,.46],[1.64,2.7,.91,.49]]){
-        box(0x394740,x,y,z-.145,w,d,.023);
-        box(x===0?gold:red,x,y,z-.17,.089,.089,.042,[],'lamp');
+        board(0x394740,x,y,z-.145,w,d,.023);
+        board(x===0?gold:red,x,y,z-.17,.089,.089,.042,[],'lamp');
       }
     }
   }

@@ -796,26 +796,8 @@ export class ZombieSystem {
         moveZ = dzp;
       }
     } else if (flow && !inReach) {
-      // If flow says we're at a barricade cell and close to one, break it instead of wedging
-      let brokeBarricade = false;
-      if (flow.atBarricade) {
-        for (const bb of barricadeBoxes) {
-          if (!bb.alive) continue;
-          const cx = Math.max(bb.box.minX, Math.min(z.pos.x, bb.box.maxX));
-          const cz = Math.max(bb.box.minZ, Math.min(z.pos.z, bb.box.maxZ));
-          const d = Math.hypot(z.pos.x - cx, z.pos.z - cz);
-          if (d < 1.5 && z.attackCooldown <= 0) {
-            this.callbacks.onBreakBarricade(bb.id, z.def.damage * injury.strike * (ctx.siege ? 4 : 2.5), z.id);
-            z.attackCooldown = 1.0;
-            brokeBarricade = true;
-            break;
-          }
-        }
-      }
-      if (!brokeBarricade) {
-        moveX = flow.dx;
-        moveZ = flow.dz;
-      }
+      moveX = flow.dx;
+      moveZ = flow.dz;
     } else if (inReach) {
       // Close enough: just face player, no movement
       z.yaw = Math.atan2(dxp, dzp);
@@ -829,6 +811,35 @@ export class ZombieSystem {
 
     const desired = Math.hypot(moveX,moveZ);
     if (desired > 0) { moveX /= desired; moveZ /= desired; }
+
+    // A board can stop the body before either grid sample enters its cell.
+    // Check the intended step against its actual face, also on investigation
+    // routes. Tangential movement or a solid jamb must not trigger a strike.
+    if(!inReach && desired>0)for(const b of barricadeBoxes){
+      if(!b.alive)continue;
+      const q=b.box;
+      const dx=Math.max(q.minX,Math.min(z.pos.x,q.maxX))-z.pos.x;
+      const dz=Math.max(q.minZ,Math.min(z.pos.z,q.maxZ))-z.pos.z;
+      const d2=dx*dx+dz*dz;
+      if(d2>1.05*1.05 || d2<.0001 || z.pos.y>=q.maxY || z.pos.y+1<q.minY)continue;
+      const d=Math.sqrt(d2);
+      if(dx*moveX+dz*moveZ<.25*d)continue;
+      const t=1-.045/d;
+      if(!collision.clearSegment(z.pos.x,z.pos.y+.74,z.pos.z,dx*t,0,dz*t))continue;
+      z.yaw=Math.atan2(dx,dz);
+      if(z.attackCooldown<=0){
+        this.callbacks.onBreakBarricade(b.id,z.def.damage*injury.strike*(ctx.siege?4:2.5),z.id);
+        z.attackCooldown=1;
+      }
+      this.animateWalk(z,dt,0);
+      const swing=Math.sin(Math.min(1,Math.max(0,z.attackCooldown))*Math.PI);
+      if(injury.arms){
+        const arm=injury.load.armR<.45?z.parts.armR:z.parts.armL;
+        arm.rotation.x=-1.32-swing*1.2;
+      }else z.parts.head.rotation.x+=swing*.4;
+      this.updateHitbox(z);
+      return;
+    }
 
     // Separation from nearby zombies
     let sepX = 0;

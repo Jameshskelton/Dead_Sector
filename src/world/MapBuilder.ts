@@ -456,6 +456,7 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
   // Interior floors
   // Surface geometry is in sectors.glb. Keep the structural roofs for rain and shadows.
   const roofs: BuiltMap['roofs'] = [
+    ...(data.passages??[]).map(p=>p.bounds),
     ...links.map(({x,n,s}):[number,number,number,number]=>[x-1.8,n,x+1.8,s]),
     [18,-34,37,-13],[-14,-30,14,-12],[-38,-8,-16,8],
     [16,-8,38,8],[-14,12.5,14,30],[-34,14,-20,22],
@@ -541,23 +542,17 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
     doorMeshes.set(d.id, g);
   }
 
-  // Barricades: plank boards across window gaps
-  for (const b of data.barricades) {
-    const g = new THREE.Group();
-    const woodMat = new THREE.MeshLambertMaterial({ map: TX.woodTexture() });
-    const plankCount = 5;
-    for (let i = 0; i < plankCount; i++) {
-      const plank = addBox(g, woodMat, 0, 0.35 + i * 0.24, 0, b.width, 0.16, 0.12);
-      plank.rotation.z = (Math.random() - 0.5) * 0.12;
-      if (b.axis === 'z') {
-        plank.rotation.y = Math.PI / 2;
-      }
+  // Each board is a damage stage. Rotate the assembly so the grain and
+  // stagger stay in the same local plane on both axes.
+  const wood=[0,1,2].map(i=>new THREE.MeshLambertMaterial({map:TX.boardTexture(i)}));
+  for(const b of data.barricades){
+    const g=new THREE.Group();
+    for(let i=0;i<5;i++){
+      const plank=addBox(g,wood[i%3],0,.22+i*.25,(i%2)*.038,b.width+.24,.191,.125);
+      plank.rotation.z=[.06,-.07,.025,.085,-.045][i]*3.4/b.width;
     }
-    // cross braces
-    const brace = addBox(g, woodMat, 0, 0.75, 0, 0.12, 1.3, 0.1);
-    brace.rotation.z = 0.6;
-    if (b.axis === 'z') brace.rotation.y = Math.PI / 2;
-    g.position.set(b.x, 0, b.z);
+    g.rotation.y=b.axis==='z'?Math.PI/2:0;
+    g.position.set(b.x,0,b.z);
     scene.add(g);
     barricadeMeshes.set(b.id, g);
   }

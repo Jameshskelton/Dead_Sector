@@ -1,7 +1,7 @@
 import {FieldSites} from './world/FieldSites';
 import {supplies,type Supply} from './systems/FieldPack';
 import {ImpactMarks} from './combat/Ballistics';
-import { rollStations,rollCover } from './world/RunLayout';
+import { rollCases,rollStations,rollCover } from './world/RunLayout';
 import {LooseForms} from './world/LooseForms';
 import {ContactShadows} from './render/ContactShadows';
 import { LightBudget } from './render/LightBudget';
@@ -14,7 +14,7 @@ import { MonitorBank, OUTPOST_MONITOR_BANK, OFFICE_MONITOR_BANK } from './render
 import { Defenses, plans } from './systems/Defenses';
 import { GameSession, type GameMode } from './core/GameSession';
 export type {GameMode} from './core/GameSession';
-import { freshSeed } from './core/SeededRandom';
+import { freshSeed,randomStream } from './core/SeededRandom';
 import { FrameProfiler } from './core/FrameProfiler';
 import {Transmission} from './systems/Transmission';
 import {safeRoomAt} from './systems/SafeRooms';
@@ -41,7 +41,7 @@ import type { Settings } from './core/Settings';
 import { SettingsStore, graphicsProfileFor } from './core/Settings';
 import { saveScore } from './core/Settings';
 import { InputState } from './core/Input';
-import { links, OUTPOST_13, type BarricadeDef, type DoorDef, type StationDef } from './world/MapData';
+import { exposedAt, links, OUTPOST_13, type BarricadeDef, type DoorDef, type StationDef } from './world/MapData';
 import { CollisionWorld, aabbFromWall, aabbFromDoor, aabbFromBarricade, type DynamicBox } from './world/Collision';
 import {mercy,mercyCases,mercyPad,mercyMed,mercyPower,mercyChapters,mercyTapes} from './world/MercyData';
 import {buildMercy} from './world/Mercy';
@@ -99,6 +99,7 @@ interface BarricadeState {
   id:string;
   box:DynamicBox;
   def: BarricadeDef;
+  repairCredit?:boolean;
   hp: number;
   maxHp: number;
   alive: boolean;
@@ -237,6 +238,7 @@ export class Game {
   private waveActive = false;
   private get director(){return this.session.director;}
   private get approaches(){return this.session.approaches;}
+  private exposure=0;
   private exits = 4;
   private spawnBudget = 0;
   private spawnTimer = 0;
@@ -359,7 +361,7 @@ export class Game {
     this.zombies = new ZombieSystem({
       onAttackPlayer: (_zid, dmg, fx, fz,bite) => this.handleZombieAttack(dmg, fx, fz,bite),
       onZombieKilled: (_id, wasHead, isMelee, pos, type) => this.handleZombieKilled(type, wasHead, isMelee, pos),
-      onBreakBarricade: (bid, dmg) => this.handleBarricadeBreak(bid, dmg),
+      onBreakBarricade: (bid, dmg) => this.handleBarricadeBreak(bid, dmg,true),
       onLink: (p,z) => this.particles.tracer(p.x,p.y+0.8,p.z,z.x,z.y+1.4,z.z,0xdf75ff),
       onSmash: (pos,radius,damage) => {
         this.blastCover(pos,radius,damage);
@@ -777,6 +779,10 @@ export class Game {
     this.nav.blocked.set(this.fixedCells);
     for(const w of OUTPOST_13.walls)if(w.breach)this.nav.markSolid(aabbFromWall(w));
     for(const door of OUTPOST_13.doors)this.nav.markSolid(aabbFromDoor(door));
+    if(this.session.pack){
+      const cases=rollCases(this.nav,this.stations,randomStream(this.runSeed^0x51a7));
+      this.sites.relocate(cases,floorAt);
+    }
     const layout=rollCover(this.nav,this.movable.map(({prop,barrel})=>({
       hx:prop.hx,hz:prop.hz,barrel:!!barrel
     })),this.stations,random,this.session.pack?this.sites.cases:[]);
@@ -798,6 +804,7 @@ export class Game {
     this.input.setEnabled(false);
     this.input.setEnabled(true);
     this.input.endFrame();
+    this.exposure=0;
     this.exits = 4;
     this.grid.reset();
     if(this.officeFX){
@@ -848,15 +855,11 @@ export class Game {
     // Reset barricades
     for (const [id, b] of this.barricades) {
       b.hp = b.maxHp;
+      b.repairCredit=false;
       b.alive = true;
       this.collision.setDynamicActive(id, true);
       this.nav.markCost(aabbFromBarricade(b.def), BARRICADE_COST);
-      const mesh = this.builtMap!.barricadeMeshes.get(id);
-      if (mesh) {
-        mesh.visible = true;
-        mesh.rotation.set(0, 0, 0);
-        mesh.position.y = 1.2;
-      }
+      this.showBoards(b);
     }
     // Reset doors
     for (const [id, d] of this.doors) {
@@ -928,6 +931,7 @@ export class Game {
       guns:this.weapons.loadout(),perks:[...this.perksOwned],revived:this.reviveUsed,
       ranks:this.build.entries(),buildKills:this.build.kills,crate:this.crateTimer,
       doors:[...this.doors].filter(([,d])=>d.unlocked).map(([id])=>id),
+      repairs:[...this.barricades.values()].map(b=>!!b.repairCredit),
       boards:[...this.barricades.values()].map(b=>b.hp),barrels:this.barrels.map(b=>b.alive),
       cover:this.destruction.snapshot(),units:this.defenses.snapshot(),
       cases:this.sites.cases.map(c=>c.items),encounter:this.director.encounter,random
@@ -983,12 +987,15 @@ export class Game {
       this.collision.setDynamicActive(id,false);
       this.builtMap!.doorMeshes.get(id)!.visible=false;
     }
+    if(s.doors.includes('bunker_door'))this.unlockDoor('b1_gate',true);
+    if(s.doors.includes('annex_door'))this.unlockDoor('pump_gate',true);
     this.barrels.forEach((b,i)=>this.setBarrelActive(b,s.barrels[i]));
     [...this.barricades.values()].forEach((b,i)=>{
-      b.hp=s.boards[i];
+      b.hp=Math.max(0,s.boards[i]??b.maxHp);
+      b.repairCredit=s.repairs?.[i]??false;
       b.alive=b.hp>0;
       this.collision.setDynamicActive(b.id,b.alive);
-      this.builtMap!.barricadeMeshes.get(b.id)!.visible=b.alive;
+      this.showBoards(b);
     });
     this.destruction.restore(s.cover);
     this.defenses.restore(s.units);
@@ -1304,13 +1311,26 @@ export class Game {
     else this.handleInteraction();
     if (this.phase !== 'playing') return;
     this.defenses.update(dt,this.zombies,this.collision,this.particles,p=>this.explodeGrenade(p,true));
+    // Floodlights expose the service yards. A warning gives a runner time
+    // to reach cover before the perimeter horn attracts nearby infected.
+    const exposed=this.location==='outpost'&&exposedAt(this.player.x,this.player.z);
+    if(exposed&&this.waveActive){
+      this.exposure+=dt;
+      if(this.exposure>=3){
+        this.exposure=-3;
+        this.audio.play('alarm',{volume:.55});
+        this.zombies.noise(this.player.position,'generator',this.collision);
+        this.hud.showKillfeed('PERIMETER ALARM · GET INSIDE','#ff985f');
+      }
+    }else this.exposure=0;
+
     // Zombies
     this.zombies.update(dt, {
       allowGrab:this.player.grounded && !this.player.invulnerable && !this.player.dead,
       signal:{
         crouching:this.player.isCrouching,sprinting:this.player.isSprinting,
         moving:Math.hypot(this.player.x-prevX,this.player.z-prevZ)>.002,
-        darkness:this.officeFX?0:Math.max(stormLevel(this.wave,this.session.elapsed)*(this.grid.online ? .48 : .8),
+        darkness:this.officeFX||exposed?0:Math.max(stormLevel(this.wave,this.session.elapsed)*(this.grid.online ? .48 : .8),
           this.transmission.dim,this.waveActive?this.director.weather:0),
         beam:this.storm.flashlight?this.player.camera.getWorldDirection(this.beam):undefined,
       },
@@ -1367,7 +1387,7 @@ export class Game {
     else this.hud.setZombiesRemaining(Math.ceil(this.waveTimer),'NEXT IN · S');
     this.input.endFrame();
     this.audio.setMusicIntensity(op?.extraction==='assault'?1:this.waveActive?
-      .14+this.zombies.activeCount/48+this.wave/80:0);
+      (exposed?.49:.14)+this.zombies.activeCount/48+this.wave/80:0);
     this.perf.other += performance.now() - t;
   }
 
@@ -1476,7 +1496,8 @@ export class Game {
     }else this.session.rallyTimer=0;
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && this.spawnBudget > 0 && this.zombies.activeCount < cap) {
-      this.spawnTimer = this.spawnNextZombie() ? this.director.interval : 0.25;
+      const exposed=this.location==='outpost'&&exposedAt(this.player.x,this.player.z);
+      this.spawnTimer = this.spawnNextZombie() ? this.director.interval*(exposed?.72:1) : 0.25;
     }
     if (this.spawnBudget === 0 && this.zombies.activeCount === 0) {
       this.waveActive = false;
@@ -1897,7 +1918,7 @@ export class Game {
       const dist=Math.hypot(px-c.x,pz-c.z);
       const eye=this.player.camera.position.y;
       if(!c.items.length||dist>=2.3||!this.collision.clearSegment(px,eye,pz,c.x-px,c.y-eye,c.z-pz))continue;
-      const tape=recordings.findIndex(t=>Math.hypot(c.x-t.x,c.z-t.z)<.5);
+      const tape=c.tape;
       const recorded=tape>=0&&!op!.tapes.includes(tape);
       consider(dist,(recorded?'[F] REC + ':'[F] SEARCH · ')+c.items.map(id=>supplies[id].name).join(' + '),()=>{
         this.hud.showKillfeed(this.sites.search(c,pack),'#94ffdb');
@@ -1941,14 +1962,14 @@ export class Game {
     }
 
     for (const [id, b] of this.barricades) {
-      if (!b.alive || b.hp >= b.maxHp) continue;
-      const def = b.def;
-      const box = this.collision.dynamicBox(id);
-      if (!box) continue;
+      if (b.hp >= b.maxHp) continue;
+      const {box,def}=b;
       const cx = (box.minX + box.maxX) / 2;
       const cz = (box.minZ + box.maxZ) / 2;
-      const d = Math.hypot(px - cx, pz - cz);
-      consider(d, `[F] REPAIR ${def.label} (+10)`, () => this.repairBarricade(id));
+      const d = Math.hypot(px - Math.max(box.minX,Math.min(px,box.maxX)),
+        pz - Math.max(box.minZ,Math.min(pz,box.maxZ)));
+      if(d>=2.6||!this.collision.clearSegment(px,this.player.position.y+1.52,pz,cx-px,0,cz-pz))continue;
+      consider(d, `[F] ${b.alive?'REPAIR':'REBUILD'} ${def.label}${b.repairCredit?' (+10)':''}`, () => this.repairBarricade(id));
     }
 
     for (const [id, d] of this.doors) {
@@ -1961,6 +1982,10 @@ export class Game {
         consider(dd,inside?'[F] UNLATCH '+link.label:link.label+' · LATCHED FROM INSIDE',()=>{
           if(inside)this.unlockDoor(id,true);
         });
+        continue;
+      }
+      if(id==='b1_gate'||id==='pump_gate'){
+        consider(dd,id==='b1_gate'?'OPEN BUNKER TO ACCESS B1':'OPEN GENERATOR TO ACCESS PUMPS',()=>{});
         continue;
       }
       if (id === 'east_gate') {
@@ -2115,19 +2140,42 @@ export class Game {
     }
   }
 
+  private showBoards(b:BarricadeState){
+    const group=this.builtMap!.barricadeMeshes.get(b.id)!;
+    group.visible=b.hp>0;
+    const count=Math.ceil(group.children.length*b.hp/b.maxHp);
+    group.children.forEach((plank,i)=>plank.visible=i<count);
+  }
+
   private repairBarricade(id: string): void {
     const b = this.barricades.get(id);
-    if (!b || !b.alive) return;
+    if(!b||b.hp>=b.maxHp)return;
+    if(!b.alive){
+      const box=b.box;
+      const inside=(p:THREE.Vector3)=>p.x>box.minX-.6&&p.x<box.maxX+.6&&p.z>box.minZ-.6&&p.z<box.maxZ+.6;
+      if(inside(this.player.position)||this.zombies.actors.some(z=>z.active&&inside(z.pos))){
+        this.hud.showKillfeed('CLEAR THE OPENING FIRST','#ffd26d');
+        return;
+      }
+      b.alive=true;
+      this.collision.setDynamicActive(id,true);
+      this.refreshGeometry();
+    }
     b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.5);
-    this.addPoints(10, 10);
+    this.showBoards(b);
+    const paid=b.repairCredit;
+    if(paid)this.addPoints(10,10);
+    b.repairCredit=false;
     this.audio.play('purchase', { volume: 0.5 });
-    this.hud.showKillfeed(`REPAIRED ${b.def.label} (+10)`, '#7fb069');
+    this.hud.showKillfeed(`REPAIRED ${b.def.label}${paid?' (+10)':''}`, '#7fb069');
   }
 
   private unlockDoor(id: string, free=false): void {
     const d = this.doors.get(id);
     if (!d || d.unlocked || (!free && this.points < d.def.cost)) return;
     if (!free) this.points -= d.def.cost;
+    if(id==='bunker_door')this.unlockDoor('b1_gate',true);
+    if(id==='annex_door')this.unlockDoor('pump_gate',true);
     d.unlocked = true;
     this.collision.setDynamicActive(id, false);
     this.refreshGeometry();
@@ -2138,28 +2186,24 @@ export class Game {
     this.hud.showKillfeed(!free && d.def.cost ? `${d.def.label} UNLOCKED (-${d.def.cost})` : `${d.def.label} OPEN`, '#7fb069');
   }
 
-  private handleBarricadeBreak(bid: string, dmg: number): void {
+  private handleBarricadeBreak(bid: string, dmg: number, enemy=false): void {
     const b = this.barricades.get(bid);
     if (!b || !b.alive) return;
-    b.hp -= dmg;
+    if(enemy)b.repairCredit=true;
+    b.hp=Math.max(0,b.hp-dmg);
+    this.showBoards(b);
     const box = this.collision.dynamicBox(bid);
     const cx = box ? (box.minX + box.maxX) / 2 : b.def.x;
     const cz = box ? (box.minZ + box.maxZ) / 2 : b.def.z;
     if (b.hp <= 0) {
       b.alive = false;
       this.collision.setDynamicActive(bid, false);
-      this.nav.resetCost(aabbFromBarricade(b.def));
-      this.nav.markDirty();
-      this.nav.computeFlow(this.player.x, this.player.z);
-      const mesh = this.builtMap!.barricadeMeshes.get(bid);
-      if (mesh) {
-        mesh.rotation.z = Math.PI / 2;
-        mesh.position.y = 0.25;
-      }
+      this.refreshGeometry();
+      this.hud.showKillfeed('BREACH · '+b.def.label,'#ff985f');
       this.particles.impactSparks(cx, 1.2, cz, 0, 1, 0);
       this.audio.play('barricade_break', { pos: new THREE.Vector3(cx, 1.2, cz) });
     } else {
-      this.audio.play('impact', { pos: new THREE.Vector3(cx, 1.2, cz), volume: 0.5 });
+      this.audio.play('wood_hit', { pos: new THREE.Vector3(cx, 1.2, cz), volume: 0.85 });
     }
   }
 
