@@ -1,3 +1,4 @@
+import {difficultyFor,modifiersFor} from '../systems/Modifiers';
 export type GraphicsPreset = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface Settings {
@@ -112,7 +113,7 @@ export class SettingsStore {
       const raw = localStorage.getItem(SETTINGS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<Settings>;
-        return { ...defaults, ...parsed };
+        return { ...defaults, ...parsed, difficulty:difficultyFor(parsed.difficulty), modifiers:modifiersFor(parsed.modifiers) };
       }
       return defaults;
     } catch {

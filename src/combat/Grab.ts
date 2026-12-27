@@ -20,7 +20,7 @@ export class Grab {
 
   tryStart(z:Zombie){
     if(this.actor || this.cooldown>0 || z.def.id!=='shambler'||!z.trauma.canGrab)return;
-    if((z.id+z.trauma.attempts++)%3!==0)return;
+    if(z.tactics.trait!=='clinger'&&(z.id+z.trauma.attempts++)%3!==0)return;
     this.actor=z;
     this.elapsed=0;
   }

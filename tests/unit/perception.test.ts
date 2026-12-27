@@ -120,3 +120,71 @@ it('keeps dormant skulls hittable, awards one kill and clears awareness on pool 
   expect(recycled.mind.memory).toBe(0);
   expect(recycled.state).toBe('spawn');
 });
+
+it('telegraphs a lunge, commits to its heading and misses a sidestep',()=>{
+  const {z,player,step,attack}=setup();
+  player.z=3;
+  z.tactics.trait='lunger';
+  step(12);
+  expect(z.tactics.lunge).toBeGreaterThan(.5);
+  expect(z.pos.z).toBeCloseTo(0);
+  player.x=3;
+  step(40);
+  expect(z.pos.x).toBeCloseTo(0);
+  expect(z.pos.z).toBeGreaterThan(2);
+  expect(attack).not.toHaveBeenCalled();
+});
+
+it('cancels a committed lunge when a leg is damaged',()=>{
+  const {z,player,step}=setup();
+  player.z=3;
+  z.tactics.trait='lunger';
+  step(12);
+  z.trauma.load.legL=.5;
+  step();
+  expect(z.tactics.lunge).toBe(0);
+});
+
+it('investigates a breach while retaining the last known player position',()=>{
+  const {horde,z,collision,step,player}=setup();
+  player.z=-20;
+  z.mind.remember(0,9,12);
+  horde.noise(new T.Vector3(4,0,0),'breach',collision);
+  step(20);
+  expect(z.pos.x).toBeGreaterThan(.1);
+  expect(z.mind.z).toBe(9);
+});
+
+it('uses an injured ordinary sleeper for a crawler ambush',()=>{
+  const {horde,step,player}=setup();
+  const hidden=horde.spawn('shambler',5,0)!;
+  horde.hideCrawler(hidden,0);
+  expect(hidden.state).toBe('dormant');
+  player.set(5,0,3);
+  step(10);
+  expect(hidden.state).not.toBe('dormant');
+  expect(hidden.trauma.canGrab).toBe(false);
+  expect(hidden.trauma.down).toBe(true);
+});
+
+it('splits tied approaches around a wall without cutting either corner',()=>{
+  const nav=new NavigationGrid(0,0,9,9);
+  nav.markBlocked({...wall,minX:3,maxX:6,minZ:4,maxZ:5});
+  nav.computeFlow(4.5,8);
+  const left=nav.sample(4.5,3.9)!;
+  const right=nav.sample(4.5,3.9,true)!;
+  expect(left.dx*right.dx).toBeLessThan(0);
+  expect(left.dz).toBe(0);
+  expect(right.dz).toBe(0);
+});
+
+it('lets a follower copy a nearby search target without live player sight',()=>{
+  const {horde,z,player,step}=setup();
+  player.z=-20;
+  z.tactics.trait='follower';
+  const leader=horde.spawn('shambler',2,0)!;
+  leader.mind.remember(5,6,10);
+  step(2);
+  expect(z.mind.sight).toBe(false);
+  expect([z.mind.x,z.mind.z]).toEqual([5,6]);
+});

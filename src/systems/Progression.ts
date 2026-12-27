@@ -73,11 +73,11 @@ export class RunSkills {
 
 const profileKey = 'dead-sector.career.v1';
 export const kits = [
-  {name:'Patrol', weapon:'m9', xp:0, detail:'M9 · 60 reserve · 2 grenades'},
-  {name:'Recon', weapon:'mp5', xp:250, detail:'MP5 · 30 reserve · 1 grenade'},
-  {name:'Breacher', weapon:'shotgun', xp:750, detail:'SPAS-12 · 16 reserve · 1 grenade'},
-  {name:'Gunslinger',weapon:'hammer',xp:1250,detail:'Hammer .50 · 18 reserve · 1 grenade'},
-  {name:'Raider',weapon:'viper',xp:2000,detail:'Viper-45 · 96 reserve · 1 grenade'},
+  {name:'Patrol', weapon:'m9', xp:0, label:'M9', rounds:60, grenades:2},
+  {name:'Recon', weapon:'mp5', xp:250, label:'MP5', rounds:30, grenades:1},
+  {name:'Breacher', weapon:'shotgun', xp:750, label:'SPAS-12', rounds:16, grenades:1},
+  {name:'Gunslinger',weapon:'hammer',xp:1250,label:'Hammer .50', rounds:18, grenades:1},
+  {name:'Raider',weapon:'viper',xp:2000,label:'Viper-45', rounds:96, grenades:1},
 ];
 
 export class Career {

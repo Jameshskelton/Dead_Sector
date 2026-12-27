@@ -1,8 +1,37 @@
-# Dead Sector v4.6 — Signal Lost
+# Dead Sector v4.9.2 — Signal Lost
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
 A single-player survival FPS built with Three.js, TypeScript and Vite. Fight through a military research facility, a brightly lit 1960s office or an abandoned hillside hospital. Play in a desktop browser with a keyboard and mouse.
+
+## V4.9.1 — Difficulty and survival
+
+Select a difficulty on the title screen. The kit preview includes your starting reserve after modifiers. Checkpoints keep the rules of the original run. Older saves default to Normal.
+
+| Difficulty | Infected HP | Speed | Infected damage | Reserve ammo | Perception | Passive healing limit | Rest | XP |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Story | 75% | 85% | 65% | 150% | 75% | 100% | 20s | ×0.75 |
+| Normal | 100% | 100% | 100% | 100% | 100% | 75% | 12s | ×1 |
+| Hard | 110% | 110% | 135% | 75% | 125% | 50% | 8s | ×1.5 |
+| Nightmare | 120% | 120% | 175% | 55% | 150% | Off | 5s | ×2 |
+
+Wave scaling still applies. Passive healing stops at the listed fraction of maximum health. Medical supplies can heal above it. Magazines retain their capacity. XP scales for waves, Siege victory and campaign payouts.
+
+Open **Run Modifiers** to combine challenges.
+
+- **Last Round** halves reserves and loose ammunition again.
+- **Infection** increases infected damage by another 25% and halves passive healing speed.
+- **Realism** hides the mission panel and interaction prompts. Hold M for the map.
+- **Blackout** keeps emergency lighting on at Outpost 13 and Saint Mercy. Restoring grid power still operates mission equipment.
+- **One Life** disables Last Stand and checkpoints for this attempt.
+- **No Escape** automatically declines early evacuation and earns the continuation multiplier.
+- **Classic Horror** replaces specials with shamblers. Patient Zero still appears in the campaign finale.
+
+## V4.9.2 — Read the horde
+
+Ordinary infected share the same wave budget and hitboxes. From wave 2, followers can pick up a nearby infected's trail, breachers attack damaged boards harder and lurkers can sit behind cover. Clingers favor grabs from wave 3. From wave 4, watch for a groan and backward lean. A lunger commits to a straight rush after 0.42 seconds. Sidestep or damage a leg during the windup.
+
+Watch both ends of an obstacle. Groups can split across equally short paths and fan out wider when you stand still. Falling boards draw nearby searchers toward an opening. Break sight and move quietly to leave them searching your last known position.
 
 ## The Dread Director
 
@@ -131,7 +160,7 @@ An upright shambler can spread its arms to grab you. **Back away** during the 0.
 
 Wave reinforcements investigate the position where the wave began. Break sight behind a solid wall, crouch with **C** or **Ctrl**, then change direction. Infected search the last place they saw or heard you before turning and wandering. Sprinting and landing carry farther than walking. Knives draw less attention than guns. Explosions, sentries, doors, generator starts and screamers can redirect an investigation. Walls muffle noise and block vision. Muting audio has no effect on detection.
 
-Darkness, blackouts and whiteouts reduce sight range. A flashlight beam can give you away. Up to one ordinary shambler per wave starts on the ground, rising to two at wave 8 and three at wave 16 if safe, unseen floor space is available. Approach quietly and aim the light away to slip past. A disturbed body groans and takes 1.15 seconds to rise. You can shoot it while it lies still.
+Darkness, blackouts and whiteouts reduce sight range. A flashlight beam can give you away. Up to one ordinary shambler per wave starts on the ground, rising to two at wave 8 and three at wave 16 if safe, unseen floor space is available. Approach quietly and aim the light away to slip past. A false corpse groans and takes 1.15 seconds to rise. Seated lurkers rise in 0.69 seconds. From wave 6, some sleepers have a ruined leg and crawl out from beside solid cover. You can shoot it while it lies still.
 
 A radio ping draws separated stragglers toward your position if the wave stalls. Move after the ping to evade them. Extraction reinforcements converge on the helipad. Bosses retain their encounter-specific targeting. **F3** shows the counts of dormant, wandering, investigating and hunting infected.
 
@@ -185,7 +214,7 @@ Press **B** facing clear level ground. Choose with **1–3** or click a card, or
 | Proximity mine | 500 | One grenade blast, including damage to nearby cover |
 | Sentry | 1,250 | Fires 60 rounds at visible enemies within 14 m |
 
-**Siege** starts with 2,000 points. Survive ten waves with 40% more enemies and stronger attacks on barricades for 250 bonus XP. **Nightmare** is endless with 65 starting HP, 25% faster enemies, blackouts and five-second intermissions. Wave XP increases by 50%, rounded down.
+**Siege** starts with 2,000 points. Survive ten waves with 40% more enemies and stronger attacks on barricades for 250 base bonus XP. **Nightmare · endless** locks Nightmare difficulty and adds 65 starting HP and rolling blackouts. Choosing Nightmare difficulty in a campaign preserves the campaign starting health.
 
 The mystery crate can award the Hammer .50 or Viper-45 immediately. Unlock their permanent starting kits at 1,250 XP (Gunslinger) and 2,000 XP (Raider).
 

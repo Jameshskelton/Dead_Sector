@@ -78,6 +78,13 @@
           <label for="location" class="map-label">LOCATION</label>
           <select id="location"><option value="outpost">01 · Outpost 13</option><option value="office">02 · Orbit Systems / 1966</option><option value="hospital">03 · Saint Mercy Hospital</option></select>
           <select id="mode" aria-label="Game mode"><option value="operation">Operation Dead Sector</option><option id="plus-mode" value="plus" hidden disabled>Operation · New Game Plus</option><option value="endless">Endless survival</option><option value="siege">Siege · 10 waves</option><option value="nightmare">Nightmare · endless</option></select>
+          <label class="map-label" for="difficulty">DIFFICULTY</label>
+          <select id="difficulty" aria-describedby="rule-summary"></select>
+          <div id="rule-summary" aria-live="polite"></div>
+          <details id="challenges">
+            <summary id="challenge-title">RUN MODIFIERS</summary>
+            <div id="challenge-list"></div>
+          </details>
           <div id="brief">18:42 · Outpost 13 went silent. Your helicopter was shot down. You're the sole survivor. Something beneath the facility is still broadcasting.</div>
           <label id="kit-label" for="kit">STARTING KIT</label>
           <select id="kit" aria-describedby="kit-detail"></select>
@@ -89,7 +96,7 @@
           <button id="btn-controls" class="menu-btn">CONTROLS</button>
           <button id="btn-scores" class="menu-btn">HIGH SCORES</button>
         </div>
-        <div class="menu-version"><b>● REC</b> &nbsp; CAM 03 &nbsp; / &nbsp; V4.6</div>
+        <div class="menu-version"><b>● REC</b> &nbsp; CAM 03 &nbsp; / &nbsp; V4.9.2</div>
       </div>
 
       <!-- Settings panel -->

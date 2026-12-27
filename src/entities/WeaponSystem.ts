@@ -1,6 +1,6 @@
 import { handling } from './Handling';
 import {continuation,rangeFactor} from '../combat/Ballistics';
-import { attachments, branches, branchColor, type Attachment, type Branch } from '../systems/Progression';
+import { kits, attachments, branches, branchColor, type Attachment, type Branch } from '../systems/Progression';
 import { floorAt } from '../world/Elevation';
 import * as THREE from 'three';
 import type { InputState } from '../core/Input';
@@ -158,6 +158,8 @@ export class WeaponSystem {
   reloadSpeedMult = 1;
   fireRateMult = 1;
   damageMult = 1;
+  supplyScale=1;
+  private supply(rounds:number){return Math.round(rounds*this.supplyScale);}
   recoilMult = 1;
 
   adsFovMult = 0.72;
@@ -202,7 +204,7 @@ export class WeaponSystem {
     this.recoilMult = 1;
     const initial = WEAPONS[start];
     this.owned = [
-      { def: initial, mag: initial.magSize, reserve: start==='hammer'?18:start==='viper'?96:start === 'mp5' ? 30 : start === 'shotgun' ? 16 : 60, tier: 0 },
+      { def: initial, mag: initial.magSize, reserve: this.supply(kits.find(k=>k.weapon===start)?.rounds??60), tier: 0 },
       { def: WEAPONS.knife, mag: 0, reserve: 0, tier: 0 },
     ];
     this.currentIndex = 0;
@@ -267,20 +269,20 @@ export class WeaponSystem {
     if (existing) {
       // Refill ammo instead
       existing.mag = this.scaledMagSize(existing);
-      existing.reserve = Math.min(existing.def.reserveMax, existing.reserve + existing.def.magSize * 2);
+      existing.reserve = Math.min(this.supply(existing.def.reserveMax), existing.reserve + this.supply(existing.def.magSize * 2));
       return false;
     }
     const def = WEAPONS[weaponId];
     if (!def) return false;
-    this.owned.push({ def, mag: def.magSize, reserve: Math.floor(def.reserveMax * 0.5), tier });
+    this.owned.push({ def, mag: def.magSize, reserve: this.supply(Math.floor(def.reserveMax * 0.5)), tier });
     this.switchTo(this.owned.length - 1);
     return true;
   }
 
   recoverAmmo() {
     const w = this.current?.def.magSize ? this.current : this.owned.find(g => g.def.magSize);
-    if(!w || w.reserve>=w.def.reserveMax)return false;
-    w.reserve = Math.min(w.def.reserveMax,w.reserve + Math.ceil(this.scaledMagSize(w)/2));
+    if(!w || w.reserve>=this.supply(w.def.reserveMax))return false;
+    w.reserve = Math.min(this.supply(w.def.reserveMax),w.reserve + Math.max(1,this.supply(Math.ceil(this.scaledMagSize(w)/2))));
     return true;
   }
 
@@ -293,7 +295,7 @@ export class WeaponSystem {
   resupplyAll(): void {
     for (const w of this.owned) {
       w.mag = this.scaledMagSize(w);
-      w.reserve = w.def.reserveMax;
+      w.reserve = this.supply(w.def.reserveMax);
     }
   }
 

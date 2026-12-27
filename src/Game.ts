@@ -19,6 +19,7 @@ import { FrameProfiler } from './core/FrameProfiler';
 import {Transmission} from './systems/Transmission';
 import {safeRoomAt} from './systems/SafeRooms';
 import {Radio, CHAPTER_LINES, type Speaker} from './systems/Radio';
+import {supplyScale,difficultyFor,modifiersFor,type Difficulty} from './systems/Modifiers';
 import {Dread} from './systems/Dread';
 import {Region,report} from './systems/Region';
 import {HorrorDirector} from './systems/HorrorEvents';
@@ -35,7 +36,8 @@ import { briefing, type Situation } from './systems/Director';
 import { PowerGrid, hospital as outpostMed, generator as outpostGenerator } from './systems/PowerGrid';
 import { FieldMap } from './ui/FieldMap';
 import { floorAt } from './world/Elevation';
-import {dormantSite} from './world/DormantSite';
+import {traitFor} from './ai/Traits';
+import {coverSite,dormantSite} from './world/DormantSite';
 import { Storm,stormLevel } from './systems/Storm';
 import { Brass } from './systems/Brass';
 import * as THREE from 'three';
@@ -65,7 +67,7 @@ import { WEAPONS, REFORGE_TIERS } from './entities/weapons';
 
 export type GamePhase = 'choosing' | 'menu' | 'playing' | 'paused' | 'gameover';
 
-const INTERMISSION = 12;
+
 const BARREL_ID_BASE = 1_000_000;
 const FLOW_RECOMPUTE_INTERVAL = 0.5;
 
@@ -193,6 +195,10 @@ export class Game {
   private paid=0;
   get plus(){return this.session.plus;}
   private session=new GameSession('operation',0);
+  get difficulty(){return this.session.difficulty;}
+  get activeModifiers(){return this.session.modifiers;}
+  private get blackout(){return this.activeModifiers.includes('blackout');}
+  private get missionXP(){return Math.floor((this.operation?.payout??0)*this.session.rules.xp);}
   get mode(){return this.session.mode;}
   get runSeed(){return this.session.seed;}
   get operation(){return this.session.operation;}
@@ -726,14 +732,18 @@ export class Game {
 
   // --- Lifecycle ---------------------------------------------------------------
 
-  start(mode:GameMode='operation',seed=freshSeed(this.runSeed),plus=false,resuming=false): void {
+  start(mode:GameMode='operation',seed=freshSeed(this.runSeed),plus=false,resuming=false,
+    rules:{difficulty:Difficulty;modifiers:string[]}=this.settings): void {
     if(this.ward)mode='operation';
     if(this.officeFX&&mode!=='siege')mode='endless';
     this.attempt=Date.now()+'-'+Math.random();
     this.paid=0;
-    this.session=new GameSession(mode,seed,plus&&mode==='operation'&&this.campaign.unlocked,this.settings.difficulty,this.settings.modifiers as import('./systems/Modifiers').ModifierId[]);
+    this.session=new GameSession(mode,seed,plus&&mode==='operation'&&this.campaign.unlocked,difficultyFor(rules.difficulty),modifiersFor(rules.modifiers,mode==='operation',!!this.officeFX));
     if(this.operation)this.operation.mercy=this.ward;
-    if (this.session.modifiers.includes('blackout')) this.audio.setVolumes(this.settings.masterVolume,this.settings.musicVolume,this.settings.sfxVolume,this.settings.ambienceVolume,true);
+    this.player.recoveryCap=this.session.rules.regen;
+    this.player.recoveryRate=this.activeModifiers.includes('infection')?.5:1;
+    this.weapons.supplyScale=supplyScale(this.difficulty,this.activeModifiers);
+    this.zombies.perception=this.session.rules.perception;
     if (this.session.modifiers.includes('realism')) this.missionHud.style.display='none'; else this.missionHud.style.display='';
     this.dread=new Dread(seed);
     this.region=new Region(this.ward);
@@ -874,7 +884,7 @@ export class Game {
     this.player.staminaMult = 1;
     const kit = kits[this.career.kit];
     this.weapons.reset(this.player, this.collision, () => this.getHitboxes(),kit.weapon);
-    if (kit.weapon !== 'm9') this.player.grenades = 1;
+    this.player.grenades=kit.grenades;
     this.weapons.reloadSpeedMult = 1;
     this.weapons.fireRateMult = 1;
     this.weapons.damageMult = 1;
@@ -962,6 +972,7 @@ export class Game {
     return {
       attempt:this.attempt,paid:this.paid,plus:this.plus,seed:this.runSeed,wave:this.wave,
       points:this.points,kills:this.kills,headshots:this.headshots,elapsed:this.session.elapsed,
+      difficulty:this.difficulty,modifiers:[...this.activeModifiers],
       region:this.region.snapshot(),dread:this.dread.snapshot(),
       op:{...this.operation!},pack:this.session.pack!.snapshot(),grid:this.grid.snapshot(),
       player:{x:p.x,z:p.z,yaw:p.yaw,pitch:p.pitch,health:p.health,max:p.maxHealth,grenades:p.grenades},
@@ -976,7 +987,7 @@ export class Game {
   }
 
   private saveCheckpoint(){
-    if(!this.operation||this.waveActive||!this.wave||this.player.dead||this.phase!=='playing')return;
+    if(this.activeModifiers.includes('one-life')||!this.operation||this.waveActive||!this.wave||this.player.dead||this.phase!=='playing')return;
     const persisted=this.campaign.write(this.checkpointData());
     this.hud.showKillfeed(persisted?'CHECKPOINT SAVED · W'+this.wave:'CHECKPOINT IN MEMORY ONLY','#95e4ce');
   }
@@ -984,14 +995,15 @@ export class Game {
   continueCampaign(){
     if(this.officeFX)return false;
     const s=this.campaign.read();
-    if(!s)return false;
-    this.start('operation',s.seed,s.plus,true);
+    if(this.phase==='gameover'&&this.activeModifiers.includes('one-life'))return false;
+    if(!s||s.modifiers?.includes('one-life'))return false;
+    this.start('operation',s.seed,s.plus,true,{difficulty:s.difficulty??'normal',modifiers:s.modifiers??[]});
     this.attempt=s.attempt;
     if(s.dread)this.dread.restore(s.dread);
     if(s.region)Object.assign(this.region,s.region);
     this.paid=s.paid;
     this.wave=s.wave;
-    this.waveTimer=INTERMISSION;
+    this.waveTimer=this.session.rules.rest;
     this.session.elapsed=s.elapsed;
     this.director.encounter=s.encounter;
     this.points=s.points;
@@ -1047,7 +1059,7 @@ export class Game {
   }
 
   restart(): void {
-    this.start(this.mode,undefined,this.plus);
+    this.start(this.mode,undefined,this.plus,false,{difficulty:this.difficulty,modifiers:this.activeModifiers});
   }
 
   quitToMenu(): void {
@@ -1062,7 +1074,7 @@ export class Game {
 
   private gameOver(escaped=false): void {
     if (this.phase==='gameover') return;
-    const pool=this.operation?.payout ?? 0;
+    const pool=this.missionXP;
     const banked=Math.max(0,(escaped?pool:Math.floor(pool/2))-this.paid);
     if(this.operation&&escaped){
       const result=this.region.publish(this.operation,this.grid.online);
@@ -1175,7 +1187,7 @@ export class Game {
   private updateVisuals(dt: number): void {
     const activeDt = this.phase === 'playing' ? dt : 0;
     const weather = this.waveActive ? this.director.weather : 0;
-    const blackout = Math.max(this.transmission.dim,this.director.encounter === 'Blackout' ? weather : 0);
+    const blackout = Math.max(this.blackout?.94:0,this.transmission.dim,this.director.encounter === 'Blackout' ? weather : 0);
     this.updateCourt?.(activeDt,this.settings.reducedMotion,this.settings.reducedFlashes,blackout,this.grid.online);
     this.storm.update(activeDt, this.wave);
     if(this.ward){
@@ -1389,7 +1401,7 @@ export class Game {
         crouching:this.player.isCrouching,sprinting:this.player.isSprinting,
         moving:Math.hypot(this.player.x-prevX,this.player.z-prevZ)>.002,
         darkness:this.officeFX||exposed?0:Math.max(stormLevel(this.wave,this.session.elapsed)*(this.grid.online ? .48 : .8),
-          this.transmission.dim,this.waveActive?this.director.weather:0),
+          this.blackout?.94:this.transmission.dim,this.waveActive?this.director.weather:0),
         beam:this.storm.flashlight?this.player.camera.getWorldDirection(this.beam):undefined,
       },
       playerY: this.player.position.y,
@@ -1545,7 +1557,7 @@ export class Game {
       if (this.spawnTimer<=0 && this.zombies.activeCount<Math.min(72,24+this.wave)) {
         const site=this.approaches.pick(this.player.camera,this.nav,this.zombies,this.director,
           this.ward?mercy.spawns:undefined,this.ward?this.collision:undefined);
-        if (site) this.zombies.spawn('shambler',site.x,site.z,1+this.wave*0.025,1.35)?.mind.remember(op.pad.x,op.pad.z,90);
+        if (site) this.zombies.spawn('shambler',site.x,site.z,(1+this.wave*0.025)*this.session.rules.hp,1.35*this.session.rules.speed)?.mind.remember(op.pad.x,op.pad.z,90);
         this.spawnTimer=site ? 0.25+op.remaining/300 : 0.2;
       }
       hold=true;
@@ -1566,7 +1578,7 @@ export class Game {
       }
     }
     const section=chapter(this.wave);
-    const readout=(this.plus?'NG+ · ':'')+'CH '+(section+1)+' / '+this.story[section][0].toUpperCase()+'\n'+line+'\n'+op.payout+' XP pending · ×'+op.multiplier+' · REC '+op.tapes.length+'/3'+
+    const readout=(this.plus?'NG+ · ':'')+'CH '+(section+1)+' / '+this.story[section][0].toUpperCase()+'\n'+line+'\n'+this.missionXP+' XP pending · ×'+op.multiplier+' · REC '+op.tapes.length+'/3'+
       (this.ward&&this.region.dose>0?'\nSURGERY AIR · '+Math.ceil(this.region.dose/14*100)+'% · FAN CONTROL IN WARD C':'')+
       (op.messageTime>0?'\n'+op.message:'');
     if (this.missionHud.textContent!==readout) this.missionHud.textContent=readout;
@@ -1618,11 +1630,11 @@ export class Game {
     if (this.spawnBudget === 0 && this.zombies.activeCount === 0) {
       this.waveActive = false;
       this.transmission.reset();
-      this.waveTimer = this.mode==='nightmare'?5:INTERMISSION;
+      this.waveTimer = this.session.rules.rest;
       this.audio.play('wave_end');
-      const xp = this.mode==='nightmare' ? this.career.bank(Math.floor((25+this.session.waveKills)*1.5)) : this.career.clearWave(this.session.waveKills);
+      const xp=this.career.bank(Math.floor((25+this.session.waveKills)*this.session.rules.xp));
       if(this.mode==='siege' && this.wave===10){
-        this.career.bank(250);
+        this.career.bank(Math.floor(250*this.session.rules.xp));
         this.gameOver(true);
         return;
       }
@@ -1636,7 +1648,10 @@ export class Game {
       }
       if(this.wave===30&&this.operation){this.saveCheckpoint();return;}
       if (this.wave % 5 === 0) {
-        if (this.operation && this.wave>=10) this.operation.decision=true;
+        if(this.operation&&this.wave>=10){
+          if(this.activeModifiers.includes('no-escape'))this.operation.multiplier+=.25;
+          else this.operation.decision=true;
+        }
         this.openChoice();
         this.offerSkills();
       } else this.saveCheckpoint();
@@ -1688,8 +1703,11 @@ export class Game {
     const spawn=this.session.nextSpawn();
     if(!spawn) return false;
     const {id,hp,speed,spec}=spawn;
-    const sleeper=!ambush&&id==='shambler' && this.session.sleepers>0
-      ? dormantSite(this.player.camera,this.nav,this.zombies,this.session.random.dormant) : undefined;
+    const sleeping=!ambush&&id==='shambler'&&this.session.sleepers>0;
+    const random=this.session.random;
+    const cover=sleeping&&this.wave>=2&&random.traits()<.55
+      ?coverSite(this.player.camera,this.nav,this.zombies,random.dormant,this.builtMap!.propColliders):undefined;
+    const sleeper=sleeping?(cover??dormantSite(this.player.camera,this.nav,this.zombies,random.dormant)):undefined;
     const site=sleeper??this.approaches.pick(this.player.camera,this.nav,this.zombies,this.director,
       this.ward||this.officeFX?this.map.spawns:undefined,this.ward||this.officeFX?this.collision:undefined);
     if(!site) return false;
@@ -1697,8 +1715,10 @@ export class Game {
     if(!actor)return false;
     if(sleeper){
       this.session.sleepers--;
-      this.zombies.layDormant(actor,sleeper.yaw);
+      if(cover&&this.wave>=6&&random.traits()<.35)this.zombies.hideCrawler(actor,cover.yaw);
+      else this.zombies.layDormant(actor,sleeper.yaw,!!cover);
     }else{
+      if(id==='shambler')actor.tactics.trait=traitFor(this.wave,random.traits());
       const target=ambush?this.player:this.session.waveOrigin;
       actor.mind.remember(target.x,target.z,35);
     }
@@ -1817,6 +1837,7 @@ export class Game {
 
   private handleZombieAttack(dmg: number, fx: number, fz: number,bite=false): void {
     if (this.phase !== 'playing') return;
+    dmg*=this.session.rules.damage*(this.activeModifiers.includes('infection')?1.25:1);
     const took = this.player.takeDamage(dmg, fx, fz);
     if (took) {
       this.session.pack?.wound(dmg,bite);
@@ -1980,7 +2001,7 @@ export class Game {
 
   private handleInteraction(): void {
     const interaction = this.getNearestInteraction();
-    this.hud.setPrompt(interaction?.prompt ?? null);
+    this.hud.setPrompt(this.activeModifiers.includes('realism')?null:interaction?.prompt??null);
     if (this.input.pressed('KeyF') && interaction) {
       interaction.action();
     }
@@ -1988,14 +2009,15 @@ export class Game {
 
   private setGridLighting(): void {
     const {status,lamps} = this.builtMap!.expansion;
+    const lit=this.grid.online&&!this.blackout;
     const tubes=this.builtMap!.panels.get('ward_tubes');
     if(tubes)for(const child of tubes.children){
-      (child as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>).material.color.setHex(this.grid.online?0xffffff:0x343d40);
+      (child as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>).material.color.setHex(lit?0xffffff:0x343d40);
     }
     status.color.setHex(this.grid.online ? 0x76ffcc : 0xff4828);
     for (const lamp of lamps) {
       lamp.color.setHex(this.ward ? (this.grid.online?0xb7fff4:0x91a8ae) : this.grid.online ? 0x97edff : 0xff5422);
-      lamp.intensity = this.grid.online ? 34 : 7;
+      lamp.intensity = lit ? 34 : 7;
     }
   }
 
@@ -2197,6 +2219,10 @@ export class Game {
       const d = Math.hypot(px - group.position.x, pz - group.position.z);
       if(st.type==='wallbuy' && (d>=2.6 || (px-st.x)*Math.sin(st.rot)+(pz-st.z)*Math.cos(st.rot)<0 ||
         !this.collision.clearSegment(px,this.player.camera.position.y,pz,st.x-px,group.position.y+1.4-this.player.camera.position.y,st.z-pz)))continue;
+      if(st.perk==='last_stand'&&this.activeModifiers.includes('one-life')){
+        consider(d,'ONE LIFE · REVIVE DISABLED',()=>{});
+        continue;
+      }
       if ((st.type === 'perk' || st.type === 'reforge') && !this.grid.online) {
         consider(d, 'POWER REQUIRED — CHECK [M] MAP', () => {});
         continue;
@@ -2396,7 +2422,9 @@ export class Game {
       this.refreshGeometry();
       this.hud.showKillfeed('BREACH · '+b.def.label,'#ff985f');
       this.particles.impactSparks(cx, 1.2, cz, 0, 1, 0);
-      this.audio.play('barricade_break', { pos: new THREE.Vector3(cx, 1.2, cz) });
+      const breach=new THREE.Vector3(cx,floorAt(cx,cz),cz);
+      this.zombies.noise(breach,'breach',this.collision);
+      this.audio.play('barricade_break', {pos:breach.clone().setY(breach.y+1.2)});
     } else {
       this.audio.play('wood_hit', { pos: new THREE.Vector3(cx, 1.2, cz), volume: 0.85 });
     }

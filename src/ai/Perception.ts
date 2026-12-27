@@ -10,15 +10,15 @@ export interface PlayerSignal {
 }
 
 export const sounds={
-  crouch:1.4,walk:5,sprint:14,landing:16,knife:3,pistol:23,gun:35,heavy:46,
+  breach:19,crouch:1.4,walk:5,sprint:14,landing:16,knife:3,pistol:23,gun:35,heavy:46,
   blast:62,door:12,generator:36,sentry:26,scream:21
 };
 export type Sound=keyof typeof sounds;
 
-export function heard(listener:Point,source:Point,sound:Sound,world:CollisionWorld){
+export function heard(listener:Point,source:Point,sound:Sound,world:CollisionWorld,perception=1){
   const dx=source.x-listener.x,dz=source.z-listener.z,dy=source.y-listener.y;
   const distance=Math.hypot(dx,dy*1.7,dz);
-  const radius=sounds[sound];
+  const radius=sounds[sound]*perception;
   if(distance>=radius) return 0;
   const clear=world.clearSegment(listener.x,listener.y+.85,listener.z,dx,dy,dz);
   return Math.max(0,(clear?radius:radius*.38)-distance);
@@ -27,7 +27,7 @@ export function heard(listener:Point,source:Point,sound:Sound,world:CollisionWor
 // Vision uses the same solid geometry as attacks. A beam must actually
 // intersect the listener, so turning a light away can keep a body asleep.
 export function sees(pos:Point,yaw:number,eye:number,player:Point,signal:PlayerSignal|undefined,
-  world:CollisionWorld,prone=false){
+  world:CollisionWorld,prone=false,perception=1){
   const dx=player.x-pos.x,dz=player.z-pos.z;
   const dy=player.y+(signal?.crouching ? .91 : 1.52)-pos.y-eye;
   const d=Math.hypot(dx,dy,dz);
@@ -37,7 +37,7 @@ export function sees(pos:Point,yaw:number,eye:number,player:Point,signal:PlayerS
     if(!lit && Math.hypot(dx,dz,player.y-pos.y)>(signal?.crouching ? .85 : 1.85))return false;
   }else if(d>2.15 && !lit){
     const range=signal?.sprinting?32:signal?.crouching?9:signal?.moving?23:17;
-    if(d>range*(1-.57*(signal?.darkness??0)))return false;
+    if(d>range*perception*(1-.57*(signal?.darkness??0)))return false;
     if(dx*Math.sin(yaw)+dz*Math.cos(yaw)<.34*Math.hypot(dx,dz))return false;
   }
   return world.clearSegment(pos.x,pos.y+eye,pos.z,dx,dy,dz);

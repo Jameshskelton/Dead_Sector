@@ -275,11 +275,11 @@ it('applies Nightmare rules and equips career weapons without leaking rules on r
   game.start('nightmare');
   expect(game.player.health).toBe(65);
   expect(game.weapons.current?.def.id).toBe('hammer');
-  expect(game.weapons.current?.reserve).toBe(18);
+  expect(game.weapons.current?.reserve).toBe(10);
   game.wave=1;
   game['waveActive']=true;
   tick();
-  expect(game.career.xp).toBe(1287);
+  expect(game.career.xp).toBe(1300);
   expect(game['waveTimer']).toBe(5);
   game.career.bank(713);
   expect(game.career.select(4)).toBe(true);
@@ -445,8 +445,16 @@ it('can fire the first shell during a shotgun reload without conjuring ammunitio
   expect(gun.reserve).toBe(4);
 });
 
-it.each(['outpost','hospital'] as const)('simulates the full %s campaign with accelerated kills, phase choices and a timed pickup',location=>{
-  const {game,tick,element}=setupGame(location);
+it.each(['outpost','hospital','challenge'] as const)('simulates the full %s campaign with accelerated kills, phase choices and a timed pickup',location=>{
+  const challenge=location==='challenge';
+  const {game,tick,element}=setupGame(challenge?'outpost':location,!challenge);
+  if(challenge){
+    game.settingsStoreSet('difficulty','hard');
+    game.settingsStoreSet('modifiers',['classic-horror','no-escape','one-life','infection','blackout','realism','last-round']);
+    game.start('operation',1842);
+    expect(game.weapons.current?.reserve).toBe(23);
+    expect(game.player.recoveryRate).toBe(.5);
+  }
   const ward=location==='hospital';
   const op=game.operation!;
   const bosses:string[]=[];
@@ -467,6 +475,7 @@ it.each(['outpost','hospital'] as const)('simulates the full %s campaign with ac
     while(game['spawnBudget']>0){
       if(!game['spawnNextZombie']()) throw Error('no approach on wave '+wave);
       const enemy=game.zombies['zombies'].find(z=>z.active)!;
+      if(challenge&&!enemy.def.isBoss)expect(enemy.def.id).toBe('shambler');
       if(enemy.def.isBoss) bosses.push(game.zombies.fight.status!.name);
       game.zombies.damage(enemy.id,100000,true,0,0);
       kills++;
@@ -474,13 +483,14 @@ it.each(['outpost','hospital'] as const)('simulates the full %s campaign with ac
     }
     tick();
     if(game.phase==='choosing') element('upgrade-list').children[0].click();
+    if(challenge)expect(op.decision).toBe(false);
     if(op.decision){
       game.input.justPressed.add('KeyN');
       tick();
     }
   }
   expect(game.kills).toBe(kills);
-  expect(bosses).toHaveLength(6);
+  expect(bosses).toHaveLength(challenge?1:6);
   expect(bosses.at(-1)).toBe('Patient Zero');
   expect(op.step).toBe(ward?mercyTasks.length:objectives.length);
   expect(op.multiplier).toBe(2);
@@ -491,7 +501,8 @@ it.each(['outpost','hospital'] as const)('simulates the full %s campaign with ac
   const before=game.career.xp;
   for(let i=0;i<900 && game.phase==='playing';i++) game['updateWaves'](0.1);
   expect(game.phase).toBe('gameover');
-  expect(game.career.xp).toBe(before+op.payout);
+  expect(game.career.xp).toBe(before+Math.floor(op.payout*(challenge?1.5:1)));
+  if(challenge)expect(game.continueCampaign()).toBe(false);
 },15000);
 
 it('uses the rescue hull as cover and keeps the opening objective lane clear',()=>{
@@ -1371,4 +1382,32 @@ it('transfers an extraction to a fresh hospital deployment and freezes the dispa
   hospital.wave=20;
   hospital['startWave']();
   expect(hospital.operation!.step).toBe(10);
+});
+
+it.each([
+  ['story',90,.65,100,20,.75],
+  ['normal',60,1,75,12,1],
+  ['hard',45,1.35,50,8,1.5],
+  ['nightmare',33,1.75,10,5,2],
+] as const)('applies %s rules and restores them from a checkpoint',(level,reserve,damage,health,rest,xp)=>{
+  const {game,tick}=setupGame('outpost',false);
+  game.settingsStoreSet('difficulty',level);
+  game.start('operation',1842);
+  expect(game.weapons.current!.reserve).toBe(reserve);
+  game['handleZombieAttack'](20,1,1);
+  expect(game.player.health).toBeCloseTo(100-20*damage);
+  game.player.health=10;
+  for(let i=0;i<1500;i++)game.player.update(1/60,game.input,game.collision);
+  expect(game.player.health).toBe(health);
+  game['startWave']();
+  game['spawnBudget']=0;
+  tick();
+  expect(game['waveTimer']).toBe(rest);
+  expect(game.career.xp).toBe(Math.floor(25*xp));
+  game.settingsStoreSet('difficulty',level==='story'?'hard':'story');
+  game.settingsStoreSet('modifiers',['infection']);
+  expect(game.continueCampaign()).toBe(true);
+  expect(game.difficulty).toBe(level);
+  expect(game.activeModifiers).toEqual([]);
+  expect(game.weapons.current!.reserve).toBe(reserve);
 });

@@ -1,3 +1,4 @@
+import {Tactics} from '../ai/Traits';
 import {Grab} from '../combat/Grab';
 import {Trauma,contact} from '../combat/Trauma';
 import {Awareness,heard,sees,type PlayerSignal,type Sound} from '../ai/Perception';
@@ -64,6 +65,7 @@ export interface Zombie {
   hp: number;
   maxHp: number;
   mind:Awareness;
+  tactics:Tactics;
   state: 'dormant' | 'rising' | 'wander' | 'spawn' | 'pursue' | 'attack' | 'stagger' | 'dying' | 'climb' | 'search';
   stateTimer: number;
   animPhase: number;
@@ -91,7 +93,7 @@ interface ZombieContext {
     velocity?: THREE.Vector3; siege?: boolean;
     nav: NavigationGrid;
     collision: CollisionWorld;
-    barricadeBoxes: Array<{ id: string; box: AABB; alive: boolean }>;
+    barricadeBoxes: Array<{ id: string; box: AABB; alive: boolean; hp?:number; maxHp?:number }>;
     time: number;
     signal?:PlayerSignal;
     allowGrab?:boolean;
@@ -103,6 +105,7 @@ const SEP_CELL = 1.2;
 export class ZombieSystem {
   readonly fight: BossFight;
   dismemberment=true;
+  perception=1;
   readonly grab=new Grab();
   readonly debris=new ImpactDebris();
   private zombies: Zombie[] = [];
@@ -195,7 +198,7 @@ export class ZombieSystem {
       yaw: this.random() * Math.PI * 2,
       hp,
       maxHp: hp,
-      mind:new Awareness(),
+      mind:new Awareness(),tactics:new Tactics(),
       state:'spawn',
       stateTimer: 0,
       animPhase: this.random() * Math.PI * 2,
@@ -228,6 +231,7 @@ export class ZombieSystem {
     z.hp = def.hp;
     z.maxHp = def.hp;
     z.mind.reset();
+    z.tactics.reset();
     z.state = 'spawn';
     z.stateTimer = 0;
     z.animPhase = this.random() * Math.PI * 2;
@@ -277,11 +281,23 @@ export class ZombieSystem {
     return zb;
   }
 
-  layDormant(z:Zombie,yaw:number){
+  hideCrawler(z:Zombie,yaw:number){
+    if(z.def.id!=='shambler'||z.state!=='spawn')return;
+    z.trauma.load.legL=1;
+    z.trauma.collapse=1;
+    z.tactics.trait='lurker';
+    z.yaw=yaw;
+    z.state='dormant';
+    this.animateWalk(z,0,0);
+    this.updateHitbox(z);
+  }
+
+  layDormant(z:Zombie,yaw:number,lurker=false){
     if(z.def.id!=='shambler'||z.state!=='spawn')return;
     z.yaw=yaw;
     z.state='dormant';
-    this.poseRising(z,0);
+    z.tactics.trait=lurker?'lurker':'corpse';
+    this.poseRising(z,lurker?.51:0);
     this.updateHitbox(z);
   }
 
@@ -309,7 +325,7 @@ export class ZombieSystem {
 
   private wake(z:Zombie){
     if(z.state!=='dormant')return;
-    z.state='rising';
+    z.state=z.def.isCrawler||z.trauma.down?'search':'rising';
     z.stateTimer=0;
     this.callbacks.onGroan(z.pos.clone(),'wake');
   }
@@ -317,7 +333,17 @@ export class ZombieSystem {
   noise(source:THREE.Vector3,sound:Sound,world:CollisionWorld){
     for(const z of this.zombies){
       if(!z.active||z.def.isBoss||z.state==='dying'||z.mind.sight)continue;
-      const strength=heard(z.pos,source,sound,world);
+      const strength=heard(z.pos,source,sound,world,this.perception);
+      if(sound==='breach'&&z.state!=='dormant'&&z.mind.memory>0){
+        // Peel nearby searchers toward an open breach without losing contact.
+        const dx=source.x-z.pos.x,dz=source.z-z.pos.z;
+        if(strength>0&&dx*dx+dz*dz<49&&this.clearPath(z,dx,dz,source.y-z.pos.y,world)){
+          z.tactics.divert=3;
+          z.tactics.gateX=source.x;
+          z.tactics.gateZ=source.z;
+        }
+        continue;
+      }
       if(z.mind.listen(source,strength))this.wake(z);
     }
   }
@@ -377,6 +403,7 @@ export class ZombieSystem {
       if(this.grab.actor===z)this.grab.release();
       // Successive pellets in the same tick build one bounded impulse.
       const momentum=z.state==='stagger'?z.staggerVel.length()*.7:0;
+      z.tactics.lunge=0;
       z.state='stagger';
       z.spawnY=0;
       z.stateTimer=broken ? .62 : .35+this.random()*.25;
@@ -549,9 +576,45 @@ export class ZombieSystem {
     }
   }
 
+  // Followers copy a single observed lead at a time. Never relay another
+  // follower's rumor or query the player's current location through a wall.
+  private coordinate(z:Zombie,ctx:ZombieContext){
+    const {mind:m,pos:p,tactics:t}=z;
+    if(t.trait==='breacher'&&m.memory>0){
+      let best=64;
+      for(const b of ctx.barricadeBoxes){
+        if(!b.alive||!b.maxHp||b.hp===undefined||b.hp>=b.maxHp)continue;
+        const q=b.box,x=(q.minX+q.maxX)/2,zz=(q.minZ+q.maxZ)/2;
+        const dx=x-p.x,dz=zz-p.z,d=dx*dx+dz*dz;
+        if(d>=best||d<.1||p.y>=q.maxY||p.y+1<q.minY)continue;
+        const acrossX=q.maxX-q.minX<q.maxZ-q.minZ;
+        if((acrossX?(m.x-x)*dx:(m.z-zz)*dz)<0)continue;
+        if(!ctx.collision.clearSegment(p.x,p.y+.8,p.z,dx,0,dz,true))continue;
+        // Keep the real investigation target for when the planks give way.
+        t.x=x;t.z=zz;best=d;
+      }
+      t.breach=best<64;
+    }
+    if(t.trait!=='follower'||m.memory>3)return;
+    const x=Math.floor(p.x/SEP_CELL),zz=Math.floor(p.z/SEP_CELL);
+    for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){
+      const bucket=this.sepGrid.get(x+i+1024*(zz+j));
+      if(!bucket)continue;
+      for(const lead of bucket){
+        if(lead===z||lead.tactics.trait==='follower'||lead.mind.memory<4||lead.state==='dying'||
+          lead.pos.distanceToSquared(p)>25)continue;
+        if(!this.clearPath(z,lead.pos.x-p.x,lead.pos.z-p.z,lead.pos.y-p.y,ctx.collision))continue;
+        m.remember(lead.mind.x,lead.mind.z,Math.min(7,lead.mind.memory));
+        return;
+      }
+    }
+  }
+
   private updateZombie(z: Zombie, dt: number, ctx: ZombieContext): void {
     const { playerX, playerZ, nav, collision, barricadeBoxes } = ctx;
-    const m=z.mind;
+    const m=z.mind,tactics=z.tactics;
+    tactics.cooldown-=dt;
+    tactics.nextScan-=dt;
     const injury=z.trauma;
     const crawling=z.def.isCrawler||injury.down;
     m.strength=Math.max(0,m.strength-45*dt);
@@ -565,7 +628,10 @@ export class ZombieSystem {
       if(m.scan<=0){
         m.scan=.12;
         z.parts.head.getWorldPosition(this.beamTarget);
-        if(sees(this.beamTarget,z.yaw,0,this.target,ctx.signal,collision,true) ||
+        const lurking=tactics.trait==='lurker'||z.def.isCrawler;
+        if((lurking&&z.pos.distanceToSquared(this.target)<36&&
+          sees(z.pos,z.yaw,.92,this.target,ctx.signal,collision,false,this.perception))||
+          sees(this.beamTarget,z.yaw,0,this.target,ctx.signal,collision,true) ||
           sees(z.pos,z.yaw,.2,this.target,ctx.signal,collision,true)){
           m.remember(playerX,playerZ,8);
           this.wake(z);
@@ -575,9 +641,10 @@ export class ZombieSystem {
     }
     if(z.state==='rising'){
       z.stateTimer+=dt;
-      this.poseRising(z,z.stateTimer/1.15);
+      const duration=tactics.trait==='lurker'?.69:1.15;
+      this.poseRising(z,1-(1-z.stateTimer/duration)*(tactics.trait==='lurker'?.49:1));
       this.updateHitbox(z);
-      if(z.stateTimer>=1.15){
+      if(z.stateTimer>=duration){
         z.state='search';
         z.stateTimer=0;
         m.scan=0;
@@ -657,7 +724,7 @@ export class ZombieSystem {
       m.memory=Math.max(0,m.memory-dt);
       if(m.scan<=0 || inReach){
         m.scan=.1+(z.id%7)*.009;
-        m.sight=inReach||sees(z.pos,z.yaw,crawling ? .56 : 1.58*z.def.scale,this.target,ctx.signal,collision);
+        m.sight=inReach||sees(z.pos,z.yaw,crawling ? .56 : 1.58*z.def.scale,this.target,ctx.signal,collision,false,this.perception);
         if(m.sight)m.remember(playerX,playerZ,7);
       }
     }
@@ -693,6 +760,38 @@ export class ZombieSystem {
       }
       this.updateHitbox(z);
       return;
+    }
+
+    if(!m.sight&&tactics.nextScan<=0){
+      tactics.nextScan=.45+.04*(z.id%5);
+      tactics.breach=false;
+      this.coordinate(z,ctx);
+    }
+    if(tactics.trait==='lunger'){
+      if(crawling||injury.pace<1||!injury.arms||inReach)tactics.lunge=0;
+      else if(tactics.cooldown<=0&&m.sight&&z.state!=='attack'&&distToPlayer>2.3&&
+        distToPlayer<4.15&&Math.abs(elevation)<.55&&this.clearPath(z,dxp,dzp,elevation,collision)){
+        tactics.commit(dxp,dzp);
+        this.callbacks.onGroan(z.pos.clone(),'wake');
+      }
+      if(tactics.lunge>0){
+        tactics.lunge=Math.max(0,tactics.lunge-dt);
+        const rushing=tactics.lunge<=.5;
+        z.yaw=Math.atan2(tactics.x,tactics.z);
+        z.prevPos.copy(z.pos);
+        if(rushing){
+          const stride=dt*5.8;
+          z.pos.x+=stride*tactics.x;z.pos.z+=stride*tactics.z;
+          this.resolveZombieCollision(z,collision);
+          if(z.pos.distanceToSquared(z.prevPos)<stride*stride*.15)tactics.lunge=0;
+        }
+        this.animateWalk(z,dt,rushing?4:0);
+        z.parts.root.rotation.x+=rushing?.22:-.22;
+        z.parts.armL.rotation.x=z.parts.armR.rotation.x=rushing?-1.53:-.45;
+        if(!tactics.lunge)z.attackCooldown=.65;
+        this.updateHitbox(z);
+        return;
+      }
     }
 
     // --- Attack player ---
@@ -752,11 +851,18 @@ export class ZombieSystem {
     }
 
     const tracking=!!z.def.isBoss||m.sight;
-    const goalX=tracking?playerX:m.x,goalZ=tracking?playerZ:m.z;
+    if(tactics.divert>0){
+      tactics.divert-=dt;
+      if(tracking||Math.hypot(tactics.gateX-z.pos.x,tactics.gateZ-z.pos.z)<1)tactics.divert=0;
+    }
+    const diverting=tactics.divert>0&&m.memory>0;
+    const breaching=!tracking&&(tactics.breach||diverting)&&m.memory>0;
+    const goalX=tracking?playerX:diverting?tactics.gateX:breaching?tactics.x:m.x;
+    const goalZ=tracking?playerZ:diverting?tactics.gateZ:breaching?tactics.z:m.z;
     const gx=goalX-z.pos.x,gz=goalZ-z.pos.z;
     const range=Math.hypot(gx,gz);
     z.prevPos.copy(z.pos);
-    if(!tracking && (m.memory<=0 || range<.85)){
+    if(!tracking&&!breaching && (m.memory<=0 || range<.85)){
       // Look around at the last contact, then drift locally until disturbed.
       if(z.state!=='wander'){
         z.state='wander';
@@ -778,14 +884,18 @@ export class ZombieSystem {
     let moveX = 0;
     let moveZ = 0;
     const shared=tracking||nav.cellIndex(goalX,goalZ)===nav.cellIndex(playerX,playerZ);
-    if(shared)m.trail.length=0;
-    const flow=shared ? nav.sample(z.pos.x,z.pos.z) : this.routes.follow(nav,m,z.pos.x,z.pos.z);
+    if(shared||breaching)m.trail.length=0;
+    const flow=breaching?undefined:shared ? nav.sample(z.pos.x,z.pos.z,z.id%2===1) : this.routes.follow(nav,m,z.pos.x,z.pos.z);
     // In open space, runners lead moving targets and the outer ranks fan out.
     // Keep the flow field at corners and doors instead of steering into cover.
     if (tracking && !inReach && distToPlayer > 0 && distToPlayer < 9 && !flow?.atBarricade &&
         Math.abs(elevation) < 1 && this.clearPath(z,dxp,dzp,elevation,collision)) {
-      const lead = z.def.id === 'runner' ? Math.min(0.55,distToPlayer*0.065) : 0;
-      const flank = z.def.id === 'shambler' ? (z.id%3-1)*Math.min(1.6,Math.max(0,distToPlayer-2)*0.38) : 0;
+      const lead=z.def.id==='runner'?Math.min(.55,distToPlayer*.065):
+        tactics.trait==='follower'?Math.min(.42,distToPlayer*.05):0;
+      const holding=ctx.signal&&!ctx.signal.moving&&!ctx.signal.sprinting;
+      const arc=holding?Math.min(3.6,Math.max(0,distToPlayer-1.4)*1.12)
+        :Math.min(2.5,Math.max(0,distToPlayer-1.65)*.58);
+      const flank=z.def.id==='shambler'&&!crawling?(z.id%3-1)*arc:0;
       const tx = dxp + (ctx.velocity?.x ?? 0)*lead - dzp/distToPlayer*flank;
       const tz = dzp + (ctx.velocity?.z ?? 0)*lead + dxp/distToPlayer*flank;
       if ((!lead && !flank) || this.clearPath(z,tx,tz,elevation,collision)) {
@@ -828,7 +938,7 @@ export class ZombieSystem {
       if(!collision.clearSegment(z.pos.x,z.pos.y+.74,z.pos.z,dx*t,0,dz*t))continue;
       z.yaw=Math.atan2(dx,dz);
       if(z.attackCooldown<=0){
-        this.callbacks.onBreakBarricade(b.id,z.def.damage*injury.strike*(ctx.siege?4:2.5),z.id);
+        this.callbacks.onBreakBarricade(b.id,z.def.damage*injury.strike*(ctx.siege?4:2.5)*(tactics.trait==='breacher'?1.55:1),z.id);
         z.attackCooldown=1;
       }
       this.animateWalk(z,dt,0);

@@ -30,7 +30,7 @@ export function runStreams(seed:number){
     return randomStream(state);
   }
   return {
-    layout:randomStream(seed), dormant:stream('dormant'), waves:stream('waves'), director:stream('director'),
+    traits:stream('traits'),layout:randomStream(seed), dormant:stream('dormant'), waves:stream('waves'), director:stream('director'),
     approaches:stream('approaches'), weapons:stream('weapons'), zombies:stream('zombies'),
     events:stream('events'), loot:stream('loot'), drops:stream('drops'), scavenger:stream('scavenger'), crate:stream('crate'), skills:stream('skills')
   };

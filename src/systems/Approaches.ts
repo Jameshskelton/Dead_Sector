@@ -21,8 +21,9 @@ export class Approaches {
   private matrix = new THREE.Matrix4();
   private volume = new THREE.Sphere(new THREE.Vector3(), 3);
   private anchor?: SpawnDef;
+  private group=0;
 
-  reset() { this.anchor = undefined; }
+  reset() { this.anchor = undefined; this.group=0; }
 
   pick(camera:THREE.Camera, nav:NavigationGrid, zombies:ZombieSystem, director:Director,anchors=sites,world?:CollisionWorld) {
     camera.updateMatrixWorld();
@@ -43,7 +44,11 @@ export class Approaches {
       return {x,z,path,visible:!screened && this.frustum.intersectsSphere(this.volume),
         occupied:zombies.nearby(x,z,2.2)>0};
     });
-    const next = chooseApproach(candidates,camera.position,director.targetDistance,this.anchor,director.spread,this.random);
+    // Reset the approach after a small cluster, preserving a single
+    // concentrated front during Horde encounters until the player camps.
+    const spread=director.spread||(director.encounter!=='Horde'&&this.group>=3);
+    const next=chooseApproach(candidates,camera.position,director.targetDistance,this.anchor,spread,this.random);
+    if(next)this.group=spread?1:this.group+1;
     if (next && (!this.anchor || director.spread || director.encounter !== 'Horde')) this.anchor = next;
     return next;
   }

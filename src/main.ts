@@ -1,3 +1,4 @@
+import {supplyScale,DIFFICULTIES,MODIFIERS,difficultyFor,modifiersFor,type Difficulty} from './systems/Modifiers';
 import {incoming,report} from './systems/Region';
 import {mercyChapters,mercyTasks,mercyTapes,mercyEndings} from './world/MercyData';
 import {endings as defaultEndings,chapter,chapters as defaultChapters,objectives as defaultTasks,recordings as defaultTapes} from './systems/Operation';
@@ -76,7 +77,7 @@ async function boot(): Promise<void> {
     if (!game) return;
     const save=game.campaign.read();
     $('continue-run').hidden=office||!save;
-    if(save)$('continue-run').textContent='CONTINUE '+(save.plus?'NG+ ':'')+'· '+chapters[chapter(save.wave)][0]+' · W'+save.wave;
+    if(save)$('continue-run').textContent='CONTINUE '+(save.plus?'NG+ ':'')+'· '+chapters[chapter(save.wave)][0]+' · W'+save.wave+' · '+difficultyFor(save.difficulty).toUpperCase();
     const plus=$<HTMLOptionElement>('plus-mode');
     plus.disabled=plus.hidden=office||!game.campaign.unlocked;
     const career = game.career;
@@ -88,8 +89,14 @@ async function boot(): Promise<void> {
       return opt;
     }));
     kit.value = String(career.kit);
-    $('kit-detail').textContent = kits[career.kit].detail;
-  };
+    syncKit();
+  }
+  function syncKit(){
+    const k=kits[game!.career.kit];
+    const level=$<HTMLSelectElement>('mode').value==='nightmare'?'nightmare':game!.settings.difficulty;
+    const rounds=Math.round(k.rounds*supplyScale(level,game!.settings.modifiers));
+    $('kit-detail').textContent=k.label+' · '+rounds+' reserve · '+k.grenades+' grenade'+(k.grenades===1?'':'s');
+  }
   kit.onchange = () => { game?.career.select(Number(kit.value)); syncCareer(); };
 
   const onPhaseChange = (phase: GamePhase): void => {
@@ -111,7 +118,7 @@ async function boot(): Promise<void> {
   const onGameOver = (stats: { wave: number; kills: number; headshots: number; points: number; duration: number; escaped:boolean; banked:number; lost:number }): void => {
     $('outcome').textContent=game!.mode==='siege' && stats.escaped ? 'SIEGE BROKEN' : stats.escaped ? (game!.operation?.zeroDead?'MISSION COMPLETE':'EXTRACTED') : 'SECTOR OVERRUN';
     const op=game!.operation;
-    $('load-death').hidden=stats.escaped||!op||!game!.campaign.read();
+    $('load-death').hidden=stats.escaped||!op||game!.activeModifiers.includes('one-life')||!game!.campaign.read();
     $('epilogue').textContent='';
     const transfer=$('btn-transfer');
     transfer.hidden=!op||!stats.escaped;
@@ -132,6 +139,7 @@ async function boot(): Promise<void> {
     const ss = Math.floor(stats.duration % 60).toString().padStart(2, '0');
     const best = loadScores()[0];
     const rows: Array<[string, string]> = [
+      ['DIFFICULTY',game!.difficulty.toUpperCase()],
       ['RUN SEED',String(game!.runSeed)],
       ['WAVE REACHED', String(stats.wave)],
       ['KILLS', String(stats.kills)],
@@ -167,14 +175,55 @@ async function boot(): Promise<void> {
 
   // --- Menu wiring ---
   const mode=$<HTMLSelectElement>('mode');
+  const difficulty=$<HTMLSelectElement>('difficulty');
+  for(const id of Object.keys(DIFFICULTIES) as Difficulty[]){
+    const rule=DIFFICULTIES[id];
+    difficulty.add(new Option(id.toUpperCase()+'   /   ×'+rule.xp+' XP',id));
+  }
+  const switches=modifiersFor(Object.keys(MODIFIERS)).map(id=>{
+    const label=document.createElement('label'),box=document.createElement('input');
+    box.type='checkbox';
+    box.checked=game!.settings.modifiers.includes(id);
+    const title=document.createElement('strong');
+    title.textContent=MODIFIERS[id].name;
+    const effect=document.createElement('span');
+    effect.textContent=MODIFIERS[id].effect;
+    label.append(box,title,effect);
+    $('challenge-list').append(label);
+    box.onchange=()=>{
+      game!.settingsStoreSet('modifiers',switches.filter(s=>s.box.checked).map(s=>s.id));
+      syncRules();
+    };
+    return {id,box,label};
+  });
+  function syncRules(){
+    syncKit();
+    difficulty.disabled=mode.value==='nightmare';
+    difficulty.value=difficulty.disabled?'nightmare':game!.settings.difficulty;
+    const r=DIFFICULTIES[difficultyFor(difficulty.value)];
+    const ids=modifiersFor(Object.keys(MODIFIERS),['operation','plus'].includes(mode.value),office);
+    const active=ids.filter(id=>game!.settings.modifiers.includes(id));
+    for(const item of switches)item.label.hidden=!ids.includes(item.id);
+    const ammo=Math.round(100*supplyScale(difficultyFor(difficulty.value),active));
+    const damage=Math.round(r.damage*(active.includes('infection')?125:100));
+    $('rule-summary').textContent=damage+'% infected damage · '+ammo+'% reserves · '+
+      (r.regen?Math.round(r.regen*100)+'% regen cap':'No regen')+' · '+r.rest+'s rest';
+    $('challenge-title').textContent='RUN MODIFIERS  /  '+(active.length?active.map(id=>MODIFIERS[id].name).join(' · '):'OFF');
+  }
+  difficulty.onchange=()=>{
+    game!.settingsStoreSet('difficulty',difficultyFor(difficulty.value));
+    syncRules();
+  };
+  syncRules();
   const dispatch=!office&&incoming(ward);
   if(dispatch)$('brief').textContent+=' / '+report(dispatch);
   const operationBrief=$('brief').textContent!;
   mode.onchange=()=>{
+    syncRules();
     $('brief').textContent=({
       plus:'New Game Plus · Start with an M4, 1,200 credits and ×1.25 mission XP. Expect 12% larger waves, 18% tougher infected and 8% faster pursuit.',
       siege:'Hold for 10 waves of reinforced assaults. Start with 2,000 points. Press B to build. Earn 250 bonus XP for victory.',
-      nightmare:'65 starting HP. Faster infected, rolling blackouts and five seconds between waves. Earn 1.5× wave XP.',
+      nightmare:'65 starting HP. Faster infected, rolling blackouts and five seconds between waves. Earn 2× wave XP.',
       endless:office?operationBrief:'Survive as long as possible. Press B to build defenses anywhere on clear level ground.',
     } as Record<string,string>)[mode.value] ?? operationBrief;
   };
@@ -193,7 +242,7 @@ async function boot(): Promise<void> {
     game!.start(plus?'operation':mode.value as Game['mode'],value,plus);
   });
   for(const id of ['continue-run','load-death'])$(id).onclick=()=>game!.continueCampaign();
-  $('btn-replay').addEventListener('click',()=>game!.start(game!.mode,game!.runSeed,game!.plus));
+  $('btn-replay').addEventListener('click',()=>game!.start(game!.mode,game!.runSeed,game!.plus,false,{difficulty:game!.difficulty,modifiers:game!.activeModifiers}));
   $('btn-settings').addEventListener('click', () => setPanels('settings'));
   $('btn-controls').addEventListener('click', () => setPanels('controls'));
   $('btn-scores').addEventListener('click', () => {

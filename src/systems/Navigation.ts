@@ -258,7 +258,7 @@ export class NavigationGrid {
    * if unreachable. Also reports whether the next cell is a high-cost cell
    * (barricade) so zombies can break through instead of wedging.
    */
-  sample(x: number, z: number): { dx: number; dz: number; atBarricade: boolean } | null {
+  sample(x: number, z: number, alternate=false): { dx: number; dz: number; atBarricade: boolean } | null {
     const i = this.cellIndex(x, z);
     if (i < 0) return null;
     if (this.dist[i] === IMPASSABLE) {
@@ -312,6 +312,19 @@ export class NavigationGrid {
       if (mx >= 0 && mx < this.cols && mz >= 0 && mz < this.rows && this.cost[mz * this.cols + mx] >= BARRICADE_COST * 0.9) {
         nextAtBarricade = true;
         break;
+      }
+    }
+    // For split approaches, break equal-cost ties in reverse order.
+    // Never trade a downhill step for a blocked diagonal or a longer path.
+    if(alternate&&!atBarricade&&!nextAtBarricade){
+      const best=this.dist[i+Math.sign(dx)+Math.sign(dz)*this.cols];
+      for(let k=NEIGHBORS.length-1;k>=0;k--){
+        const [ax,az,len]=NEIGHBORS[k];
+        if(cx+ax<0||cx+ax>=this.cols||cz+az<0||cz+az>=this.rows)continue;
+        const j=i+ax+az*this.cols;
+        if(this.blocked[j]||this.dist[j]!==best)continue;
+        if(ax&&az&&(this.blocked[i+ax]||this.blocked[i+az*this.cols]))continue;
+        return {dx:ax/len,dz:az/len,atBarricade:false};
       }
     }
     return { dx, dz, atBarricade: atBarricade || nextAtBarricade };

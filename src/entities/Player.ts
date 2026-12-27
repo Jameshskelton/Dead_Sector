@@ -56,6 +56,8 @@ export class Player {
   private bobPhase = 0;
   private bobAmp = 0;
   wounded=false;
+  recoveryCap=1;
+  recoveryRate=1;
   health = 100;
   maxHealth = 100;
   grenades = 2;
@@ -264,8 +266,9 @@ export class Player {
 
     // --- Health regen ---
     this.invulnerable = this.time < this.invulnUntil;
-    if (!this.wounded && this.time - this.lastDamageTime > REGEN_DELAY && this.health < this.maxHealth && !this.dead) {
-      this.health = Math.min(this.maxHealth, this.health + REGEN_RATE * dt);
+    const ceiling=this.maxHealth*this.recoveryCap;
+    if (!this.wounded && this.time - this.lastDamageTime > REGEN_DELAY && this.health < ceiling && !this.dead) {
+      this.health = Math.min(ceiling, this.health + REGEN_RATE * this.recoveryRate * dt);
     }
 
     // --- Apply to camera ---

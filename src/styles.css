@@ -446,3 +446,12 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline:3px so
 @media (prefers-reduced-motion:reduce) {
   #hud *, button, .menu * { animation:none !important; transition:none !important; }
 }
+
+#rule-summary, #challenges { font: 12px/1.45 var(--font); color:#d3cbb6; }
+#challenges { border-block:1px solid #afa07966; }
+#challenge-title { padding:8px 0; color:#ffca89; cursor:pointer; letter-spacing:.06em; }
+#challenge-list label:not([hidden]) { display:grid; grid-template-columns:22px 1fr; padding:5px 0; cursor:pointer; }
+#challenge-list input { accent-color:#feb368; margin:2px 7px 0 0; }
+#challenge-list span { grid-column:2; color:#c7c5b5; }
+#challenge-list strong { color:#f7ebd8; }
+#challenge-list input:checked + strong { color:#94eed5; }

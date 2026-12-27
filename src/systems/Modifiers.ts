@@ -1,21 +1,21 @@
 // Difficulty presets and campaign modifiers. Pure data + scaling helpers.
 export type Difficulty = 'story' | 'normal' | 'hard' | 'nightmare';
-export const DIFFICULTIES: Record<Difficulty, { hp: number; speed: number; ammoBonus: number; perception: number }> = {
-  story: { hp: 0.7, speed: 0.9, ammoBonus: 1.5, perception: 0.8 },
-  normal: { hp: 1.0, speed: 1.0, ammoBonus: 1.0, perception: 1.0 },
-  hard: { hp: 1.3, speed: 1.1, ammoBonus: 0.85, perception: 1.15 },
-  nightmare: { hp: 1.5, speed: 1.25, ammoBonus: 0.7, perception: 1.3 },
-};
+export const DIFFICULTIES = {
+  story:     {hp:.75,speed:.85, damage:.65, ammoBonus:1.5,perception:.75,regen:1,  rest:20,xp:.75},
+  normal:    {hp:1,  speed:1,  damage:1,   ammoBonus:1,  perception:1,  regen:.75,rest:12,xp:1},
+  hard:      {hp:1.1,speed:1.1,damage:1.35,ammoBonus:.75,perception:1.25,regen:.5,rest:8,xp:1.5},
+  nightmare: {hp:1.2,speed:1.2,damage:1.75,ammoBonus:.55,perception:1.5,regen:0,  rest:5,xp:2},
+} as const;
 
 export type ModifierId = 'last-round' | 'blackout' | 'classic-horror' | 'one-life' | 'no-escape' | 'infection' | 'realism';
 export const MODIFIERS: Record<ModifierId, { name: string; effect: string }> = {
-  'last-round': { name: 'Last Round', effect: 'Ammo halved. Every shot matters.' },
-  'blackout': { name: 'Blackout', effect: 'Lights stay off; night mix forced.' },
-  'classic-horror': { name: 'Classic Horror', effect: 'Shamblers only. No special infected.' },
-  'one-life': { name: 'One Life', effect: 'Permadeath: no revive, no checkpoint restore.' },
-  'no-escape': { name: 'No Escape', effect: 'Extraction is disabled; the campaign must be won.' },
-  'infection': { name: 'Infection', effect: 'Incoming damage increased; health regenerates slower.' },
-  'realism': { name: 'Realism', effect: 'Minimal HUD; prompts hidden.' },
+  'last-round': { name: 'Last Round', effect: 'Half reserve ammo and loose rounds.' },
+  'blackout': { name: 'Blackout', effect: 'Emergency lighting only. Devices retain grid access.' },
+  'classic-horror': { name: 'Classic Horror', effect: 'Only shamblers until Patient Zero.' },
+  'one-life': { name: 'One Life', effect: 'No revives or checkpoints for this run.' },
+  'no-escape': { name: 'No Escape', effect: 'No early evacuation. Finish the campaign.' },
+  'infection': { name: 'Infection', effect: '25% more damage and half recovery speed.' },
+  'realism': { name: 'Realism', effect: 'Hide the mission panel and interaction prompts. Hold M for directions.' },
 };
 
 export function hpScale(difficulty: Difficulty, wave: number, plus: boolean): number {
@@ -27,5 +27,17 @@ export function speedScale(difficulty: Difficulty, wave: number, rush: boolean, 
 }
 
 export function filterClassic(queue: string[]): string[] {
-  return queue.map(id => id === 'shambler' ? 'shambler' : 'shambler');
+  return queue.map(()=>'shambler');
+}
+
+export function difficultyFor(value:unknown):Difficulty{
+  return typeof value==='string'&&Object.hasOwn(DIFFICULTIES,value)?value as Difficulty:'normal';
+}
+export function modifiersFor(values:unknown,campaign=true,office=false){
+  return (Object.keys(MODIFIERS) as ModifierId[]).filter(id=>Array.isArray(values)&&values.includes(id)
+    &&(campaign||id!=='no-escape')&&(!office||id!=='blackout'));
+}
+
+export function supplyScale(difficulty:Difficulty,modifiers:readonly string[]){
+  return DIFFICULTIES[difficulty].ammoBonus*(modifiers.includes('last-round')?.5:1);
 }
