@@ -35,10 +35,12 @@ export function poseReload(rig:WeaponRig,kind:WeaponModelKind,id:string,t:number
   repeat=false,more=false,trigger=0){
   if(rig.gripHand){
     const grip=rig.gripHand;
-    flex(grip,0,0,0,trigger);
+    // Index off the trigger during the exchange, back on after seating.
+    const safe=kind==='knife'?0:smooth(t,0,.12)-smooth(t,.87,1);
+    flex(grip,0,0,0,trigger-safe*1.25);
     const right=grip.getObjectByName('wrist-pivot')!;
     inverse.copy(rig.group.quaternion).multiply(grip.quaternion).invert();
-    pitch.set(.57,.64,0,'YXZ');
+    pitch.set(kind==='knife'?.42:.57,kind==='knife'?.49:.64,0,'YXZ');
     right.quaternion.copy(inverse).multiply(bend.setFromEuler(pitch));
   }
   const hand=rig.support;
@@ -69,8 +71,9 @@ export function poseReload(rig:WeaponRig,kind:WeaponModelKind,id:string,t:number
 
     // Clear the feed lips before sweeping the spare up from the belt.
     const arc=drop*drop;
+    const seat=smooth(t,.59,.63)-smooth(t,.63,.69);
     const depth=(box?.43:pistol?.347:.405)+.22*arc*arc;
-    rig.mag.position.set(arc*(box?.17:.018-swap*.16),-drop*depth,
+    rig.mag.position.set(arc*(box?.17:.018-swap*.16),-drop*depth+.006*seat,
       drop*(pistol?.093:box?.036:-.04));
     rig.mag.rotation.set(rock*drop,kind==='plasma'?drop*.95:0,-arc*.26);
     rig.mag.visible=true;
@@ -104,7 +107,7 @@ export function poseReload(rig:WeaponRig,kind:WeaponModelKind,id:string,t:number
     open=pulse(0,.082,.16)+pulse(.63,.70,.77)+pulse(.89,.95,1);
     pinch=grasp*(1-open)+charge;
   }
-  flex(hand,open,pinch,thumb);
+  flex(hand,hand.userData.vertical?-open:open,hand.userData.vertical?-pinch:pinch,thumb);
   // Counter-rotate at the wrist so rolling the palm doesn't swing the
   // entire forearm up across the sights.
   const pivot=hand.getObjectByName('wrist-pivot')!;

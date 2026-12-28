@@ -154,10 +154,12 @@ export class HUD {
     write(this.weaponName,snap?.name ?? '—');
     write(this.ammoMag,String(snap?.mag ?? 0));
     write(this.ammoRes,String(snap?.reserve ?? 0));
+    const knife=snap?.magMax===0;
+    this.ammoEl.hidden=knife;
     const low=!!snap && snap.magMax>0 && snap.mag<=Math.ceil(snap.magMax*0.2);
     this.ammoEl.classList.toggle('low',low);
-    this.ammoStatus.classList.toggle('empty',!!snap&&!snap.mag&&!snap.reserve&&!snap.reloading);
-    write(this.ammoStatus,snap?.reloading?'RELOADING':low ?
+    this.ammoStatus.classList.toggle('empty',!knife&&!!snap&&!snap.mag&&!snap.reserve&&!snap.reloading);
+    write(this.ammoStatus,knife?'[Z] THRUST · [V] QUICK CUT':snap?.reloading?'RELOADING':low ?
       (snap.reserve?'[R] RELOAD':snap.mag?'LAST ROUNDS':'EMPTY · SWITCH WEAPON'):'');
   }
 

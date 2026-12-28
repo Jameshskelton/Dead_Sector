@@ -29,6 +29,7 @@ vi.mock('../../src/systems/Audio',()=>({AudioSystem:class {
 }}));
 
 class ElementStub extends EventTarget {
+  hidden=false;
   children:ElementStub[]=[];
   classList={add:vi.fn(),remove:vi.fn(),toggle:vi.fn()};
   style={setProperty:vi.fn()};
@@ -1596,4 +1597,32 @@ it('keeps battery light and alarm running during an outage and resumes shock on 
   step(true);
   expect(target.speedMod).toBe(.12);
   expect(defenses.snapshot()[0].uses).toBe(29);
+});
+
+it('resolves a knife thrust once at extension and cancels an interrupted stroke',()=>{
+  const {game,tick,element}=setupGame();
+  const guns=game.weapons;
+  guns.switchTo(1);
+  for(let i=0;i<25;i++)tick();
+  expect(element('hud-ammo').hidden).toBe(true);
+  const strike=vi.spyOn(guns as unknown as {meleeContact:()=>void},'meleeContact');
+  const rig=guns['rigs'].get('knife')!;
+  const idle=rig.group.position.z;
+  game.input.justPressed.add('KeyZ');
+  tick();
+  game.input.endFrame();
+  for(let i=0;i<14;i++)tick();
+  expect(strike).not.toHaveBeenCalled();
+  for(let i=0;i<7;i++)tick();
+  expect(strike).toHaveBeenCalledOnce();
+  expect(rig.group.position.z).toBeLessThan(idle-.16);
+  for(let i=0;i<40;i++)tick();
+  expect(rig.group.position.z).toBeCloseTo(idle,2);
+  game.input.mouse.left=true;
+  tick();
+  game.input.mouse.left=false;
+  guns.switchTo(0);
+  for(let i=0;i<30;i++)tick();
+  expect(strike).toHaveBeenCalledOnce();
+  expect(element('hud-ammo').hidden).toBe(false);
 });

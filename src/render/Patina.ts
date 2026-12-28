@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-type Finish='fatigues'|'skin'|'gunmetal'|'rubber'|'shell';
+type Finish='fatigues'|'skin'|'gunmetal'|'rubber'|'shell'|'walnut';
 const maps=new Map<Finish,THREE.DataTexture>();
 
 // Small, stable texture plates shared between every actor and weapon rig.
@@ -31,6 +31,12 @@ export function patina(kind:Finish){
       if((x+2*y)%31===0 && n>.37)v=244;
       if(edge===1)v*=.79;
       if(n<.05){v=135;g=.67;b=.45;}
+    }else if(kind==='walnut'){
+      const grain=y+.83*Math.sin(x*.29)+.35*Math.cos(y*.21+x*.16);
+      v=190+24*Math.sin(grain*2.9)+18*Math.cos(grain*.91)+n*17;
+      if(edge===0)v+=32;
+      if(n<.034)v-=46;
+      g=.94;b=.83;
     }else if(kind==='shell'){
       v=195+50*n;
       if(y<3||x%12===0) v-=42;

@@ -190,7 +190,7 @@ Each weapon has its own raise time, recoil pattern and recovery speed. Release t
 
 Press **H** to inspect. Firing, aiming, reloading, sprinting or swinging interrupts inspection. Guns lower near obstacles and during sprints. A support hand follows the magazine, action and shotgun shells. Long shots lose damage according to weapon class. Rifle rounds can punch through thin wooden cover and shallow hits on metal can ricochet. Secondary shots have reduced energy and cannot bounce or penetrate again.
 
-Press **V** with a gun to bash for 16 stamina. With the knife equipped, **V** or left click slashes for free and right click delivers a slower heavy attack for 28 stamina.
+Press **V** with a gun to bash for 16 stamina. With the knife equipped, left click sweeps the blade and **Z** or right click thrusts for 28 stamina. Keep your target in reach through the wind-up. Switching weapons before contact cancels the hit. **V** delivers an immediate, free cut for escaping grabs. Press **H** to inspect the blade.
 
 ## Injuries and grabs
 

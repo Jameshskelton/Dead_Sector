@@ -149,6 +149,7 @@ export class WeaponSystem {
   private slideTarget = 0;
   private consecutiveShell=false;
   private meleeTimer = 0;
+  private contactPending=false;
   private swingDuration=.45;
   private inspect=0;
   private stride=0;
@@ -224,6 +225,8 @@ export class WeaponSystem {
   }
 
   private attachRig(weaponId: string): void {
+    this.contactPending=false;
+    this.meleeTimer=0;
     this.consecutiveShell=false;
     this.slideOffset = this.slideTarget = 0;
     this.burst = this.kick = this.inspect = 0;
@@ -373,7 +376,7 @@ export class WeaponSystem {
     if (!w) return;
 
     this.inspect=Math.max(0,this.inspect-dt);
-    if(input.pressed('KeyH') && this.reloadTimer<=0 && this.switchTimer<=0)this.inspect=1.55;
+    if(input.pressed('KeyH') && this.meleeTimer<=0 && this.reloadTimer<=0 && this.switchTimer<=0)this.inspect=1.55;
     if(input.mouse.left||input.aiming||input.pressed('KeyR')||input.pressed('KeyV')||player.isSprinting)this.inspect=0;
     // --- ADS ---
     const profile = handling(w.def.model,w.def.id);
@@ -393,6 +396,10 @@ export class WeaponSystem {
     this.fireTimer -= dt;
     this.switchTimer -= dt;
     this.meleeTimer -= dt;
+    if(this.contactPending&&this.meleeTimer<=this.swingDuration*(this.heavy?.61:.72)){
+      this.contactPending=false;
+      this.meleeContact();
+    }
     if (!input.mouse.left) this.burst = 0;
     this.slideTarget = Math.max(0,this.slideTarget-dt*12);
     this.kick *= Math.exp(-dt * profile.recovery);
@@ -426,11 +433,11 @@ export class WeaponSystem {
 
     // --- Input: melee ---
     const knife=w.def.fireMode==='melee';
-    const heavy=knife && (input.mouse.right || input.pressed('KeyZ'));
+    const heavy=knife && !input.pressed('KeyV') && (input.mouse.right || input.pressed('KeyZ'));
     const melee=input.pressed('KeyV') || (knife && input.mouse.left) || heavy;
     if(melee && this.fireTimer<=0 && this.meleeTimer<=0 && this.switchTimer<=0 && this.reloadTimer<=0){
       const cost=heavy?28:knife?0:16;
-      if(!cost||player.spendStamina(cost))this.performMelee(heavy);
+      if(!cost||player.spendStamina(cost))this.performMelee(heavy,input.pressed('KeyV'));
       else {this.fireTimer=.25;this.events.onEmptyClick();}
     }
 
@@ -629,16 +636,26 @@ export class WeaponSystem {
     }
   }
 
-  private performMelee(heavy:boolean): void {
+  private performMelee(heavy:boolean,quick:boolean): void {
     const w = this.current!;
     const knife=w.def.fireMode==='melee';
+    this.inspect=0;
     this.heavy=heavy;
     this.swingDuration=heavy?.83:knife?w.def.meleeCooldown!:.58;
     this.meleeTimer=this.swingDuration;
     this.fireTimer=Math.max(this.fireTimer,this.swingDuration*.8);
-    const damage=(knife?w.def.damage*(heavy?1.85:1):42)*this.damageMult;
-    const reach=knife?w.def.meleeRange!:1.65;
     this.events.onMeleeSwing();
+    // Quick escape and butt strikes stay immediate. A full knife stroke
+    // samples the target and obstruction at contact, after the wind-up.
+    this.contactPending=knife&&!quick;
+    if(!this.contactPending)this.meleeContact();
+  }
+
+  private meleeContact(){
+    const w=this.current!;
+    const knife=w.def.fireMode==='melee';
+    const damage=(knife?w.def.damage*(this.heavy?1.85:1):42)*this.damageMult;
+    const reach=knife?w.def.meleeRange!:1.65;
     this.kick = Math.min(1, this.kick + 0.6);
 
     const cam = this.playerRef!.camera;
@@ -712,8 +729,9 @@ export class WeaponSystem {
     const bob = player.grounded && !player.reducedMotion ? Math.sin(this.stride) * 0.004 * Math.min(1, speed / 5) : 0;
 
     // Position: hip vs ADS
-    const compact=w.def.model==='pistol'||w.def.model==='knife';
-    const hipPos = compact?new THREE.Vector3(.149,-.119,-.389):new THREE.Vector3(.155,-.15,-.30);
+    const knife=w.def.fireMode==='melee';
+    const compact=w.def.model==='pistol';
+    const hipPos = knife?new THREE.Vector3(.214,-.157,-.382):compact?new THREE.Vector3(.149,-.119,-.389):new THREE.Vector3(.165,-.166,-.345);
     const profile = handling(w.def.model,w.def.id);
     // Translate the optical axis onto the camera ray. Aimed kick travels along it.
     const adsPos = new THREE.Vector3(0,0,-profile.eye);
@@ -745,8 +763,7 @@ export class WeaponSystem {
     const pull=(smooth(progress,.16,.27)-smooth(progress,.27,.42))*motion*(tube?0:1);
     pos.y+=seat*.017-pull*.015;
     pos.z-=seat*.012;
-    const knife=w.def.fireMode==='melee';
-    const slash=this.meleeTimer>0 ? Math.sin(Math.PI*this.meleeTimer/this.swingDuration)*(knife?this.heavy?1.28:1:.54):0;
+    const slash=!knife&&this.meleeTimer>0 ? Math.sin(Math.PI*this.meleeTimer/this.swingDuration)*.54*motion:0;
     const forward=player.camera.getWorldDirection(TMP_V1);
     const near=this.collisionRef!.clearSegment(player.x,player.camera.position.y,player.z,
       forward.x*.84,forward.y*.84,forward.z*.84)?0:1;
@@ -768,6 +785,12 @@ export class WeaponSystem {
       -check*.68+lower*.31+this.swayX * 0.3*sway - tilt * 0.83 - slash * 1.1,
     );
 
+    if(knife){
+      const t=1-Math.max(0,this.meleeTimer)/this.swingDuration;
+      poseKnife(rig.group,t,this.heavy,motion,check);
+      poseReload(rig,'knife',w.def.id,0,false);
+      return;
+    }
     // Leave the pistol locked back until the release cue. Pump once per shot.
     const kind = w.def.model;
     const pistol = kind === 'pistol';
@@ -779,6 +802,31 @@ export class WeaponSystem {
     rig.slide.position.z = tube ? pump*.089 : locked ? .048 : this.slideOffset*(pistol?.062:.014);
 
     poseReload(rig,kind,w.def.id,progress,empty,repeat,more,
-      w.def.fireMode==='melee'?0:1-smooth(cycle,0,.35));
+      1-smooth(cycle,0,.35));
+    if(kind==='marksman'&&this.reloadTimer<=0){
+      const lift=smooth(cycle,.09,.21)-smooth(cycle,.67,.78);
+      const pull=smooth(cycle,.19,.38)-smooth(cycle,.46,.7);
+      rig.handle.rotation.z=lift*.55;
+      rig.handle.position.z=pull*.075;
+      rig.slide.position.z=pull*.055;
+    }
   }
+}
+
+
+// Wind-up, contact, overshoot and recovery have different timing.
+// Apply in camera space after sway and sprint, before wrist compensation.
+export function poseKnife(group:THREE.Group,t:number,heavy:boolean,motion:number,inspect:number){
+  const smooth=THREE.MathUtils.smoothstep;
+  const wind=heavy?.22:.12,contact=heavy?.39:.28;
+  const draw=(smooth(t,0,wind)-smooth(t,wind,contact))*motion;
+  const drive=(smooth(t,wind,contact)-smooth(t,heavy?.51:.32,.88))*motion;
+  const follow=(smooth(t,contact,.52)-smooth(t,.52,1))*motion;
+  const p=group.position,r=group.rotation;
+  p.x+=.039*draw-(heavy?.14:.116)*drive-(heavy?.014:.165)*follow;
+  p.y+=.023*draw+.085*drive-.028*follow;
+  p.z+=.046*draw-(heavy?.258:.13)*drive+.021*follow;
+  r.x+=.36+.21*draw-.18*drive-.27*follow;
+  r.y+=.59-.33*draw+(heavy?-.38:-.26)*drive+(heavy?-.03:.52)*follow-.48*inspect;
+  r.z+=-.23+.38*draw-(heavy?.19:.95)*drive-.48*follow+.54*inspect;
 }

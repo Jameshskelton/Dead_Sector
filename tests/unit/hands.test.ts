@@ -130,3 +130,32 @@ it('keeps the palm fixed relative to the rocking magazine until seated',()=>{
   const start=local(.16);
   for(const t of [.24,.46,.57,.63])expect(start.distanceTo(local(t))).toBeLessThan(1e-6);
 });
+
+it('wraps a dedicated fist around the knife, behind the guard and clear of the pommel',()=>{
+  const rig=buildWeaponModel('knife');
+  const hand=rig.gripHand!;
+  const tips=fingers.get(hand)!.map(chain=>chain.at(-1)!.getObjectByName('fingertip')!.getWorldPosition(new THREE.Vector3()));
+  expect(tips.every(t=>t.z>-.055&&t.z<.063)).toBe(true);
+  for(const [i,t] of tips.slice(0,4).entries()){
+    expect(t.x).toBeLessThan(-.022);
+    if(i)expect(t.z-tips[i-1].z).toBeCloseTo(.023,4);
+  }
+  expect(tips[4].y).toBeGreaterThan(.019);
+  const rest=hand.getObjectByName('wrist-pivot')!.position;
+  expect(Math.hypot(rest.x,rest.y)).toBeGreaterThan(.04);
+  const blade=rig.group.getObjectByName('blade') as THREE.Mesh;
+  const bounds=new THREE.Box3().setFromObject(blade);
+  expect(bounds.min.z).toBeCloseTo(rig.muzzle.position.z);
+  expect(bounds.max.z).toBeLessThan(-.065);
+  expect(buildWeaponModel('knife','knife',false).group.getObjectByName('palm')).toBeUndefined();
+});
+
+it.each(['m9','hammer'])('moves the %s sight with the slide but leaves the barrel fixed',id=>{
+  const rig=buildWeaponModel('pistol',id);
+  const sight=rig.sight!,before=sight.getWorldPosition(new THREE.Vector3());
+  const bore=rig.group.getObjectByName('bore')!;
+  const rest=bore.getWorldPosition(new THREE.Vector3());
+  rig.slide.position.z=.048;
+  expect(sight.getWorldPosition(new THREE.Vector3()).z-before.z).toBeCloseTo(.048);
+  expect(bore.getWorldPosition(new THREE.Vector3()).distanceTo(rest)).toBe(0);
+});

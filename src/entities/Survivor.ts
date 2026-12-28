@@ -53,6 +53,18 @@ export function surface(finish:Finish){
       }
     }
   }
+  if(finish==='hands'){
+    // Sun damage, fine hair and a pale healed nick on the back of the hand.
+    for(let i=0;i<41;i++){
+      const x=rand()*size,y=rand()*size;
+      for(let j=0;j<4;j++)paint(x+j*.38,y+j,0x46291f,.31-j*.063);
+    }
+    for(let i=0;i<22;i++){
+      const y=31+i*.31+Math.sin(i*.42);
+      paint(19+i,y,0x79372b,.55);
+      paint(19+i,y+1,0xffdec8,.64);
+    }
+  }
   if(finish==='left'||finish==='right'){
     for(let i=0;i<930;i++){
       const x=rand()*256,y=rand()*256,len=3+rand()*9,drift=rand()*6-3;
