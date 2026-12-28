@@ -42,6 +42,16 @@ function wood(color = 0x7a4e2e): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color, map: patina('shell'), metalness: 0.05, roughness: 0.55 });
 }
 
+/** Flesh: map-free physical material (mat() stamps a rubber patina texture,
+ * which made skin read as wood). Sheen gives the soft, waxy skin response. */
+function skinMaterial(color: number, roughness: number): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color, roughness, metalness: 0,
+    sheen: 0.55, sheenColor: new THREE.Color(0xff9a7a), sheenRoughness: 0.55,
+    clearcoat: 0.07, clearcoatRoughness: 0.6,
+  });
+}
+
 function part(parent: THREE.Object3D, material: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number, name = ''): THREE.Mesh {
   const m = new THREE.Mesh(G.box, material);
   m.position.set(x, y, z);
@@ -80,7 +90,7 @@ function rivets(parent: THREE.Object3D, material: THREE.Material, y: number, zFr
 // Human hands: bare skin, no boxes. Fingers are capsule segments blended by
 // spherical joints with crease rings and dorsal nails; palms are layered
 // ellipsoids with thenar/hypothenar mounds and a knuckle bar; the arm runs
-// wrist -> capsule forearm (muscle bulge) -> elbow -> widening upper arm ->
+// wrist -> smooth capsule forearm -> elbow -> widening upper arm ->
 // sleeve band, diving to the bottom corner of the frame. Digits are chains
 // of joint groups extending -Z; positive rotation.x curls the tip upward,
 // negative curls it downward.
@@ -133,7 +143,7 @@ function digit(parent: THREE.Object3D, material: THREE.Material, shadow: THREE.M
   parent.add(joint);
   let radius = baseRadius;
   for (let i = 0; i < lens.length; i++) {
-    blob(joint, material, 0, 0, 0, radius, radius, radius, i === 0 ? 'knuckle' : 'joint');
+    blob(joint, material, 0, 0, 0, radius * 0.94, radius * 0.94, radius * 0.94, i === 0 ? 'knuckle' : 'joint');
     crease(joint, shadow, 0, 0, -radius * 0.4, radius + 0.0012);
     const endRadius = radius * 0.86;
     capsule(joint, material, 0, 0, -lens[i] / 2, (radius + endRadius) / 2, lens[i] * 0.92, 'z', 'phalanx');
@@ -159,8 +169,8 @@ function digit(parent: THREE.Object3D, material: THREE.Material, shadow: THREE.M
  * band at the far end, chained and pitched downward (positive angle dips -Y)
  * so the arm dives to the bottom corner of the frame instead of running
  * straight off the gun axis. 'z' arms run rearward (+Z), 'x' arms outward (-X).
- * Radii are [near joint, far end] per part; the segment between joints is
- * blended with a joint sphere and the forearm carries a muscle bulge.
+ * Radii are [near joint, far end] per part; segments overlap at embedded
+ * joint spheres so the arm reads as one smooth piece of flesh.
  */
 function arm(parent: THREE.Object3D, ox: number, oy: number, oz: number, dir: 'z' | 'x',
   angles: number[], parts: Array<{ mat: THREE.Material; len: number; near: number; far: number; name: string }>): void {
@@ -170,15 +180,10 @@ function arm(parent: THREE.Object3D, ox: number, oy: number, oz: number, dir: 'z
   parent.add(joint);
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
-    blob(joint, p.mat, 0, 0, 0, p.near, p.near, p.near, i === 0 ? 'wrist-joint' : 'joint');
+    blob(joint, p.mat, 0, 0, 0, p.near * 0.95, p.near * 0.95, p.near * 0.95, i === 0 ? 'wrist-joint' : 'joint');
     const rMid = (p.near + p.far) / 2;
-    if (dir === 'z') {
-      capsule(joint, p.mat, 0, 0, p.len / 2, rMid, p.len * 0.94, 'z', p.name);
-      if (p.name === 'forearm') blob(joint, p.mat, 0, rMid * 0.55, p.len * 0.45, rMid * 0.75, rMid * 0.5, rMid * 1.5, 'forearm-muscle');
-    } else {
-      capsule(joint, p.mat, -p.len / 2, 0, 0, rMid, p.len * 0.94, 'x', p.name);
-      if (p.name === 'forearm') blob(joint, p.mat, -p.len * 0.45, rMid * 0.55, 0, rMid * 1.5, rMid * 0.5, rMid * 0.75, 'forearm-muscle');
-    }
+    if (dir === 'z') capsule(joint, p.mat, 0, 0, p.len / 2, rMid, p.len * 0.94, 'z', p.name);
+    else capsule(joint, p.mat, -p.len / 2, 0, 0, rMid, p.len * 0.94, 'x', p.name);
     if (i < parts.length - 1) {
       const next = new THREE.Group();
       next.position.set(dir === 'z' ? 0 : -p.len, 0, dir === 'z' ? p.len : 0);
@@ -609,9 +614,9 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
   if (best === Infinity) muzzle.position.set(0, 0, -0.2);
   group.add(muzzle);
 
-  const skin = mat(0xa9714b, { metalness: 0, roughness: 0.58 });
-  const skinShadow = mat(0x8a5a3b, { metalness: 0, roughness: 0.68 });
-  const nailMat = mat(0xe3b39e, { metalness: 0.02, roughness: 0.32 });
+  const skin = skinMaterial(0xc08a66, 0.48);
+  const skinShadow = skinMaterial(0x9a6a48, 0.62);
+  const nailMat = new THREE.MeshPhysicalMaterial({ color: 0xeec2a8, roughness: 0.24, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.3 });
   const sleeveMat = mat(0x3d4238, { metalness: 0.05, roughness: 0.85 });
   const hand = new THREE.Group();
   // Anchor to the grip mesh itself (position + rake) so the palm sits on the
