@@ -1,3 +1,5 @@
+import {fingers} from './ReloadPose';
+import {forearm,surface} from './Survivor';
 import { handling } from './Handling';
 import * as THREE from 'three';
 import { patina } from '../render/Patina';
@@ -11,6 +13,7 @@ export interface WeaponRig {
   mag: THREE.Object3D;
   handle: THREE.Object3D;
   glowParts: THREE.Mesh[];
+  gripHand?:THREE.Group;
   support?:THREE.Group;
   shell?:THREE.Mesh;
 }
@@ -42,13 +45,11 @@ function wood(color = 0x7a4e2e): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color, map: patina('shell'), metalness: 0.05, roughness: 0.55 });
 }
 
-/** Flesh: map-free physical material (mat() stamps a rubber patina texture,
- * which made skin read as wood). Sheen gives the soft, waxy skin response. */
 function skinMaterial(color: number, roughness: number): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
-    color, roughness, metalness: 0,
-    sheen: 0.55, sheenColor: new THREE.Color(0xff9a7a), sheenRoughness: 0.55,
-    clearcoat: 0.07, clearcoatRoughness: 0.6,
+    color, map:surface("hands"), roughness, metalness: 0,
+    sheen: 0.22, sheenColor: new THREE.Color(0xff9a7a), sheenRoughness: 0.55,
+    clearcoat: 0.025, clearcoatRoughness: 0.6,
   });
 }
 
@@ -87,14 +88,8 @@ function rivets(parent: THREE.Object3D, material: THREE.Material, y: number, zFr
 }
 
 // --- Procedural hands -------------------------------------------------------
-// Human hands: bare skin, no boxes. Fingers are capsule segments blended by
-// spherical joints with crease rings and dorsal nails; palms are layered
-// ellipsoids with thenar/hypothenar mounds and a knuckle bar; the arm runs
-// wrist -> smooth capsule forearm -> elbow -> widening upper arm ->
-// sleeve band, diving to the bottom corner of the frame. Digits are chains
-// of joint groups extending -Z; positive rotation.x curls the tip upward,
-// negative curls it downward.
-
+const capsules=new Map<string,THREE.CapsuleGeometry>();
+const creases=new Map<number,THREE.TorusGeometry>();
 const G_SPHERE = new THREE.SphereGeometry(1, 14, 12);
 
 /** Rounded blob (unit sphere scaled) — the hand's basic organic volume. */
@@ -111,7 +106,13 @@ function blob(parent: THREE.Object3D, material: THREE.Material, x: number, y: nu
 /** Rounded segment along -Z (capsule, cylinder mid-length = len). */
 function capsule(parent: THREE.Object3D, material: THREE.Material, x: number, y: number, z: number,
   radius: number, len: number, axis: 'x' | 'z' = 'z', name = ''): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.CapsuleGeometry(radius, len, 4, 12), material);
+  const key=radius+'/'+len;
+  let geometry=capsules.get(key);
+  if(!geometry){
+    geometry=new THREE.CapsuleGeometry(radius,len,4,12);
+    capsules.set(key,geometry);
+  }
+  const m=new THREE.Mesh(geometry,material);
   m.position.set(x, y, z);
   m.name = name;
   if (axis === 'z') m.rotation.x = Math.PI / 2; else m.rotation.z = Math.PI / 2;
@@ -122,8 +123,14 @@ function capsule(parent: THREE.Object3D, material: THREE.Material, x: number, y:
 /** Thin darker ring around a segment — a knuckle/palm crease. */
 function crease(parent: THREE.Object3D, material: THREE.Material, x: number, y: number, z: number,
   radius: number, axis: 'x' | 'z' = 'z'): void {
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.0016, 6, 20), material);
+  let geometry=creases.get(radius);
+  if(!geometry){
+    geometry=new THREE.TorusGeometry(radius,.00075,4,12,Math.PI*1.2);
+    creases.set(radius,geometry);
+  }
+  const ring=new THREE.Mesh(geometry,material);
   ring.position.set(x, y, z);
+  ring.rotation.z=-.30;
   if (axis === 'x') ring.rotation.y = Math.PI / 2;
   ring.name = 'crease';
   parent.add(ring);
@@ -138,21 +145,32 @@ function digit(parent: THREE.Object3D, material: THREE.Material, shadow: THREE.M
   ox: number, oy: number, oz: number, yaw: number, curls: number[], lens: number[], baseRadius: number): void {
   let joint = new THREE.Group();
   joint.position.set(ox, oy, oz);
+  joint.name=lens.length===2?"thumb":"finger";
+  joint.rotation.order="YZX";
   joint.rotation.y = yaw;
   joint.rotation.x = curls[0] ?? 0; // base pitch of the proximal phalanx
   parent.add(joint);
+  const chain:THREE.Group[]=[];
+  const digits=fingers.get(parent)??[];
+  fingers.set(parent,digits);
+  digits.push(chain);
   let radius = baseRadius;
   for (let i = 0; i < lens.length; i++) {
+    joint.userData.restPitch=joint.rotation.x;
+    chain.push(joint);
     blob(joint, material, 0, 0, 0, radius * 0.94, radius * 0.94, radius * 0.94, i === 0 ? 'knuckle' : 'joint');
-    crease(joint, shadow, 0, 0, -radius * 0.4, radius + 0.0012);
+    crease(joint, shadow, 0, 0, -radius * 0.4, radius * .91);
     const endRadius = radius * 0.86;
     capsule(joint, material, 0, 0, -lens[i] / 2, (radius + endRadius) / 2, lens[i] * 0.92, 'z', 'phalanx');
     if (i === lens.length - 1) {
-      const tip = blob(joint, shadow, 0, -0.001, -lens[i], endRadius * 0.95, endRadius * 0.82, endRadius * 1.15, 'fingertip');
+      const tip = blob(joint, material, 0, -0.001, -lens[i], endRadius * 0.95, endRadius * 0.82, endRadius * 1.15, 'fingertip');
       tip.scale.y *= 0.9;
       const nailMesh = blob(joint, nail,
         0, endRadius * 0.78, -lens[i] - endRadius * 0.35, endRadius * 0.82, endRadius * 0.28, endRadius * 1.15, 'fingernail');
-      nailMesh.scale.z *= 1.1;
+      nailMesh.scale.z *= .89;
+      nailMesh.rotation.x=.13;
+      blob(joint,shadow,0,endRadius*.82,-lens[i]-endRadius*1.06,
+        endRadius*.65,endRadius*.095,endRadius*.21,'nail-edge');
     } else {
       const next = new THREE.Group();
       next.position.set(0, 0, -lens[i]);
@@ -173,21 +191,29 @@ function digit(parent: THREE.Object3D, material: THREE.Material, shadow: THREE.M
  * joint spheres so the arm reads as one smooth piece of flesh.
  */
 function arm(parent: THREE.Object3D, ox: number, oy: number, oz: number, dir: 'z' | 'x',
-  angles: number[], parts: Array<{ mat: THREE.Material; len: number; near: number; far: number; name: string }>): void {
+  angles: [number,number], parts: Array<{ mat: THREE.Material; len: number; near: number; far: number; name: string }>): void {
   let joint = new THREE.Group();
   joint.position.set(ox, oy, oz);
-  if (dir === 'z') joint.rotation.x = angles[0]; else joint.rotation.z = angles[0];
+  joint.name='wrist-pivot';
+  joint.rotation.order='YZX';
+  if(dir==='z')joint.rotation.set(angles[0],.42,0);
+  else joint.rotation.set(0,.56,angles[0]);
   parent.add(joint);
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
     blob(joint, p.mat, 0, 0, 0, p.near * 0.95, p.near * 0.95, p.near * 0.95, i === 0 ? 'wrist-joint' : 'joint');
     const rMid = (p.near + p.far) / 2;
-    if (dir === 'z') capsule(joint, p.mat, 0, 0, p.len / 2, rMid, p.len * 0.94, 'z', p.name);
+    if(i===0){
+      const muscle=forearm(dir==='x');
+      if(dir==='x')muscle.rotation.y=-Math.PI/2;
+      joint.add(muscle);
+    }else if (dir === 'z') capsule(joint, p.mat, 0, 0, p.len / 2, rMid, p.len * 0.94, 'z', p.name);
     else capsule(joint, p.mat, -p.len / 2, 0, 0, rMid, p.len * 0.94, 'x', p.name);
     if (i < parts.length - 1) {
       const next = new THREE.Group();
       next.position.set(dir === 'z' ? 0 : -p.len, 0, dir === 'z' ? p.len : 0);
-      if (dir === 'z') next.rotation.x = angles[i + 1] - angles[i]; else next.rotation.z = angles[i + 1] - angles[i];
+      // Only the elbow bends. Keep the cuff coaxial with the upper arm.
+      if(i===0)next.rotation[dir==='z'?'x':'z']=angles[1]-angles[0];
       joint.add(next);
       joint = next;
       if (i === 0) blob(joint, parts[1].mat, 0, 0, 0, p.far, p.far, p.far * 0.92, 'elbow');
@@ -205,55 +231,51 @@ function buildGripHand(hand: THREE.Group, skin: THREE.Material, shadow: THREE.Ma
   // Layered palm: base, thenar/hypothenar mounds, distal knuckle bar across
   // the finger bases, and a darker pad on the grip-facing side.
   blob(hand, skin, 0, -0.005, 0.015, 0.047, 0.052, 0.058, 'palm');
-  blob(hand, skin, -0.034, -0.01, -0.01, 0.03, 0.042, 0.047, 'thenar');
-  blob(hand, skin, 0.037, -0.01, 0.01, 0.028, 0.044, 0.05, 'hypothenar');
-  blob(hand, skin, 0, 0.04, -0.045, 0.042, 0.02, 0.024, 'knuckle-bar');
+  blob(hand, skin, -0.034, -0.01, -0.01, 0.021, 0.04, 0.043, 'thenar');
+  blob(hand, skin, 0.033, -0.01, 0.011, 0.023, 0.043, 0.046, 'hypothenar');
+  blob(hand, skin, 0.038, -0.02, -0.02, 0.013, 0.045, 0.023, 'knuckle-bar');
   blob(hand, shadow, 0, -0.01, -0.045, 0.038, 0.042, 0.014, 'palm-pad');
   // Tapered wrist into the arm, with a wrist crease.
-  blob(hand, skin, 0, -0.005, 0.06, 0.043, 0.046, 0.042, 'wrist');
-  crease(hand, shadow, 0, -0.005, 0.052, 0.043);
+  blob(hand, skin, 0, -0.005, 0.06, 0.041, 0.034, 0.047, 'wrist');
+  crease(hand, shadow, 0, -0.005, 0.052, 0.035);
   arm(hand, 0, -0.005, 0.065, 'z', [0.5, 0.8], [
-    { mat: skin, len: 0.14, near: 0.039, far: 0.05, name: 'forearm' },
-    { mat: skin, len: 0.3, near: 0.05, far: 0.066, name: 'upper-arm' },
+    { mat: skin, len: 0.26, near: 0.039, far: 0.05, name: 'forearm' },
+    { mat: skin, len: 0.13, near: 0.05, far: 0.066, name: 'upper-arm' },
     { mat: sleeveMat, len: 0.09, near: 0.066, far: 0.07, name: 'sleeve' },
   ]);
-  // First joint bends ~107deg: in the hand frame the grip rake tilts local
-  // -Z upward, so "down the front face" is local down and slightly +Z.
-  // The proximal phalanx then runs down the grip face and the tip hooks under.
-  const fingers: Array<[number, number[], number[], number, number]> = [
-    [-0.029, [-1.8, 0.02, -0.18], [0.047, 0.04, 0.028], 0.1, 0.0118],
-    [-0.0095, [-1.87, 0, -0.2], [0.049, 0.042, 0.03], 0.03, 0.0128],
-    [0.0105, [-1.87, 0, -0.2], [0.047, 0.04, 0.028], -0.04, 0.0123],
-    [0.029, [-1.75, 0.02, -0.15], [0.042, 0.031, 0.022], -0.12, 0.0108],
-  ];
-  for (const [x, curls, lens, yaw, r] of fingers)
-    digit(hand, skin, shadow, nail, x, 0.045, -0.045, yaw, curls, lens, r);
-  // Thumb opposes across the front of the grip from the thenar mound.
-  digit(hand, skin, shadow, nail, -0.030, -0.01, -0.02, 0.15, [-1.6, -0.15], [0.042, 0.035], 0.0138);
+  // Stack the fingers down the handle. The index reaches forward to
+  // the guard while the other three hook across the front of the grip.
+  for(let i=0;i<4;i++){
+    const f=i===0,scale=[.97,1,.94,.81][i];
+    digit(hand,skin,shadow,nail,.042,.005-i*.021,-.009,0,
+      f?[.14,1.28,.85]:[.24,1.18,1.04],[.036*scale,.033*scale,.024*scale],.012*scale);
+    const base=hand.children[hand.children.length-1];
+    base.rotation.z=Math.PI/2;
+  }
+  digit(hand,skin,shadow,nail,-.034,-.006,.022,0,[.02,.69],[.032,.028],.014);
+  hand.children[hand.children.length-1].rotation.z=-Math.PI/2;
 }
 
 /** Left support hand in palm-centred local space; the caller places it on the foregrip. */
-function buildSupportHand(support: THREE.Group, skin: THREE.Material, shadow: THREE.Material, nail: THREE.Material, sleeveMat: THREE.Material): void {
+function buildSupportHand(support: THREE.Group, pistol:boolean, skin: THREE.Material, shadow: THREE.Material, nail: THREE.Material, sleeveMat: THREE.Material): void {
   blob(support, skin, 0, 0, 0, 0.05, 0.04, 0.068, 'palm');
   blob(support, skin, 0, -0.002, 0.06, 0.044, 0.034, 0.032, 'heel');
-  blob(support, skin, 0, 0.02, -0.05, 0.046, 0.02, 0.026, 'knuckle-bar');
+  blob(support, skin, 0.038, 0.008, -0.006, 0.019, 0.018, 0.053, 'knuckle-bar');
   blob(support, shadow, 0, -0.038, 0, 0.042, 0.013, 0.058, 'palm-pad');
-  blob(support, skin, -0.06, -0.008, 0.02, 0.05, 0.046, 0.05, 'wrist');
-  crease(support, shadow, -0.055, -0.008, 0.02, 0.048, 'x');
+  blob(support, skin, -0.06, -0.008, 0.02, 0.049, 0.033, 0.039, 'wrist');
+  crease(support, shadow, -0.055, -0.008, 0.02, 0.034, 'x');
   arm(support, -0.065, -0.008, 0.02, 'x', [0.5, 0.8], [
-    { mat: skin, len: 0.15, near: 0.039, far: 0.05, name: 'forearm' },
-    { mat: skin, len: 0.32, near: 0.05, far: 0.066, name: 'upper-arm' },
+    { mat: skin, len: 0.26, near: 0.039, far: 0.05, name: 'forearm' },
+    { mat: skin, len: 0.13, near: 0.05, far: 0.066, name: 'upper-arm' },
     { mat: sleeveMat, len: 0.09, near: 0.066, far: 0.07, name: 'sleeve' },
   ]);
-  const fingers: Array<[number, number[], number[], number, number]> = [
-    [-0.031, [0.5, 0.7, 0.55], [0.047, 0.04, 0.028], 0.1, 0.0118],
-    [-0.01, [0.55, 0.78, 0.6], [0.049, 0.042, 0.03], 0.03, 0.0128],
-    [0.011, [0.55, 0.78, 0.6], [0.047, 0.04, 0.028], -0.04, 0.0123],
-    [0.031, [0.48, 0.68, 0.5], [0.042, 0.031, 0.022], -0.12, 0.0108],
-  ];
-  for (const [x, curls, lens, yaw, r] of fingers)
-    digit(support, skin, shadow, nail, x, 0.012, -0.05, yaw, curls, lens, r);
-  digit(support, skin, shadow, nail, 0.047, -0.008, -0.03, -1.05, [0.35, 0.5], [0.042, 0.035], 0.0138);
+  // Fold upward around a horizontal handguard from the far edge.
+  for(let i=0;i<4;i++){
+    const scale=[.89,.96,1,.94][i];
+    digit(support,skin,shadow,nail,.049,.008,-.039+i*.024,Math.PI/2,
+      [1.69,-.90,-.96],[.038*scale,.032*scale,.024*scale],.0125*scale);
+  }
+  digit(support,skin,shadow,nail,pistol?-.021:-.042,.007,pistol?.018:.041,pistol?-.27:.15,pistol?[.47,.13]:[.93,.34],[.04,.032],.0145);
 }
 
 /**
@@ -614,9 +636,9 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
   if (best === Infinity) muzzle.position.set(0, 0, -0.2);
   group.add(muzzle);
 
-  const skin = skinMaterial(0xc08a66, 0.48);
+  const skin = skinMaterial(0xc18a68, 0.65);
   const skinShadow = skinMaterial(0x9a6a48, 0.62);
-  const nailMat = new THREE.MeshPhysicalMaterial({ color: 0xeec2a8, roughness: 0.24, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.3 });
+  const nailMat = new THREE.MeshPhysicalMaterial({ color: 0xd7ae93, map:surface("nail"), roughness: 0.48, metalness: 0, clearcoat: 0.16, clearcoatRoughness: 0.3 });
   const sleeveMat = mat(0x3d4238, { metalness: 0.05, roughness: 0.85 });
   const hand = new THREE.Group();
   // Anchor to the grip mesh itself (position + rake) so the palm sits on the
@@ -632,8 +654,10 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
     hand.position.set(0, -0.01, 0.02);
     hand.rotation.x = -0.08;
   }
-  buildGripHand(hand, skin, skinShadow, nailMat, sleeveMat);
-  if(held)group.add(hand);
+  if(held){
+    buildGripHand(hand, skin, skinShadow, nailMat, sleeveMat);
+    group.add(hand);
+  }
   let support:THREE.Group|undefined,shell:THREE.Mesh|undefined;
   if(kind!=='knife'){
     const latch=mat(0xaa8146);
@@ -651,16 +675,19 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
         support.position.set(fore.position.x - 0.01, vertical ? fore.position.y + 0.01 : fore.position.y - 0.05,
           vertical ? fore.position.z + 0.05 : fore.position.z + 0.03);
       } else {
-        support.position.set(-.038,-.064,kind==='pistol'?.025:kind==='smg'?-.185:-.264);
+        if(kind==='pistol')support.position.set(-.050,-.097,.025);
+        else support.position.set(-.038,-.064,kind==='smg'?-.185:-.264);
       }
       support.userData.rest=support.position.clone();
       if(kind==='shotgun'){
         shell=tube(support,mat(0xc23c26),.048,.047,0,.014,.076);
-        tube(shell,latch,0,-.42,0,1.04,.16,'x');
+        const rim=tube(shell,latch,0,-.42,0,1.04,.16);
+        rim.rotation.set(0,0,0);
+        rim.userData.barrel=false;
         shell.visible=false;
       }
-      buildSupportHand(support, skin, skinShadow, nailMat, sleeveMat);
-      if(held)group.add(support);
+      buildSupportHand(support, kind==='pistol', skin, skinShadow, nailMat, sleeveMat);
+      group.add(support);
     }
   }
   let sight: THREE.Group | undefined;
@@ -717,13 +744,17 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
       front.add(bezel,dot);
     }
   }
-  return { group, sight, muzzle, slide, mag, handle, glowParts,support,shell };
+  return { group, sight, muzzle, slide, mag, handle, glowParts,gripHand:held?hand:undefined,support,shell };
 }
 
 export function applyReforgeGlow(rig: WeaponRig, tier: number, color?:number): void {
   const c = color ?? [0xffb02e,0xff4433,0x44ddff][tier-1];
   rig.group.traverse(o => {
     if (!(o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial)) return;
+    // Weapon upgrades should never light up skin or the dressing.
+    for(let parent=o.parent;parent;parent=parent.parent){
+      if(parent===rig.gripHand||parent===rig.support)return;
+    }
     const mat = o.material;
     if (!mat.userData.originalGlow)
       mat.userData.originalGlow = {hex:mat.emissive.getHex(), intensity:mat.emissiveIntensity};

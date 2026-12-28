@@ -1,3 +1,4 @@
+import {poseReload} from './ReloadPose';
 import { handling } from './Handling';
 import {continuation,rangeFactor} from '../combat/Ballistics';
 import { kits, attachments, branches, branchColor, type Attachment, type Branch } from '../systems/Progression';
@@ -144,8 +145,7 @@ export class WeaponSystem {
   private kick = 0;
   private slideOffset = 0;
   private slideTarget = 0;
-  private magDrop = 0;
-  private handleOffset = 0;
+  private consecutiveShell=false;
   private meleeTimer = 0;
   private swingDuration=.45;
   private inspect=0;
@@ -222,7 +222,8 @@ export class WeaponSystem {
   }
 
   private attachRig(weaponId: string): void {
-    this.magDrop = this.handleOffset = this.slideOffset = this.slideTarget = 0;
+    this.consecutiveShell=false;
+    this.slideOffset = this.slideTarget = 0;
     this.burst = this.kick = this.inspect = 0;
     // Remove old rig
     if (this.playerRef) {
@@ -389,16 +390,13 @@ export class WeaponSystem {
       if(!tube && previous<.16 && t>=.16)this.events.onHandling?.('release',w.def.id);
       if(!tube && previous<.63 && t>=.63)this.events.onReloadAction?.('insert');
       if(!tube && w.mag===0 && previous<.83 && t>=.83)this.events.onReloadAction?.('bolt');
-      const smooth = THREE.MathUtils.smoothstep;
-      this.magDrop = tube ? 0 : smooth(t,.14,.32) - smooth(t,.41,.63);
-      this.handleOffset = w.mag === 0 ? .065 * (smooth(t,.73,.83)-smooth(t,.83,.89)) : 0;
+      if(tube&&previous<.78&&t>=.78)this.events.onReloadAction?.('shell');
       if (this.reloadTimer <= 0) {
-        this.magDrop = 0;
-        this.handleOffset = 0;
-        if(tube)this.events.onReloadAction?.('shell');
         this.finishReload();
-        if(tube && !input.mouse.left && w.reserve>0 && w.mag<this.scaledMagSize(w))
-          this.reloadTimer=this.reloadDuration;
+        if(tube && !input.mouse.left && w.reserve>0 && w.mag<this.scaledMagSize(w)){
+          this.consecutiveShell=true;
+          this.reloadTimer+=this.reloadDuration;
+        }
       }
     }
 
@@ -445,6 +443,7 @@ export class WeaponSystem {
     if (w.mag >= this.scaledMagSize(w) || w.reserve <= 0) return;
     this.reloadDuration = w.def.reloadTime * this.reloadSpeedMult * (w.attachment === 'loader' ? 0.75 : 1) * (w.mag > 0 ? 0.8 : 1);
     if(w.def.model==='shotgun') this.reloadDuration/=w.def.magSize;
+    this.consecutiveShell=false;
     this.reloadTimer = this.reloadDuration;
     this.events.onReloadStart(w.def.id);
   }
@@ -693,7 +692,8 @@ export class WeaponSystem {
     const bob = player.grounded && !player.reducedMotion ? Math.sin(this.stride) * 0.004 * Math.min(1, speed / 5) : 0;
 
     // Position: hip vs ADS
-    const hipPos = new THREE.Vector3(0.155, -0.15, -0.30);
+    const compact=w.def.model==='pistol'||w.def.model==='knife';
+    const hipPos = compact?new THREE.Vector3(.149,-.119,-.389):new THREE.Vector3(.155,-.15,-.30);
     const profile = handling(w.def.model,w.def.id);
     // Translate the optical axis onto the camera ray. Aimed kick travels along it.
     const adsPos = new THREE.Vector3(0,0,-profile.eye);
@@ -712,9 +712,19 @@ export class WeaponSystem {
     }
 
     const progress = 1 - Math.max(0, this.reloadTimer) / this.reloadDuration;
-    const tilt = Math.sin(Math.PI * progress)*(player.reducedMotion?0.3:1)*(w.def.model==='shotgun'?0.22:1);
-    const seat=THREE.MathUtils.smoothstep(progress,.57,.63)-THREE.MathUtils.smoothstep(progress,.63,.71);
-    if(!player.reducedMotion) pos.y+=seat*0.022;
+    const smooth = THREE.MathUtils.smoothstep;
+    const tube=w.def.model==='shotgun';
+    const more=tube&&this.reloadTimer>0&&!input.mouse.left&&w.reserve>1&&w.mag+1<this.scaledMagSize(w);
+    const repeat=tube&&this.reloadTimer>0&&this.consecutiveShell;
+    const up=repeat?1:smooth(progress,0,tube?.23:.205);
+    const down=more?0:smooth(progress,tube?.76:w.mag===0?.84:.69,1);
+    const motion=player.reducedMotion?.28:1;
+    const tilt=(up-down)*motion*(tube?.48:w.def.model==='lmg'?.81:1);
+    const seatAt=tube?.78:.63;
+    const seat=(smooth(progress,seatAt-.06,seatAt)-smooth(progress,seatAt,seatAt+.085))*motion;
+    const pull=(smooth(progress,.16,.27)-smooth(progress,.27,.42))*motion*(tube?0:1);
+    pos.y+=seat*.017-pull*.015;
+    pos.z-=seat*.012;
     const knife=w.def.fireMode==='melee';
     const slash=this.meleeTimer>0 ? Math.sin(Math.PI*this.meleeTimer/this.swingDuration)*(knife?this.heavy?1.28:1:.54):0;
     const forward=player.camera.getWorldDirection(TMP_V1);
@@ -722,7 +732,6 @@ export class WeaponSystem {
       forward.x*.84,forward.y*.84,forward.z*.84)?0:1;
     const sprint=player.isSprinting&&!input.mouse.left;
     this.lowered=THREE.MathUtils.damp(this.lowered,sprint?1:near*.84,1.9/profile.raise,dt);
-    const motion=player.reducedMotion?.28:1;
     const lower=this.lowered*(1-this.adsT)*motion;
     const check=Math.sin(this.inspect/1.55*Math.PI)*motion;
     pos.x-=check*.135+lower*.045;
@@ -730,11 +739,11 @@ export class WeaponSystem {
     pos.z+=lower*.082-check*.08;
     pos.x+=Math.cos(this.stride*.5)*.023*lower;
     pos.x -= tilt * 0.055 + slash * 0.24;
-    pos.y += tilt * 0.058 + slash * 0.09;
-    pos.z -= tilt * 0.08 + slash * 0.14;
+    pos.y += tilt * 0.092 + slash * 0.09;
+    pos.z -= tilt * 0.116 + slash * 0.14;
     rig.group.position.copy(pos);
     rig.group.rotation.set(
-      check*.19-lower*.51+(kick * .19 + this.swayY * .5)*sway + tilt * 0.23,
+      check*.19-lower*.51+(kick * .19 + this.swayY * .5)*sway + tilt * 0.23 + seat*.045,
       check*.79+lower*.57-this.swayX * 0.6*sway + tilt * 0.36 + slash * 0.8,
       -check*.68+lower*.31+this.swayX * 0.3*sway - tilt * 0.83 - slash * 1.1,
     );
@@ -742,43 +751,14 @@ export class WeaponSystem {
     // Leave the pistol locked back until the release cue. Pump once per shot.
     const kind = w.def.model;
     const pistol = kind === 'pistol';
-    const tube = kind === 'shotgun';
     const empty = w.mag === 0;
     const locked = pistol && empty && (this.reloadTimer <= 0 || progress < .83);
-    const smooth = THREE.MathUtils.smoothstep;
     const cycle = 1 - Math.max(0, this.fireTimer) * w.def.rpm * this.fireRateMult / 60;
     const pump = smooth(cycle,.15,.42) - smooth(cycle,.45,.73);
     this.slideOffset = THREE.MathUtils.damp(this.slideOffset,this.slideTarget,38,dt);
     rig.slide.position.z = tube ? pump*.089 : locked ? .048 : this.slideOffset*(pistol?.062:.014);
 
-    // Outgoing magazine moves away from the body. Bring the replacement in from the left.
-    const drop = this.magDrop;
-    const swap = smooth(progress,.31,.42);
-    const rock = kind === 'ak' ? .58 : kind === 'plasma' ? -.32 : 0;
-    const depth = kind === 'lmg' ? .31 : pistol ? .225 : .27;
-    rig.mag.position.set(drop*(.035-swap*.14),-drop*depth,drop*(pistol?.056:-.032));
-    rig.mag.rotation.set(rock*drop,kind==='plasma'?drop*.95:0,-drop*.28);
-    rig.mag.visible = drop < .98;
-    if (rig.handle !== rig.mag && rig.handle !== rig.slide)
-      rig.handle.position.z = this.handleOffset;
-
-    if (rig.support) {
-      const hand = rig.support;
-      hand.position.copy(hand.userData.rest);
-      const grasp = smooth(progress,0,.15) - smooth(progress,.65,.92);
-      if (tube) {
-        hand.position.z += rig.slide.position.z;
-        const insert = smooth(progress,.28,.68);
-        hand.position.lerp(TMP_V1.set(-.05,-.193+insert*.106,.037-insert*.121),grasp);
-        if (rig.shell) rig.shell.visible = progress > .14 && progress < .69;
-      } else {
-        const gripX = kind === 'lmg' ? -.095 : -.052;
-        hand.position.lerp(TMP_V1.set(gripX,pistol?-.155:-.163,pistol?.055:-.032)
-          .applyQuaternion(rig.mag.quaternion).add(rig.mag.position),grasp);
-        const charge = empty && !pistol ? smooth(progress,.66,.79)-smooth(progress,.84,.99) : 0;
-        hand.position.lerp(TMP_V1.set(.035,.058,rig.handle.position.z+(kind==='smg'?-.02:-.11)),charge);
-      }
-      hand.rotation.z = -grasp*.58;
-    }
+    poseReload(rig,kind,w.def.id,progress,empty,repeat,more,
+      w.def.fireMode==='melee'?0:1-smooth(cycle,0,.35));
   }
 }

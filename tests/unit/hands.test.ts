@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import * as THREE from 'three';
-import { buildWeaponModel } from '../../src/entities/WeaponModels';
+import {poseReload,fingers} from '../../src/entities/ReloadPose';
+import {WEAPONS} from '../../src/entities/weapons';
+import {applyReforgeGlow, buildWeaponModel } from '../../src/entities/WeaponModels';
 
 function countByName(root: THREE.Object3D, name: string): number {
   let n = 0;
@@ -73,4 +75,58 @@ it('knife uses the grip hand and no support hand', () => {
   const rig = buildWeaponModel('knife');
   expect(rig.support).toBeUndefined();
   expect(rig.mag).toBe(rig.slide);
+});
+
+it('shares arm plates without sharing poses or tinting skin during reforge',()=>{
+  const a=buildWeaponModel('rifle'),b=buildWeaponModel('ak');
+  const left=a.support!.getObjectByName('forearm') as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
+  const other=b.support!.getObjectByName('forearm') as typeof left;
+  expect(left.geometry===other.geometry).toBe(true);
+  expect(left.material.map===other.material.map).toBe(true);
+  expect(left===other).toBe(false);
+  expect(countByName(a.support!,'field-dressing')).toBe(3);
+  expect(countByName(a.gripHand!,'field-dressing')).toBe(0);
+  applyReforgeGlow(a,3);
+  expect(left.material.emissive.getHex()).toBe(0);
+  expect(countByName(buildWeaponModel('pistol','m9',false).group,'forearm')).toBe(0);
+});
+
+it.each(Object.values(WEAPONS))('poses $id with finite wrist and sleeve transforms and restores rest',def=>{
+  const rig=buildWeaponModel(def.model,def.id);
+  for(const t of [0,.16,.31,.41,.56,.63,.72,.78,.83,.91,1]){
+    poseReload(rig,def.model,def.id,t,true);
+    rig.group.updateMatrixWorld(true);
+    let valid=true;
+    rig.group.traverse(o=>{if(!o.matrixWorld.elements.every(Number.isFinite))valid=false;});
+    expect(valid).toBe(true);
+  }
+  if(rig.support){
+    expect(rig.support.position.distanceTo(rig.support.userData.rest)).toBeLessThan(1e-8);
+    for(const chain of fingers.get(rig.support)!)for(const joint of chain)
+      expect(joint.rotation.x).toBeCloseTo(joint.userData.restPitch);
+    expect(rig.mag.position.length()).toBe(0);
+  }
+});
+
+it('connects shell cycles at the fetch pose and hides the shell when interrupted',()=>{
+  const rig=buildWeaponModel('shotgun');
+  poseReload(rig,'shotgun','shotgun',1,false,false,true);
+  const p=rig.support!.position.clone();
+  poseReload(rig,'shotgun','shotgun',0,false,true,true);
+  expect(p.distanceTo(rig.support!.position)).toBeLessThan(1e-6);
+  poseReload(rig,'shotgun','shotgun',.53,false,true,true);
+  expect(rig.shell!.visible).toBe(true);
+  poseReload(rig,'shotgun','shotgun',1,false);
+  expect(rig.shell!.visible).toBe(false);
+});
+
+it('keeps the palm fixed relative to the rocking magazine until seated',()=>{
+  const rig=buildWeaponModel('ak');
+  const local=(t:number)=>{
+    poseReload(rig,'ak','ak47',t,true);
+    rig.group.updateMatrixWorld(true);
+    return rig.mag.worldToLocal(rig.support!.getWorldPosition(new THREE.Vector3()));
+  };
+  const start=local(.16);
+  for(const t of [.24,.46,.57,.63])expect(start.distanceTo(local(t))).toBeLessThan(1e-6);
 });
