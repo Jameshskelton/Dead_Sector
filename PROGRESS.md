@@ -8,6 +8,10 @@ Dead Sector is a complete, playable browser FPS (Three.js + TypeScript + Vite, ~
 
 `src/entities/WeaponModels.ts` rebuilt so each rig reads as its real counterpart: Beretta 92 open-top slide + exposed barrel (M9), Desert Eagle compensator + chunky frame (Hammer .50), compact reflex PDW (Viper-45), MP5 cocking tube / vertical foregrip / folding stock, M4A1 flat-top rail + delta ring + birdcage, AK gas tube / bakelite curved mag / wooden furniture, SPAS-12 double heat shield + external hammer, M249 side ammo box + bipod + carry handle, BAR-12 heavy fluted barrel + bolt handle + cheek riser, clip-point fighting knife. XPL-9 is now a polished-chrome sci-fi rig (high metalness, low roughness; no scene environment map, so chrome relies on direct-light speculars) with glowing teal coils/cell. Animation hooks (`slide`/`mag`/`handle`/`support`/`shell`), sight profiles, and muzzle detection (now resolves nested barrel tubes) are preserved. Verified: `npm test` 206/206, `npm run build` clean. No screenshot pass yet — visual check pending a real-GPU run.
 
+## Unreleased change — realistic player hands (verified, not yet committed)
+
+Grip and support hands in `src/entities/WeaponModels.ts` rebuilt from single boxes into chained-joint hands: palm with reinforced pad/seam, four 3-segment curled fingers with knuckles and fingertip pads, 2-segment thumb, wrist/forearm and cuff. Grip hand curls fingers down around the grip; support hand curls fingers up over the foregrip. Group positions, support rest/lerp behavior, and the shotgun shell insert are unchanged. Verified: `npm test` 209/209 (incl. new `tests/unit/hands.test.ts`), `npm run build` clean. Visual inspection not performed — this session cannot view screenshot images; a real-GPU look is still pending.
+
 ## Verified 2026-12-27 (this session, fresh `npm ci`)
 
 - `npm test` — **206/206 passed** (27 test files).

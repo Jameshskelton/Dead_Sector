@@ -76,6 +76,79 @@ function rivets(parent: THREE.Object3D, material: THREE.Material, y: number, zFr
       part(parent, material, side * halfWidth, y, z, 0.004, 0.012, 0.012, 'rivet');
 }
 
+// --- Procedural hands -------------------------------------------------------
+// Digits are chains of joint groups, each segment extending -Z from its joint
+// and curling by rotation.x (positive curls upward, negative downward).
+
+function digit(parent: THREE.Object3D, material: THREE.Material, pad: THREE.Material,
+  ox: number, oy: number, oz: number, yaw: number, curls: number[], lens: number[], w: number, h: number): void {
+  let joint = new THREE.Group();
+  joint.position.set(ox, oy, oz);
+  joint.rotation.y = yaw;
+  parent.add(joint);
+  for (let i = 0; i < lens.length; i++) {
+    const mesh = part(joint, material, 0, 0, -lens[i] / 2, w, h, lens[i], `finger-${i}`);
+    if (i === lens.length - 1) part(mesh, pad, 0, 0, -lens[i] / 2 + 0.006, w * 0.92, h * 0.9, 0.008, 'fingertip');
+    if (i < lens.length - 1) {
+      const next = new THREE.Group();
+      next.position.set(0, 0, -lens[i]);
+      next.rotation.x = curls[i] ?? 0;
+      joint.add(next);
+      joint = next;
+    }
+  }
+}
+
+function knuckle(parent: THREE.Object3D, material: THREE.Material, x: number, y: number, z: number): void {
+  part(parent, material, x, y, z, 0.023, 0.012, 0.016, 'knuckle');
+}
+
+/** Right hand wrapped around a grip: palm on +X, four curled fingers, thumb on -X. */
+function buildGripHand(hand: THREE.Group, glove: THREE.Material, pad: THREE.Material, cuff: THREE.Material): void {
+  // Palm, reinforced pad and seam; forearm and cuff run back toward the camera.
+  part(hand, glove, 0.01, 0, 0, 0.085, 0.105, 0.11, 'palm');
+  part(hand, pad, 0.01, -0.01, -0.058, 0.075, 0.085, 0.018, 'palm-pad');
+  part(hand, pad, 0.01, 0.045, 0.01, 0.07, 0.01, 0.09, 'palm-seam');
+  tube(hand, glove, 0.035, -0.03, 0.115, 0.042, 0.15);
+  part(hand, cuff, 0.04, -0.035, 0.175, 0.105, 0.1, 0.09, 'cuff').rotation.x = 0.3;
+  // Four fingers curling down around the front of the grip, fanned slightly.
+  const fingers: Array<[number, number[], number[], number, number]> = [
+    [-0.028, [-0.5, -0.65, -0.5], [0.045, 0.035, 0.026], 0.1, 0.022],
+    [-0.009, [-0.55, -0.7, -0.55], [0.048, 0.038, 0.028], 0.03, 0.023],
+    [0.01, [-0.55, -0.7, -0.55], [0.045, 0.035, 0.026], -0.04, 0.022],
+    [0.028, [-0.45, -0.6, -0.45], [0.038, 0.028, 0.02], -0.12, 0.02],
+  ];
+  for (const [x, curls, lens, yaw, w] of fingers) {
+    knuckle(hand, pad, x, 0.04, -0.052);
+    digit(hand, glove, pad, x, 0.028, -0.055, yaw, curls, lens, w, 0.024);
+  }
+  // Thumb rests across the front-left of the grip.
+  knuckle(hand, pad, -0.042, -0.005, -0.03);
+  digit(hand, glove, pad, -0.042, -0.01, -0.032, 1.15, [-0.35, -0.55], [0.042, 0.035], 0.026, 0.028);
+}
+
+/** Left support hand under a foregrip: palm below, fingers curling up over the front. */
+function buildSupportHand(support: THREE.Group, glove: THREE.Material, pad: THREE.Material, cuff: THREE.Material): void {
+  part(support, glove, -0.01, -0.03, 0, 0.09, 0.07, 0.12, 'palm');
+  part(support, pad, -0.01, -0.068, 0, 0.075, 0.012, 0.1, 'palm-pad');
+  part(support, pad, -0.01, -0.03, 0.062, 0.08, 0.05, 0.012, 'heel');
+  tube(support, glove, -0.12, -0.05, 0.03, 0.042, 0.18, 'x');
+  part(support, cuff, -0.22, -0.05, 0.03, 0.09, 0.11, 0.13, 'cuff').rotation.set(0.3, 0, -0.4);
+  const fingers: Array<[number, number[], number[], number, number]> = [
+    [-0.03, [0.55, 0.65, 0.5], [0.045, 0.035, 0.026], 0.1, 0.022],
+    [-0.01, [0.6, 0.7, 0.55], [0.048, 0.038, 0.028], 0.03, 0.023],
+    [0.01, [0.6, 0.7, 0.55], [0.045, 0.035, 0.026], -0.04, 0.022],
+    [0.03, [0.5, 0.6, 0.45], [0.038, 0.028, 0.02], -0.12, 0.02],
+  ];
+  for (const [x, curls, lens, yaw, w] of fingers) {
+    knuckle(support, pad, x, -0.005, -0.058);
+    digit(support, glove, pad, x, -0.015, -0.06, yaw, curls, lens, w, 0.024);
+  }
+  // Thumb tucked along the right side of the foregrip.
+  knuckle(support, pad, 0.045, -0.02, -0.03);
+  digit(support, glove, pad, 0.045, -0.025, -0.032, -1.05, [0.35, 0.5], [0.04, 0.032], 0.026, 0.028);
+}
+
 /**
  * Builds a first-person weapon rig. Weapon points down -Z (forward from camera).
  * Animated parts: slide (fires back / pumps), mag (drops on reload), handle (charges on reload).
@@ -434,14 +507,12 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
   if (best === Infinity) muzzle.position.set(0, 0, -0.2);
   group.add(muzzle);
 
-  const glove = mat(0x242827, { metalness: 0.05 });
+  const glove = mat(0x242827, { metalness: 0.05, roughness: 0.72 });
+  const glovePad = mat(0x373e39, { metalness: 0.05, roughness: 0.78 });
   const cuff = mat(0x545843, { metalness: 0.08 });
   const hand = new THREE.Group();
   hand.position.set(0.015, kind === 'knife' ? -0.015 : -0.083, 0.065);
-  part(hand, glove, 0.022, 0, 0.025, 0.077, 0.098, 0.105);
-  for (let i = 0; i < 3; i++)
-    part(hand, glove, -0.012, 0.019 - i * 0.026, -0.029, 0.095, 0.023, 0.038);
-  part(hand, cuff, 0.047, -0.042, 0.14, 0.11, 0.12, 0.18).rotation.x = 0.36;
+  buildGripHand(hand, glove, glovePad, cuff);
   if(held)group.add(hand);
   let support:THREE.Group|undefined,shell:THREE.Mesh|undefined;
   if(kind!=='knife'){
@@ -457,10 +528,7 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
         tube(shell,latch,0,-.42,0,1.04,.16,'x');
         shell.visible=false;
       }
-      part(support,glove,-.014,-.018,0,.093,.07,.116);
-      for(let i=0;i<4;i++)
-        part(support,glove,.052,-.008,.037-i*.024,.058,.041,.021).rotation.z=.35;
-      part(support,cuff,-.076,-.075,.078,.107,.104,.22).rotation.set(.46,-.47,0);
+      buildSupportHand(support, glove, glovePad, cuff);
       if(held)group.add(support);
     }
   }
