@@ -1,83 +1,62 @@
 # PROGRESS
 
-## Current objective
-Deliver a complete, playable DEAD SECTOR vertical slice and verify it end-to-end.
+## Current state — v4.9.2 “Signal Lost” (HEAD `db4d70b`, 2026-12-27)
 
-## P2 brutalist architecture
-- Added `tools/art/brutal.mjs`: data-driven portal surrounds, wall piers,
-  stepped bases, coffered ceiling bays, breach-window embrasures and hero details.
-- Courtyard: deep window surrounds, bearing bands, corner buttresses and a
-  flat-capped clock/communications block.
-- Hero interiors: armory bridge crane and utility light, lab airlock ribs and
-  service spine, bunker blast-door machinery and heavier coffer ribs.
-- `MapData.ts` now owns sector identities (`SECTORS`), open/gate framing
-  (`THRESHOLDS`) and portal styles on `DoorDef`; all six interiors use the
-  generated shell.
-- Added `src/render/Monitors.ts`: Outpost bunker and Orbit Records security
-  banks with a live low-resolution camera feed, procedural grid/threat screens,
-  power-aware OSD/static and physical CCTV props. Feed renders are visibility-
-  and cadence-gated.
-- Extended `src/render/Atmosphere.ts` with near-ground haze cards alongside the
-  existing dust/ash motes; both scale by graphics preset.
-- Door-opening clearance and horde routes remain covered by `sectorArt` and
-  expansion tests. Generated art: court 18.7k triangles; sectors 127.4k.
-- Verification: Vitest 172/172, Playwright 8/8, production build clean.
+Dead Sector is a complete, playable browser FPS (Three.js + TypeScript + Vite, ~16k lines of TS): three locations (Outpost 13, Orbit Systems 1966, Saint Mercy Hospital), 30-wave campaigns with checkpoints/endings, Endless/Siege/Nightmare modes, NG+, 11 weapons, bosses, Dread Director, field pack, and career kits. See `GAME_DESIGN.md` for the current design and `README.md` for player-facing details. The earlier “vertical slice” objective is superseded.
 
-## P0/P1 art foundation
-- Added `ART_DIRECTION.md`: palette, material families, emergency lighting states,
-  readability rules and quality guardrails.
-- Added `tools/art/review.mjs` / `npm run art:review`: deterministic in-engine
-  captures of the title, courtyard power states, horde readability, armory, bunker,
-  lab and Orbit reception.
-- Added neutral tone mapping and a tighter industrial grade.
-- Added depth-aware low atmosphere to `Signal`, plus camera-local dust/ash.
-- Added authored red emergency fixtures at thresholds, high/ultra fog shafts and
-  emergency color shift for courtyard floodlights. Red fixtures survive the light
-  budget without becoming a global tint.
-- Rebalanced moonlight/fill and practical intensities; converted architecture and
-  props to shared standard-material finishes and muted the brick/wood palettes.
-- Verification: Vitest 169/169, Playwright 8/8, production build clean.
+## Verified 2026-12-27 (this session, fresh `npm ci`)
 
-## Completed & verified
-- Full source tree (core/world/entities/systems/ui) + `Game.ts` orchestrator + `main.ts` boot/menus.
-- `tsc --noEmit` clean; `vite build` clean (dist/ ~120KB app + 479KB three).
-- **Browser smoke (Playwright, 4/4 pass)**: boots to menu w/o console errors; start → HUD + wave banner; wave 1 spawns zombies + scene renders (draw calls/triangles > 0); pause/resume works.
-- **Unit tests (Vitest, 18/18 pass)**: collision resolve (wall/door/dynamic), navigation flow field (open routing, barricade avoidance), weapons table + reforge tiers, score persistence (sort/trim).
-- Fixed real bugs found via browser diagnostics: missing stylesheet link, `$('HUD')` case bug, perk-id mismatch (MapData vs Game), pointer-lock Promise rejection, fogDensity 1.0 (scene was fully fogged), no base lighting, spawn inside a collider, and a Navigation `computeFlow` lazy-deletion bug (flow field never propagated).
-- **Perf root cause (2026):** `computeFlow` took ~607ms per sim step in-browser (1,349ms standalone) — Float32 `dist` rounding made every relaxation "improve" and push a duplicate heap entry (2,479,684 pushes for 32,398 cells). Fixed with Float64 `dist`, settled flags, and a single post-pass direction computation → 22ms standalone, ~0.1ms/sim step in-browser. Flow recompute interval raised 0.25s → 0.5s (door unlocks recompute immediately). Commits `086a299`, `2b8d5e4`.
+- `npm test` — **206/206 passed** (27 test files).
+- `npm run build` — clean (`tsc --noEmit` + Vite; app bundle 451.52 kB, three 547.65 kB).
+- `npm run test:browser` — **7/8 passed**. One failure, reproducible in isolation:
+  `switches into Orbit Systems and starts an indoor run` times out (60 s) on
+  `page.selectOption('#location', 'office')`. Manual probe against a dev server
+  confirms `#location` exists, is visible/enabled, and `selectOption` succeeds
+  (including under SwiftShader flags) — so the failure is a first-load timing
+  issue in the Playwright run (likely cold Vite transform / main-thread boot
+  under SwiftShader), not a missing control. **Not fixed; flagged below.**
+
+## Recent milestones (git history)
+
+- **v4.9.2** (`db4d70b`) — Difficulty/survival rework (Story→Nightmare scaling, kit preview, checkpoint rule preservation) and coordinated infected AI: follower/breacher/lurker/clinger/lunger traits, split-path fan-out, board-fall diversion.
+- **v4.9.1 / 4784813** — PS2 horror graphics refinement: campaign environment/lighting pass, infected character detail, Concrete Signal grade.
+- **9da8096** — Dread Director, persistent campaign consequences (quarantine transfers), hospital systems, graphics refinement.
+- **87ffc7c** — Outpost 13 connectivity overhaul: barricades, exterior danger/perimeter horn, randomized loot and cover.
+- **d008938 (v4.7)** — Saint Mercy campaign, graphics overhaul, adaptive horror soundtrack, gameplay polish.
+- **v4.4–4.6** — Lighting/character refinement, reactive debris, loose forms, accessibility (high-contrast HUD, sound captions, reduced motion).
+- **v4.2–4.3** — Sample-based gunfire, impacts, infected voices, spatial ambience.
+- **v4.0** — Endings, NG+, 7 modifiers, 4 difficulties, D–S ranking, settings persistence.
+- **v3.7–v3.9** — Campaign checkpoints (IndexedDB), safe rooms, radio/recordings, horror events, distinct boss behaviors.
+- **P0–P2 art foundation** — `ART_DIRECTION.md`, `npm run art:review` captures, emergency red fixtures, brutalist architecture kit (`tools/art/brutal.mjs`), live CCTV security banks (`src/render/Monitors.ts`), atmosphere haze/dust. (Test counts quoted in the old PROGRESS for these stages — 169/172 — predate v4.9 and are superseded by the 206/206 above.)
+
+## Historical fixes retained
+
+- **Navigation perf:** `computeFlow` originally took ~607 ms/step in-browser (Float32 `dist` rounding caused ~2.48M duplicate heap pushes). Fixed with Float64 `dist`, settled flags, single post-pass direction computation; recompute interval 0.25 s → 0.5 s (immediate on door unlocks).
+- **Zombie wedging:** collision marking now only blocks cells whose centre is inside a box; least-penetration-axis resolution; neighbor-cell fallback by flow distance; separation capped at 0.6.
+- **V3.6.1 boot regression:** duplicate `signal` class field (render `Signal` overwritten by `Transmission`) renamed; stale `#btn-retry` wiring removed. Covered by `startupResize` unit + browser tests.
 
 ## Known limitations
-- Headless CI can't exercise real pointer lock / audio device (covered by test hook + environmental filtering).
-- Single shared flow field (not per-zombie pathfinding) — intentional, cheap, stable.
-- Boss "Abomination" spit and a few power-ups verified by code path, not exhaustively in-browser.
-- Real-GPU FPS at ≥100 zombies still unmeasured (headless SwiftShader only); JS-side cost is now negligible — verify on hardware after `git pull`.
+
+- One Playwright test fails at HEAD in this environment (see Verified section) — Orbit Systems location switching via `#location`.
+- Headless CI cannot exercise real pointer lock, a real audio device, or GPU frame times (SwiftShader only). Real-GPU performance at ≥100 zombies still unmeasured.
+- Boss spit and some power-ups are verified by unit/code-path tests, not exhaustively in-browser.
+- Audio is synthesized (no voice assets); radio is subtitle-based.
+- `IMPLEMENTATION.md` is a stale V3.7–V4.0 tracker; `GAME_DESIGN.md` and `README.md` are current.
 
 ## Next actions
-- Expand Playwright coverage (door unlock + nav recalc, perk purchase, game-over + score persistence, restart cleanup).
-- Perf pass at ≥100 zombies on a real GPU (measure frame times, not headless).
-- Polish pass: bloom/grain at Ultra, signage readability, audio balance.
+
+1. Fix or harden the Orbit Systems browser test (wait for boot/`__deadSector` before `selectOption`, or pre-warm the dev server) and re-run the full suite.
+2. Real-GPU perf pass at ≥100 zombies (frame times, not headless).
+3. Expand Playwright coverage: door unlock + nav recalc, perk purchase, game-over + score persistence, restart cleanup.
+4. Refresh `IMPLEMENTATION.md` or retire it in favor of this file.
 
 ## Reproduction
-```bash
-npm install && npm run dev      # play at http://localhost:5173
-npm run build                   # production build
-npm test                        # unit tests
-npm run test:browser            # browser smoke tests
-```
-## Zombie wedging fix (commit 9d83aa6)
-- `markBlocked`/`markCost` now mark only cells whose centre lies inside
-  the box (overlap marking blocked the gap-edge row → IMPASSABLE cells).
-- `Collision.resolve` pushes along the least-penetration axis (X-first
-  teleported zombies between faces).
-- Wedged fallback: neighbour-cell search by flow dist (pre-resolve),
-  neighbours tried in dist order until one actually moves.
-- Separation capped at 0.6; IMPASSABLE spiral fallback picks lowest-dist
-  neighbour.
-- Verified: all 6 wave-1 zombies reach the player (maxD 1.9m) and
-  attack within ~50s; barricades break. Vitest 22/22, Playwright 4/4.
 
-## V3.6.1 — Startup/resize regression fix (2026-12-25)
-- Root cause: `src/Game.ts` declared two fields named `signal` — `readonly signal = new Signal()` (render) and `private signal = new Transmission()` (dispatch ghost). Class field initializers run in order, so the `Transmission` overwrote the render `Signal`; `this.signal.resize(...)` in `applyGraphicsPreset()`/`resize()` threw `this.signal.resize is not a function` and `main.ts` showed "Failed to start game". Introduced in commit `6d4b82e` ("new addition v3.7"). `tsc` flagged duplicate identifier, but Vite dev ignores type errors, so the stale build kept shipping.
-- Fix: renamed the `Transmission` field to `transmission` and updated its 8 call sites (figure/reset/dim/update/schedule). Render `signal` (resize/draw/buffer/dispose) unchanged. Also fixed a second V3.7 boot regression: `main.ts` wired a nonexistent `#btn-retry` (renamed in HTML), aborting boot before `window.__deadSector` was set; wiring now only uses `#btn-replay`.
-- Verification: `tsc --noEmit` clean; `npm run build` clean; Vitest 131/132 (new `tests/unit/startupResize.test.ts` regression test); Playwright 7/7 including new V3.6.1 regression test covering operation/endless/siege/nightmare starts, viewport resize, fullscreen enter/exit, pause/resume, quit-to-menu and restart without refresh.
-- The two other previously-failing unit tests were stale assertions: recorded field cases show `REC` (not `SEARCH`) while remaining searchable; probe confirmed every case is reachable from both ±1.4m approaches across all tested seeds. Assertions now accept `SEARCH|REC`. Final: Vitest 132/132, Playwright 7/7.
+```bash
+npm ci
+npm run dev          # play at http://localhost:5173
+npm run build        # production build (tsc + vite)
+npm test             # Vitest unit tests (206)
+npm run test:browser # Playwright smoke tests (8; 1 known failure, see above)
+npm run art:review   # deterministic in-engine art captures
+```
