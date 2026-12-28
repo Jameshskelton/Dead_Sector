@@ -23,6 +23,12 @@ const inspection:Record<string,number[]>={
   knife:[.135,.063,.08,.79,-.68]
 };
 
+// Rig-space pose the support hand reaches for when grabbing the radio
+// from the left hip: left of the gun, low and forward of the belt.
+const GRAB_POS = new THREE.Vector3(-0.295, -0.135, -0.21);
+// Camera-space belt pose the radio returns to when the hand releases it.
+const WAIST_POS = new THREE.Vector3(-0.27, -0.35, -0.44);
+
 export interface HitboxEntry {
   model?: THREE.Object3D;
   id: number;
@@ -194,6 +200,15 @@ export class WeaponSystem {
   fireRateMult = 1;
   damageMult = 1;
   supplyScale=1;
+  /** Set by Game while the portable radio is raised: the left hand grabs
+   *  it and reloads are blocked (one-handed carry only). */
+  radioRaised = false;
+  /** True while the radio model is parented under the support palm. */
+  radioHeld = false;
+  private radioModel: THREE.Object3D | null = null;
+  private radioGrab = 0;
+  setRadioModel(model: THREE.Object3D | null): void { this.radioModel = model; }
+  cancelReload(): void { this.reloadTimer = 0; this.consecutiveShell = false; }
   private supply(rounds:number){return Math.round(rounds*this.supplyScale);}
   recoilMult = 1;
 
@@ -485,8 +500,9 @@ export class WeaponSystem {
       }
     }
 
-    // --- Input: reload ---
-    if (input.pressed('KeyR') && w.def.fireMode !== 'melee' && this.reloadTimer <= 0 && this.switchTimer <= 0) {
+    // --- Input: reload --- (blocked while the radio is raised: one hand
+    // holds the gun, the other holds the receiver)
+    if (input.pressed('KeyR') && !this.radioRaised && w.def.fireMode !== 'melee' && this.reloadTimer <= 0 && this.switchTimer <= 0) {
       this.startReload();
     }
 
@@ -524,6 +540,7 @@ export class WeaponSystem {
   }
 
   private startReload(): void {
+    if (this.radioRaised) return;
     const w = this.current!;
     if (w.mag >= this.scaledMagSize(w) || w.reserve <= 0) return;
     this.reloadDuration = w.def.reloadTime * (this.armory.tune(w.def.id)===3?.85:1) * this.reloadSpeedMult * (w.attachment === 'loader' ? 0.75 : 1) * (w.mag > 0 ? 0.8 : 1);
@@ -777,6 +794,43 @@ export class WeaponSystem {
     }
   }
 
+  /** Raised radio: the left hand leaves the foregrip and pulls the
+   *  receiver up from the belt. The radio is parented under the support
+   *  palm so it rides the hand instead of floating through the gun. */
+  private updateRadioGrab(dt: number, rig: WeaponRig): void {
+    const hand = rig.support;
+    if (!hand || !this.radioModel) {
+      if (this.radioHeld && this.radioModel && this.playerRef) {
+        this.playerRef.camera.add(this.radioModel);
+        this.radioModel.position.copy(WAIST_POS);
+        this.radioHeld = false;
+      }
+      return;
+    }
+    this.radioGrab = THREE.MathUtils.damp(this.radioGrab, this.radioRaised ? 1 : 0, 6, dt);
+    if (this.radioGrab > 0.02 && this.radioModel.parent !== hand) {
+      hand.add(this.radioModel);
+      this.radioHeld = true;
+    }
+    if (this.radioHeld && this.radioModel.parent === hand) {
+      this.radioModel.position.set(0, -0.078, 0.006);
+      this.radioModel.rotation.set(0.12, 0, -0.06);
+    }
+    if (this.radioGrab <= 0.02 && this.radioHeld && this.radioModel.parent === hand && this.playerRef) {
+      this.playerRef.camera.add(this.radioModel);
+      this.radioModel.position.copy(WAIST_POS);
+      this.radioModel.rotation.set(0.1, -0.25, 0.15);
+      this.radioHeld = false;
+    }
+    if (this.radioGrab > 0) {
+      hand.position.lerp(GRAB_POS, this.radioGrab);
+      hand.rotation.set(
+        THREE.MathUtils.lerp(hand.rotation.x, 0.15, this.radioGrab),
+        THREE.MathUtils.lerp(hand.rotation.y, -0.25, this.radioGrab),
+        THREE.MathUtils.lerp(hand.rotation.z, -0.35, this.radioGrab));
+    }
+  }
+
   private updateRig(dt: number, input: InputState, player: Player, w: OwnedWeapon): void {
     const rig = this.rigs.get(w.def.id);
     if (!rig) return;
@@ -860,6 +914,7 @@ export class WeaponSystem {
       const t=1-Math.max(0,this.meleeTimer)/this.swingDuration;
       poseKnife(rig.group,t,this.heavy,motion,check);
       poseReload(rig,'knife',w.def.id,0,false);
+      this.updateRadioGrab(dt, rig);
       return;
     }
     // Leave the pistol locked back until the release cue. Pump once per shot.
@@ -874,6 +929,7 @@ export class WeaponSystem {
 
     poseReload(rig,kind,w.def.id,progress,empty,repeat,more,
       1-smooth(cycle,0,.35));
+    this.updateRadioGrab(dt, rig);
     if(kind==='marksman'&&this.reloadTimer<=0){
       const lift=smooth(cycle,.09,.21)-smooth(cycle,.67,.78);
       const pull=smooth(cycle,.19,.38)-smooth(cycle,.46,.7);

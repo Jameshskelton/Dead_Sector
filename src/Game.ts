@@ -2020,8 +2020,12 @@ export class Game {
     });
     if(!this.radioModel){
       this.radioModel=new RadioModel();
-      this.radioModel.position.set(0.3,-0.38,-0.5);
+      // Belted on the left hip, hanging at the bottom-left of the frame
+      // so it reads as worn kit rather than a floating panel.
+      this.radioModel.position.set(-0.27,-0.35,-0.44);
+      this.radioModel.rotation.set(0.1,-0.25,0.15);
       this.player.camera.add(this.radioModel);
+      this.weapons.setRadioModel(this.radioModel);
     }
     this.audio.setRadioVolume(this.settings.radioVolume);
     this.audio.setReducedDynamicRange(this.settings.reducedDynamicRange);
@@ -2032,8 +2036,10 @@ export class Game {
    *  and logged through the campaign Radio so they stay accessible. */
   private updateRadio(dt:number){
     const r=this.portableRadio;
+    this.weapons.radioRaised=r.raised;
     if(this.input.pressed(this.settings.radioKey)){
       r.toggleRaise();
+      if(r.raised) this.weapons.cancelReload();
       if(r.raised&&!r.on)r.setOn(r.battery>0);
       this.audio.play(r.raised?(r.on?'radio_on':'radio_off'):'radio_off',{bus:'radio',volume:.5});
       this.refreshRadioHud();
@@ -2078,11 +2084,20 @@ export class Game {
         this.audio.play('radio_static',{bus:'radio',volume:.22*r.staticLevel});
       }
     }
-    // Animate the physical receiver: raised to hip height, lowered out of frame.
-    if(this.radioModel){
-      const target=r.raised?{x:.19,y:-.19,z:-.38}:{x:.3,y:-.4,z:-.52};
+    // Animate the physical receiver. When raised on a firearm the
+    // support hand grabs it (WeaponSystem parents it under the palm);
+    // otherwise it swings up from the left hip to a reach pose.
+    if(this.radioModel&&!this.weapons.radioHeld){
+      const target=r.raised?{x:-0.22,y:-0.24,z:-0.36}:{x:-0.27,y:-0.35,z:-0.44};
       this.radioModel.position.lerp(new THREE.Vector3(target.x,target.y,target.z),Math.min(1,dt*10));
+      this.radioModel.rotation.set(
+        THREE.MathUtils.lerp(this.radioModel.rotation.x,r.raised?0.12:0.1,Math.min(1,dt*10)),
+        THREE.MathUtils.lerp(this.radioModel.rotation.y,r.raised?-0.15:-0.25,Math.min(1,dt*10)),
+        THREE.MathUtils.lerp(this.radioModel.rotation.z,r.raised?-0.05:0.15,Math.min(1,dt*10)));
       this.radioModel.visible=true;
+      this.radioModel.setDisplay(r.tuned,r.on?r.staticLevel:0,r.battery,this.session.elapsed);
+      this.refreshRadioHud();
+    } else if(this.radioModel){
       this.radioModel.setDisplay(r.tuned,r.on?r.staticLevel:0,r.battery,this.session.elapsed);
       this.refreshRadioHud();
     }
