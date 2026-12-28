@@ -4,6 +4,10 @@
 
 Dead Sector is a complete, playable browser FPS (Three.js + TypeScript + Vite, ~16k lines of TS): three locations (Outpost 13, Orbit Systems 1966, Saint Mercy Hospital), 30-wave campaigns with checkpoints/endings, Endless/Siege/Nightmare modes, NG+, 11 weapons, bosses, Dread Director, field pack, and career kits. See `GAME_DESIGN.md` for the current design and `README.md` for player-facing details. The earlier “vertical slice” objective is superseded.
 
+## Unreleased change — weapon redesign (verified, not yet committed)
+
+`src/entities/WeaponModels.ts` rebuilt so each rig reads as its real counterpart: Beretta 92 open-top slide + exposed barrel (M9), Desert Eagle compensator + chunky frame (Hammer .50), compact reflex PDW (Viper-45), MP5 cocking tube / vertical foregrip / folding stock, M4A1 flat-top rail + delta ring + birdcage, AK gas tube / bakelite curved mag / wooden furniture, SPAS-12 double heat shield + external hammer, M249 side ammo box + bipod + carry handle, BAR-12 heavy fluted barrel + bolt handle + cheek riser, clip-point fighting knife. XPL-9 is now a polished-chrome sci-fi rig (high metalness, low roughness; no scene environment map, so chrome relies on direct-light speculars) with glowing teal coils/cell. Animation hooks (`slide`/`mag`/`handle`/`support`/`shell`), sight profiles, and muzzle detection (now resolves nested barrel tubes) are preserved. Verified: `npm test` 206/206, `npm run build` clean. No screenshot pass yet — visual check pending a real-GPU run.
+
 ## Verified 2026-12-27 (this session, fresh `npm ci`)
 
 - `npm test` — **206/206 passed** (27 test files).

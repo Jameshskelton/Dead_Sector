@@ -24,6 +24,24 @@ function mat(color: number, opts: Partial<THREE.MeshStandardMaterialParameters> 
   return new THREE.MeshStandardMaterial({ color, map:patina((opts.metalness??1)<0.2?'rubber':'gunmetal'), roughness:0.54, metalness:0.32, ...opts });
 }
 
+/** Polished steel: direct-light speculars sell the metal without an environment map. */
+function steel(color = 0x8d9490, rough = 0.26): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color, metalness: 0.88, roughness: rough });
+}
+
+/** Chrome: very high metalness, near-mirror roughness, near-white tint. */
+function chrome(color = 0xf2f6f6, rough = 0.11): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color, metalness: 0.92, roughness: rough });
+}
+
+function polymer(color = 0x2b2e29): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color, map: patina('rubber'), metalness: 0.12, roughness: 0.68 });
+}
+
+function wood(color = 0x7a4e2e): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color, map: patina('shell'), metalness: 0.05, roughness: 0.55 });
+}
+
 function part(parent: THREE.Object3D, material: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number, name = ''): THREE.Mesh {
   const m = new THREE.Mesh(G.box, material);
   m.position.set(x, y, z);
@@ -38,187 +56,363 @@ function tube(parent: THREE.Object3D, material: THREE.Material, x: number, y: nu
   m.position.set(x, y, z);
   m.scale.set(radius, length, radius);
   if (axis === 'z') m.rotation.x = Math.PI / 2;
+  else m.rotation.z = Math.PI / 2;
+  // Only z-axis tubes are barrels for muzzle detection (shells/feed tubes are not).
+  if (axis === 'z') m.userData.barrel = true;
   parent.add(m);
   return m;
 }
 
+/** Transverse picatinny-style rail ribs across the top of a receiver. */
+function rail(parent: THREE.Object3D, material: THREE.Material, y: number, zFrom: number, zTo: number, width = 0.08, step = 0.032): void {
+  for (let z = zFrom; z <= zTo + 1e-4; z += step)
+    part(parent, material, 0, y, z, width, 0.012, 0.018, 'rail-rib');
+}
+
+/** Small rivet rows along both sides of a receiver. */
+function rivets(parent: THREE.Object3D, material: THREE.Material, y: number, zFrom: number, zTo: number, halfWidth: number, step = 0.09): void {
+  for (const side of [-1, 1])
+    for (let z = zFrom; z <= zTo + 1e-4; z += step)
+      part(parent, material, side * halfWidth, y, z, 0.004, 0.012, 0.012, 'rivet');
+}
+
 /**
  * Builds a first-person weapon rig. Weapon points down -Z (forward from camera).
- * Animated parts: slide (fires back), mag (drops on reload), handle (charges on reload).
+ * Animated parts: slide (fires back / pumps), mag (drops on reload), handle (charges on reload).
  */
 export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): WeaponRig {
   const group = new THREE.Group();
   const glowParts: THREE.Mesh[] = [];
   const metal = mat(0x33362f);
   const dark = mat(0x1c1e1a);
-  const grip = mat(0x2e322a);
+  const gripMat = polymer(0x2e322a);
 
   let slide: THREE.Object3D;
   let mag: THREE.Object3D;
   let handle: THREE.Object3D;
 
-  if(id==='hammer'){
-    part(group,mat(0x966344),0,0.025,-0.19,0.092,0.084,0.16,'compensator');
-    for(const side of [-1,1]) part(group,dark,side*0.047,0.045,-0.19,0.006,0.015,0.1,'vent');
-  }
-  if(id==='viper'){
-    for(let i=0;i<5;i++) part(group,mat(0x289c89),0,0.02,-0.19-i*0.034,0.105,0.09,0.013,'cooling-fin');
-  }
   switch (kind) {
     case 'pistol': {
-      // Frame + grip
-      part(group, metal, 0, -0.02, -0.02, 0.07, 0.09, 0.24, 'frame');
-      const gripPart = part(group, grip, 0, -0.11, 0.06, 0.06, 0.16, 0.09, 'grip');
-      gripPart.rotation.x = 0.25;
-      // Slide (animated)
+      const hammer = id === 'hammer';
+      // Frame + beavertail, raked grip with finger grooves.
+      part(group, metal, 0, -0.03, -0.02, hammer ? 0.088 : 0.07, 0.08, 0.27, 'frame');
+      part(group, metal, 0, -0.055, 0.115, hammer ? 0.08 : 0.062, 0.03, 0.05, 'beavertail');
+      const gripPart = part(group, hammer ? steel(0x555250, 0.35) : gripMat, 0, -0.12, 0.06, hammer ? 0.075 : 0.06, 0.17, 0.09, 'grip');
+      gripPart.rotation.x = 0.28;
+      for (let i = 0; i < 3; i++) {
+        const groove = part(group, dark, 0, -0.095 - i * 0.04, 0.095 + i * 0.016, hammer ? 0.078 : 0.062, 0.008, 0.012, 'finger-groove');
+        groove.rotation.x = 0.28;
+      }
+      // Trigger guard + trigger.
+      part(group, dark, 0, -0.085, -0.03, 0.014, 0.05, 0.07, 'trigger-guard');
+      part(group, dark, 0, -0.055, 0.015, 0.012, 0.035, 0.015, 'trigger');
+      part(group, steel(0x6a706c), 0, -0.055, 0.085, 0.03, 0.014, 0.02, 'mag-release');
+
       slide = new THREE.Group();
-      part(slide, metal, 0, 0.045, -0.03, 0.075, 0.05, 0.28, 'slide-body');
+      if (hammer) {
+        // Desert Eagle: wide open slide, exposed barrel, top compensator.
+        part(slide, steel(0x6e6a60, 0.3), -0.042, 0.05, -0.04, 0.016, 0.05, 0.32, 'slide-rail-l');
+        part(slide, steel(0x6e6a60, 0.3), 0.042, 0.05, -0.04, 0.016, 0.05, 0.32, 'slide-rail-r');
+        part(slide, steel(0x7a766c, 0.3), 0, 0.082, -0.04, 0.05, 0.012, 0.32, 'slide-top');
+        tube(slide, steel(0x9aa09c, 0.22), 0, 0.05, -0.12, 0.015, 0.22); // exposed barrel
+        tube(slide, steel(0x8d9490, 0.2), 0, 0.068, -0.245, 0.016, 0.1); // compensator
+        for (const side of [-1, 1]) for (let i = 0; i < 3; i++)
+          part(slide, dark, side * 0.017, 0.068, -0.285 + i * 0.028, 0.012, 0.012, 0.01, 'comp-vent');
+        const spur = part(slide, dark, 0, 0.052, 0.13, 0.02, 0.025, 0.04, 'hammer-spur');
+        spur.rotation.x = -0.5;
+      } else {
+        // Beretta 92: open-top slide, exposed barrel, external hammer.
+        part(slide, metal, -0.034, 0.048, -0.04, 0.014, 0.045, 0.3, 'slide-rail-l');
+        part(slide, metal, 0.034, 0.048, -0.04, 0.014, 0.045, 0.3, 'slide-rail-r');
+        part(slide, metal, 0, 0.076, -0.04, 0.018, 0.01, 0.3, 'slide-top');
+        tube(slide, steel(0x9aa09c, 0.22), 0, 0.048, -0.1, 0.011, 0.2); // exposed barrel
+        for (let i = 0; i < 5; i++)
+          part(slide, dark, -0.042, 0.048, 0.1 - i * 0.012, 0.003, 0.04, 0.005, 'serration');
+        for (let i = 0; i < 5; i++)
+          part(slide, dark, 0.042, 0.048, 0.1 - i * 0.012, 0.003, 0.04, 0.005, 'serration');
+        const spur = part(slide, dark, 0, 0.07, 0.14, 0.018, 0.03, 0.045, 'hammer-spur');
+        spur.rotation.x = -0.45;
+      }
       group.add(slide);
-      // Magazine (animated, inside grip)
+
       mag = new THREE.Group();
-      const magBody = part(mag, dark, 0, -0.1, 0.05, 0.05, 0.14, 0.07, 'mag-body');
-      magBody.rotation.x = 0.25;
+      const magBody = part(mag, dark, 0, -0.13, 0.05, hammer ? 0.064 : 0.05, 0.15, 0.072, 'mag-body');
+      magBody.rotation.x = 0.28;
+      const base = part(mag, metal, 0, -0.2, 0.075, hammer ? 0.08 : 0.064, 0.02, 0.09, 'mag-base');
+      base.rotation.x = 0.28;
       group.add(mag);
-      // Barrel tip
-      tube(group, dark, 0, 0.045, -0.18, 0.012, 0.04);
       handle = mag;
       break;
     }
     case 'smg': {
-      part(group, metal, 0, 0, -0.05, 0.08, 0.1, 0.3, 'body');
-      const gripPart = part(group, grip, 0, -0.1, 0.05, 0.06, 0.15, 0.08);
-      gripPart.rotation.x = 0.2;
+      const viper = id === 'viper';
+      if (viper) {
+        // Viper-45: compact reflex PDW — slim receiver, extended straight mag, folding brace.
+        part(group, polymer(0x2f3530), 0, 0, -0.03, 0.07, 0.095, 0.32, 'body');
+        rail(group, dark, 0.056, -0.22, 0.08, 0.06);
+        tube(group, steel(0x9aa09c, 0.25), 0, 0.028, -0.28, 0.012, 0.14); // short barrel
+        tube(group, steel(0x6a706c, 0.3), 0, 0.028, -0.36, 0.016, 0.05); // muzzle brake
+        for (const side of [-1, 1]) for (let i = 0; i < 4; i++)
+          part(group, mat(0x289c89), side * 0.037, 0.028, -0.16 - i * 0.034, 0.006, 0.055, 0.012, 'cooling-fin');
+        const gripPart = part(group, gripMat, 0, -0.11, 0.05, 0.06, 0.15, 0.085, 'grip');
+        gripPart.rotation.x = 0.3;
+        part(group, dark, 0, -0.08, -0.03, 0.012, 0.045, 0.06, 'trigger-guard');
+        part(group, mat(0x289c89), 0.037, 0.02, -0.02, 0.006, 0.02, 0.05, 'side-mark');
+        // Folding brace instead of a full stock.
+        part(group, dark, 0, 0.01, 0.2, 0.045, 0.05, 0.14, 'brace');
+        part(group, gripMat, 0, -0.01, 0.285, 0.055, 0.09, 0.04, 'brace-pad');
+        slide = new THREE.Group();
+        part(slide, steel(0x7d837f, 0.3), 0, 0.05, -0.04, 0.072, 0.04, 0.3, 'slide-body');
+        group.add(slide);
+        mag = new THREE.Group();
+        part(mag, dark, 0, -0.16, -0.03, 0.048, 0.26, 0.055, 'mag-body');
+        part(mag, mat(0x289c89), 0, -0.16, -0.005, 0.052, 0.05, 0.008, 'mag-stripe');
+        part(mag, metal, 0, -0.29, -0.03, 0.06, 0.02, 0.065, 'mag-base');
+        group.add(mag);
+        handle = new THREE.Group();
+        part(handle, dark, 0.04, 0.045, -0.02, 0.03, 0.02, 0.06);
+        group.add(handle);
+      } else {
+        // MP5: closed-top receiver, top cocking tube, vertical foregrip, folding stock.
+        part(group, steel(0x6a706c, 0.32), 0, 0, -0.04, 0.075, 0.095, 0.36, 'body');
+        tube(group, steel(0x8d9490, 0.28), 0, 0.062, -0.02, 0.013, 0.34); // cocking tube
+        tube(group, steel(0x9aa09c, 0.22), 0, 0.028, -0.28, 0.011, 0.16); // barrel
+        tube(group, steel(0x6a706c, 0.3), 0, 0.028, -0.37, 0.014, 0.05); // flash hider
+        for (const side of [-1, 1]) for (let i = 0; i < 3; i++)
+          part(group, dark, side * 0.039, 0.01, -0.12 - i * 0.07, 0.004, 0.06, 0.014, 'receiver-rib');
+        const gripPart = part(group, gripMat, 0, -0.11, 0.06, 0.06, 0.15, 0.08, 'grip');
+        gripPart.rotation.x = 0.22;
+        part(group, gripMat, 0, -0.09, -0.24, 0.05, 0.13, 0.055, 'front-grip'); // vertical foregrip
+        part(group, dark, 0, -0.08, -0.02, 0.012, 0.045, 0.06, 'trigger-guard');
+        // Retractable stock: buffer tube + side-folding arm + buttpad.
+        tube(group, dark, 0, 0.02, 0.24, 0.013, 0.18);
+        part(group, dark, 0, 0.02, 0.3, 0.04, 0.05, 0.12, 'stock-arm');
+        part(group, gripMat, 0, 0.02, 0.38, 0.05, 0.1, 0.035, 'buttpad');
+        slide = new THREE.Group();
+        part(slide, steel(0x7d837f, 0.3), 0, 0.05, -0.06, 0.078, 0.04, 0.34, 'slide-body');
+        group.add(slide);
+        mag = new THREE.Group();
+        const m1 = part(mag, dark, 0, -0.12, -0.03, 0.05, 0.15, 0.06, 'mag-1');
+        m1.rotation.x = -0.12;
+        const m2 = part(mag, dark, 0, -0.2, -0.05, 0.05, 0.12, 0.06, 'mag-2');
+        m2.rotation.x = -0.42;
+        group.add(mag);
+        handle = new THREE.Group();
+        part(handle, dark, 0.045, 0.03, -0.08, 0.03, 0.02, 0.06, 'charging-handle');
+        group.add(handle);
+      }
+      break;
+    }
+    case 'rifle': {
+      // M4A1: flat-top upper, rail, front-sight gas block, collapsible stock.
+      part(group, steel(0x62665e, 0.34), 0, 0.045, -0.08, 0.075, 0.05, 0.44, 'upper-receiver');
+      part(group, steel(0x565a52, 0.34), 0, -0.02, -0.08, 0.08, 0.07, 0.36, 'lower-receiver');
+      rail(group, dark, 0.076, -0.26, 0.1, 0.07);
+      part(group, dark, 0, 0.06, -0.33, 0.07, 0.07, 0.05, 'front-sight-block'); // gas block + post
+      tube(group, steel(0x9aa09c, 0.25), 0, 0.035, -0.46, 0.012, 0.16); // barrel
+      tube(group, steel(0x6a706c, 0.3), 0, 0.035, -0.58, 0.016, 0.07); // birdcage flash hider
+      for (const side of [-1, 1]) for (let i = 0; i < 3; i++)
+        part(group, dark, side * 0.017, 0.035, -0.6 + i * 0.02, 0.01, 0.02, 0.01, 'flash-slot');
+      tube(group, dark, 0, -0.01, -0.32, 0.042, 0.05); // delta ring
+      part(group, polymer(0x3a3d38), 0, -0.015, -0.34, 0.085, 0.07, 0.18, 'handguard'); // M4 handguard
+      for (let i = 0; i < 3; i++) part(group, dark, 0, -0.05, -0.28 - i * 0.05, 0.07, 0.012, 0.012, 'handguard-slot');
+      const gripPart = part(group, gripMat, 0, -0.11, 0.06, 0.06, 0.15, 0.08, 'grip');
+      gripPart.rotation.x = 0.24;
+      part(group, dark, 0, -0.08, -0.02, 0.014, 0.05, 0.07, 'trigger-guard');
+      part(group, dark, 0.042, 0.0, 0.02, 0.006, 0.015, 0.05, 'selector');
+      tube(group, dark, 0, 0.02, 0.24, 0.013, 0.18); // buffer tube
+      part(group, polymer(0x3a3d38), 0, 0.01, 0.36, 0.08, 0.09, 0.18, 'stock');
+      part(group, gripMat, 0, 0.01, 0.46, 0.085, 0.11, 0.035, 'buttpad');
       slide = new THREE.Group();
-      part(slide, metal, 0, 0.05, -0.06, 0.085, 0.05, 0.34, 'slide-body');
+      part(slide, steel(0x6a706c, 0.32), 0, 0.045, -0.08, 0.078, 0.045, 0.44, 'slide-body');
       group.add(slide);
       mag = new THREE.Group();
-      part(mag, dark, 0, -0.13, -0.02, 0.05, 0.18, 0.06, 'mag-body');
+      const m1 = part(mag, polymer(0x2e322c), 0, -0.12, -0.03, 0.05, 0.14, 0.06, 'mag-1');
+      m1.rotation.x = -0.1;
+      const m2 = part(mag, polymer(0x2e322c), 0, -0.2, -0.05, 0.05, 0.12, 0.06, 'mag-2');
+      m2.rotation.x = -0.32;
       group.add(mag);
-      tube(group, dark, 0, 0.03, -0.26, 0.013, 0.1);
       handle = new THREE.Group();
-      part(handle, dark, 0.05, 0.02, -0.02, 0.03, 0.02, 0.06);
+      part(handle, dark, 0.045, 0.04, -0.1, 0.035, 0.02, 0.07, 'charging-handle');
       group.add(handle);
       break;
     }
-    case 'rifle':
     case 'ak': {
-      const isAk = kind === 'ak';
-      const bodyMat = isAk ? mat(0x3d4438) : mat(0x3a3f38);
-      const woodMat = mat(0x6b4a2f, { metalness: 0.1 });
-      part(group, bodyMat, 0, 0, -0.08, 0.08, 0.1, 0.42, 'body');
-      const gripPart = part(group, isAk ? woodMat : grip, 0, -0.1, 0.06, 0.06, 0.15, 0.08);
-      gripPart.rotation.x = 0.22;
-      if (isAk) {
-        // Wood handguard + curved mag
-        part(group, woodMat, 0, -0.02, -0.32, 0.09, 0.08, 0.22, 'handguard');
-        part(group, woodMat, 0, -0.02, 0.22, 0.09, 0.09, 0.2, 'stock');
-      } else {
-        part(group, bodyMat, 0, -0.02, -0.32, 0.09, 0.08, 0.22, 'handguard');
-        part(group, bodyMat, 0, 0, 0.24, 0.08, 0.1, 0.24, 'stock');
-      }
+      // AK-47: stamped receiver, gas tube, wooden handguard/stock, curved bakelite mag.
+      const bakelite = new THREE.MeshStandardMaterial({ color: 0x6e3a26, metalness: 0.2, roughness: 0.38 });
+      part(group, steel(0x4c5248, 0.4), 0, 0, -0.06, 0.08, 0.1, 0.38, 'receiver');
+      const rear = part(group, steel(0x4c5248, 0.4), 0, 0, 0.16, 0.08, 0.1, 0.08, 'receiver-rear');
+      rear.rotation.x = 0.18; // slanted receiver rear
+      rivets(group, dark, 0, -0.2, 0.1, 0.042);
+      tube(group, steel(0x8d9490, 0.3), 0, 0.07, -0.24, 0.011, 0.26); // gas tube
+      part(group, dark, 0, 0.07, -0.34, 0.055, 0.06, 0.04, 'gas-block');
+      part(group, dark, 0, 0.075, -0.46, 0.055, 0.07, 0.04, 'front-sight-post');
+      tube(group, steel(0x9aa09c, 0.25), 0, 0.035, -0.44, 0.012, 0.18); // barrel
+      tube(group, steel(0x6a706c, 0.3), 0, 0.035, -0.56, 0.016, 0.06); // muzzle brake
+      tube(group, steel(0x8d9490, 0.3), 0, -0.005, -0.4, 0.0035, 0.14); // cleaning rod
+      part(group, wood(), 0, -0.02, -0.3, 0.09, 0.085, 0.22, 'handguard');
+      part(group, wood(), 0, -0.01, 0.27, 0.09, 0.09, 0.26, 'stock');
+      part(group, dark, 0, -0.01, 0.41, 0.095, 0.1, 0.03, 'buttplate');
+      const gripPart = part(group, wood(), 0, -0.11, 0.06, 0.06, 0.15, 0.085, 'grip');
+      gripPart.rotation.x = 0.32;
+      part(group, dark, 0, -0.08, -0.02, 0.014, 0.05, 0.07, 'trigger-guard');
+      part(group, dark, 0, 0.06, 0.08, 0.05, 0.03, 0.04, 'rear-sight-leaf');
       slide = new THREE.Group();
-      part(slide, bodyMat, 0, 0.055, -0.08, 0.085, 0.05, 0.46, 'slide-body');
+      part(slide, steel(0x565c50, 0.38), 0, 0.055, -0.06, 0.085, 0.045, 0.38, 'slide-body');
       group.add(slide);
       mag = new THREE.Group();
-      if (isAk) {
-        // curved magazine: two angled segments
-        const m1 = part(mag, mat(0x5a4632, { metalness: 0.3 }), 0, -0.12, -0.02, 0.05, 0.14, 0.07, 'mag-1');
-        m1.rotation.x = -0.35;
-        const m2 = part(mag, mat(0x5a4632, { metalness: 0.3 }), 0, -0.22, -0.06, 0.05, 0.12, 0.07, 'mag-2');
-        m2.rotation.x = -0.8;
-      } else {
-        const m = part(mag, dark, 0, -0.14, -0.02, 0.05, 0.2, 0.06, 'mag-body');
-        m.rotation.x = -0.15;
-      }
+      const m1 = part(mag, bakelite, 0, -0.11, -0.02, 0.05, 0.13, 0.07, 'mag-1');
+      m1.rotation.x = -0.32;
+      const m2 = part(mag, bakelite, 0, -0.2, -0.06, 0.05, 0.13, 0.07, 'mag-2');
+      m2.rotation.x = -0.68;
+      const m3 = part(mag, bakelite, 0, -0.27, -0.1, 0.05, 0.09, 0.07, 'mag-3');
+      m3.rotation.x = -1.0;
       group.add(mag);
-      tube(group, dark, 0, 0.035, -0.5, 0.013, 0.14);
       handle = new THREE.Group();
-      part(handle, dark, 0.05, 0.03, -0.1, 0.03, 0.025, 0.08);
+      part(handle, dark, 0.045, 0.03, -0.08, 0.03, 0.02, 0.07, 'charging-handle');
       group.add(handle);
       break;
     }
     case 'shotgun': {
-      part(group, mat(0x35322c), 0, 0, -0.06, 0.08, 0.1, 0.4, 'body');
-      const gripPart = part(group, grip, 0, -0.1, 0.08, 0.06, 0.14, 0.08);
-      gripPart.rotation.x = 0.2;
-      part(group, mat(0x5a4632, { metalness: 0.2 }), 0, 0.01, 0.24, 0.09, 0.09, 0.22, 'stock');
+      // SPAS-12: oversized receiver, external hammer, double heat shield, wooden furniture.
+      part(group, steel(0x4e4a40, 0.36), 0, 0, -0.04, 0.085, 0.11, 0.42, 'receiver');
+      part(group, dark, 0, 0.01, -0.12, 0.02, 0.06, 0.12, 'ejection-port'); // side plate
+      const spur = part(group, dark, 0, 0.048, 0.15, 0.018, 0.025, 0.04, 'hammer-spur');
+      spur.rotation.x = -0.5;
+      const gripPart = part(group, wood(), 0, -0.11, 0.08, 0.06, 0.14, 0.08, 'grip');
+      gripPart.rotation.x = 0.22;
+      part(group, wood(), 0, 0.01, 0.26, 0.09, 0.1, 0.24, 'stock');
+      part(group, dark, 0, 0.01, 0.39, 0.095, 0.11, 0.03, 'buttplate');
+      part(group, dark, 0, -0.08, -0.02, 0.014, 0.05, 0.07, 'trigger-guard');
+      tube(group, steel(0x9aa09c, 0.25), 0, 0.04, -0.46, 0.016, 0.2); // barrel
+      for (const side of [-1, 1])
+        part(group, steel(0x6a706c, 0.32), side * 0.045, 0.04, -0.38, 0.008, 0.09, 0.3, 'heat-shield');
       slide = new THREE.Group();
-      part(slide, mat(0x4a4438), 0, -0.02, -0.3, 0.09, 0.08, 0.2, 'pump');
+      part(slide, wood(), 0, -0.02, -0.3, 0.09, 0.08, 0.2, 'forend');
+      part(slide, dark, 0, -0.02, -0.42, 0.1, 0.055, 0.06, 'pump');
       group.add(slide);
       mag = new THREE.Group();
-      part(mag, dark, 0, -0.01, -0.1, 0.05, 0.06, 0.18, 'tube');
+      tube(mag, steel(0x8d9490, 0.3), 0, -0.035, -0.1, 0.021, 0.2, 'z'); // magazine tube
+      part(mag, dark, 0, -0.035, 0.02, 0.05, 0.04, 0.05, 'shell-carrier');
       group.add(mag);
-      tube(group, dark, 0, 0.04, -0.5, 0.016, 0.12);
       handle = slide;
       break;
     }
     case 'lmg': {
-      part(group, mat(0x3a3d36), 0, 0, -0.08, 0.1, 0.12, 0.44, 'body');
-      const gripPart = part(group, grip, 0, -0.11, 0.06, 0.07, 0.15, 0.09);
-      gripPart.rotation.x = 0.22;
-      part(group, mat(0x2e322c), 0, 0.01, 0.26, 0.1, 0.1, 0.22, 'stock');
+      // M249 SAW: boxy receiver, carry handle, bipod, side ammo box.
+      part(group, steel(0x4e524a, 0.38), 0, 0.01, -0.06, 0.11, 0.13, 0.48, 'receiver');
+      part(group, dark, -0.05, 0.11, -0.06, 0.03, 0.03, 0.3, 'carry-handle-post');
+      part(group, dark, 0.05, 0.11, -0.06, 0.03, 0.03, 0.3, 'carry-handle-post');
+      part(group, dark, 0, 0.125, -0.06, 0.13, 0.015, 0.3, 'carry-handle');
+      part(group, polymer(0x3a3d38), 0, -0.01, -0.34, 0.1, 0.08, 0.2, 'heat-shield-handguard');
+      for (let i = 0; i < 3; i++) part(group, dark, 0, -0.055, -0.28 - i * 0.05, 0.08, 0.012, 0.012, 'handguard-slot');
+      tube(group, steel(0x9aa09c, 0.25), 0, 0.04, -0.52, 0.016, 0.2); // barrel
+      tube(group, steel(0x6a706c, 0.3), 0, 0.04, -0.63, 0.019, 0.06); // muzzle brake
+      for (const side of [-1, 1]) {
+        const leg = part(group, dark, side * 0.055, -0.08, -0.42, 0.015, 0.14, 0.02, 'bipod-leg');
+        leg.rotation.z = side * 0.28;
+        part(group, dark, side * 0.055, -0.13, -0.42, 0.015, 0.02, 0.05, 'bipod-foot');
+      }
+      part(group, dark, 0, -0.04, -0.42, 0.12, 0.015, 0.015, 'bipod-crossbar');
+      const gripPart = part(group, gripMat, 0, -0.11, 0.06, 0.07, 0.15, 0.09, 'grip');
+      gripPart.rotation.x = 0.24;
+      part(group, gripMat, 0, -0.1, -0.28, 0.055, 0.14, 0.06, 'front-grip');
+      part(group, dark, 0, -0.08, -0.02, 0.014, 0.05, 0.07, 'trigger-guard');
+      part(group, polymer(0x3a3d38), 0, 0.01, 0.26, 0.1, 0.1, 0.22, 'stock');
+      part(group, gripMat, 0, 0.01, 0.38, 0.11, 0.12, 0.035, 'buttpad');
       slide = new THREE.Group();
-      part(slide, mat(0x44483f), 0, 0.06, -0.08, 0.11, 0.06, 0.5, 'slide-body');
+      part(slide, steel(0x6a706c, 0.34), 0, 0.06, -0.06, 0.11, 0.06, 0.48, 'slide-body');
       group.add(slide);
       mag = new THREE.Group();
-      // Belt box magazine
-      part(mag, mat(0x555544), 0, -0.14, -0.02, 0.14, 0.16, 0.12, 'mag-box');
+      // Ammo box on the right side, with feed tray and cover.
+      part(mag, steel(0x5a5e54, 0.4), 0.13, -0.04, -0.02, 0.13, 0.17, 0.14, 'ammo-box');
+      part(mag, dark, 0.13, 0.055, -0.02, 0.135, 0.02, 0.145, 'ammo-box-lid');
+      part(mag, dark, 0.075, 0.0, -0.02, 0.05, 0.05, 0.09, 'feed-tray');
       group.add(mag);
-      tube(group, dark, 0, 0.04, -0.56, 0.018, 0.16);
       handle = new THREE.Group();
-      part(handle, dark, 0.06, 0.03, -0.12, 0.035, 0.03, 0.1);
+      part(handle, dark, 0.06, 0.04, -0.1, 0.035, 0.03, 0.09, 'charging-handle');
       group.add(handle);
       break;
     }
     case 'marksman': {
-      part(group, mat(0x44483e), 0, 0, -0.1, 0.08, 0.1, 0.5, 'body');
-      const gripPart = part(group, grip, 0, -0.11, 0.08, 0.06, 0.15, 0.08);
-      gripPart.rotation.x = 0.2;
-      part(group, mat(0x44483e), 0, 0.0, 0.28, 0.08, 0.1, 0.24, 'stock');
+      // BAR-12: precision bolt-action — heavy fluted barrel, bolt handle, raised mounts, cheek riser.
+      part(group, steel(0x565a52, 0.34), 0, 0.02, -0.08, 0.08, 0.09, 0.34, 'action');
+      part(group, steel(0x565a52, 0.34), 0, 0.02, 0.14, 0.08, 0.09, 0.08, 'tang');
+      tube(group, steel(0x9aa09c, 0.22), 0, 0.05, -0.42, 0.02, 0.36); // heavy barrel
+      for (const side of [-1, 1]) for (let i = 0; i < 3; i++)
+        part(group, dark, side * 0.021, 0.05, -0.24 - i * 0.11, 0.004, 0.03, 0.05, 'barrel-flute');
+      tube(group, steel(0x6a706c, 0.3), 0, 0.05, -0.63, 0.024, 0.08); // muzzle brake
+      for (const side of [-1, 1]) for (let i = 0; i < 3; i++)
+        part(group, dark, side * 0.025, 0.05, -0.65 + i * 0.02, 0.01, 0.02, 0.01, 'brake-slot');
+      for (const z of [-0.04, -0.17]) { // raised scope mounts
+        part(group, dark, -0.028, 0.115, z, 0.014, 0.05, 0.03, 'scope-ring-post');
+        part(group, dark, 0.028, 0.115, z, 0.014, 0.05, 0.03, 'scope-ring-post');
+      }
+      const gripPart = part(group, wood(), 0, -0.11, 0.08, 0.06, 0.15, 0.08, 'grip');
+      gripPart.rotation.x = 0.22;
+      part(group, wood(), 0, -0.02, 0.28, 0.09, 0.11, 0.26, 'stock');
+      part(group, wood(), 0, 0.055, 0.22, 0.07, 0.03, 0.12, 'cheek-riser');
+      part(group, dark, 0, -0.02, 0.42, 0.095, 0.12, 0.03, 'buttplate');
+      part(group, dark, 0, -0.08, -0.02, 0.014, 0.05, 0.07, 'trigger-guard');
       slide = new THREE.Group();
-      part(slide, mat(0x3a3e36), 0, 0.055, -0.1, 0.09, 0.05, 0.52, 'slide-body');
+      part(slide, steel(0x6a706c, 0.32), 0, 0.02, -0.08, 0.085, 0.08, 0.34, 'slide-body');
       group.add(slide);
       mag = new THREE.Group();
-      part(mag, dark, 0, -0.13, -0.02, 0.05, 0.16, 0.07, 'mag-body');
+      const m = part(mag, dark, 0, -0.13, -0.02, 0.05, 0.16, 0.07, 'mag-body');
+      m.rotation.x = -0.12;
       group.add(mag);
-      tube(group, dark, 0, 0.04, -0.56, 0.014, 0.14);
-      handle = new THREE.Group();
-      part(handle, dark, 0.055, 0.02, -0.14, 0.03, 0.025, 0.09);
+      handle = new THREE.Group(); // bolt handle, charged on reload
+      part(handle, dark, 0.05, 0.055, -0.06, 0.1, 0.015, 0.015, 'bolt-arm');
+      tube(handle, dark, 0.11, 0.055, -0.06, 0.016, 0.035, 'x'); // bolt knob
       group.add(handle);
       break;
     }
     case 'plasma': {
-      const base = mat(0x2a3a3a);
-      part(group, base, 0, 0, -0.08, 0.1, 0.12, 0.4, 'body');
-      const gripPart = part(group, grip, 0, -0.11, 0.06, 0.07, 0.15, 0.09);
+      // XPL-9: polished chrome bodywork, teal energy coils and cell.
+      const energy = new THREE.MeshStandardMaterial({ color: 0x0a2a22, emissive: 0x44ffcc, emissiveIntensity: 1.6 });
+      part(group, chrome(), 0, 0.01, -0.06, 0.1, 0.12, 0.42, 'body');
+      rail(group, chrome(0xdfe7e7, 0.14), 0.075, -0.22, 0.1, 0.09);
+      for (const side of [-1, 1]) for (let i = 0; i < 3; i++)
+        part(group, dark, side * 0.052, 0.0, -0.12 - i * 0.07, 0.004, 0.07, 0.014, 'body-vent');
+      const gripPart = part(group, chrome(0xc9d4d4, 0.2), 0, -0.11, 0.06, 0.07, 0.15, 0.09, 'grip');
       gripPart.rotation.x = 0.22;
-      part(group, base, 0, 0.0, 0.24, 0.1, 0.1, 0.2, 'stock');
+      part(group, dark, 0, -0.08, -0.02, 0.014, 0.05, 0.07, 'trigger-guard');
+      tube(group, chrome(0xdfe7e7, 0.13), 0, 0.05, -0.46, 0.02, 0.24); // chrome barrel
+      for (const z of [-0.42, -0.47, -0.52]) {
+        const coil = tube(group, energy, 0, 0.05, z, 0.033, 0.013);
+        glowParts.push(coil);
+      }
+      tube(group, chrome(0xeef3f3, 0.09), 0, 0.05, -0.57, 0.03, 0.06); // chrome emitter
+      part(group, chrome(), 0, 0.0, 0.24, 0.1, 0.1, 0.2, 'stock');
+      part(group, energy, 0, 0.02, 0.24, 0.102, 0.012, 0.1, 'stock-inlay'); glowParts.push(group.children[group.children.length - 1] as THREE.Mesh);
       slide = new THREE.Group();
-      part(slide, mat(0x36484a), 0, 0.06, -0.08, 0.11, 0.06, 0.44, 'slide-body');
+      part(slide, chrome(0xdfe7e7, 0.13), 0, 0.075, -0.06, 0.11, 0.045, 0.42, 'slide-body');
       group.add(slide);
       mag = new THREE.Group();
-      // Glowing energy cell
-      const cell = part(mag, new THREE.MeshStandardMaterial({ color: 0x0a2a22, emissive: 0x44ffcc, emissiveIntensity: 1.6 }), 0, -0.13, -0.02, 0.08, 0.16, 0.08, 'cell');
+      part(mag, chrome(0xc9d4d4, 0.2), 0, -0.13, -0.02, 0.085, 0.16, 0.085, 'cell-frame');
+      const cell = part(mag, energy, 0, -0.13, -0.02, 0.06, 0.13, 0.06, 'cell');
       glowParts.push(cell);
       group.add(mag);
-      tube(group, new THREE.MeshStandardMaterial({ color: 0x1a2a2a, emissive: 0x33ddbb, emissiveIntensity: 0.9 }), 0, 0.04, -0.46, 0.02, 0.2);
       handle = new THREE.Group();
-      part(handle, mat(0x334444), 0.06, 0.03, -0.1, 0.035, 0.03, 0.09);
+      part(handle, chrome(0xc9d4d4, 0.2), 0.06, 0.03, -0.1, 0.035, 0.03, 0.09, 'charging-handle');
       group.add(handle);
       break;
     }
     case 'knife': {
-      // Blade
-      const blade = part(group, mat(0x9aa3a8, { metalness: 0.9, roughness: 0.3 }), 0, 0, -0.18, 0.015, 0.05, 0.22, 'blade');
+      // Clip-point fighting knife: fuller, brass guard, stacked grip, pommel cap.
+      const blade = part(group, steel(0xb8c2c6, 0.16), 0, 0, -0.18, 0.016, 0.055, 0.24, 'blade');
       blade.rotation.x = -0.1;
-      // Edge highlight
-      part(group, mat(0xd8dde0, { metalness: 0.95, roughness: 0.2 }), 0.012, 0, -0.18, 0.006, 0.045, 0.21);
-      // Guard
-      part(group, mat(0x3a3d38), 0, 0, -0.06, 0.06, 0.015, 0.02);
-      // Handle
+      const clip = part(group, steel(0x9aa3a8, 0.2), 0, 0.032, -0.31, 0.014, 0.04, 0.06, 'clip-point');
+      clip.rotation.x = -0.7;
+      part(group, dark, 0.004, 0.004, -0.18, 0.004, 0.012, 0.2, 'fuller');
+      part(group, steel(0xd8dde0, 0.12), -0.009, 0, -0.18, 0.004, 0.05, 0.21, 'edge');
+      part(group, new THREE.MeshStandardMaterial({ color: 0xaa8146, metalness: 0.85, roughness: 0.3 }), 0, 0, -0.06, 0.07, 0.016, 0.02, 'guard');
       slide = new THREE.Group();
-      const handlePart = part(slide, grip, 0, -0.01, 0.02, 0.035, 0.05, 0.12);
-      handlePart.rotation.x = -0.08;
+      for (let i = 0; i < 3; i++) {
+        const ring = part(slide, gripMat, 0, -0.01 + i * 0.001, -0.03 + i * 0.045, 0.038, 0.052, 0.04, 'grip-ring');
+        ring.rotation.x = -0.08;
+      }
+      part(slide, dark, 0, -0.01, 0.11, 0.04, 0.05, 0.02, 'pommel');
       group.add(slide);
       mag = slide;
       handle = slide;
@@ -226,15 +420,20 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
     }
   }
 
+  // Muzzle: furthest z-axis barrel tube, resolved in group space so barrels
+  // nested inside animated slide groups still register correctly.
   const muzzle = new THREE.Object3D();
-  // Find the furthest barrel tip once, so flash and tracer follow the animated rig.
-  for (const child of group.children) {
-    if (child instanceof THREE.Mesh && child.geometry === G.cyl) {
-      const tip = child.position.z - child.scale.y / 2;
-      if (tip < muzzle.position.z) muzzle.position.copy(child.position).setZ(tip);
-    }
-  }
+  group.updateMatrixWorld(true);
+  let best = Infinity;
+  group.traverse(o => {
+    if (!(o instanceof THREE.Mesh) || !o.userData.barrel) return;
+    const p = group.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
+    const tip = p.z - Math.abs(o.scale.y) / 2;
+    if (tip < best) { best = tip; muzzle.position.copy(p).setZ(tip); }
+  });
+  if (best === Infinity) muzzle.position.set(0, 0, -0.2);
   group.add(muzzle);
+
   const glove = mat(0x242827, { metalness: 0.05 });
   const cuff = mat(0x545843, { metalness: 0.08 });
   const hand = new THREE.Group();
@@ -318,10 +517,6 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
       bezel.position.z=-.0001;
       front.add(bezel,dot);
     }
-  }
-  if (kind === 'pistol') {
-    for (let i = 0; i < 5; i++)
-      part(slide, dark, -0.038, 0.046, 0.012 + i * 0.012, 0.003, 0.035, 0.005);
   }
   return { group, sight, muzzle, slide, mag, handle, glowParts,support,shell };
 }
