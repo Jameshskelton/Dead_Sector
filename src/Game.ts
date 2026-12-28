@@ -2020,9 +2020,9 @@ export class Game {
     });
     if(!this.radioModel){
       this.radioModel=new RadioModel();
-      // Belted on the left hip, hanging at the bottom-left of the frame
-      // so it reads as worn kit rather than a floating panel.
-      this.radioModel.position.set(-0.27,-0.35,-0.44);
+      // Belted on the left hip, pushed low and left so only the top
+      // edge of the housing clips the frame; the antenna stays visible.
+      this.radioModel.position.set(-0.34,-0.45,-0.44);
       this.radioModel.rotation.set(0.1,-0.25,0.15);
       this.player.camera.add(this.radioModel);
       this.weapons.setRadioModel(this.radioModel);
@@ -2088,7 +2088,7 @@ export class Game {
     // support hand grabs it (WeaponSystem parents it under the palm);
     // otherwise it swings up from the left hip to a reach pose.
     if(this.radioModel&&!this.weapons.radioHeld){
-      const target=r.raised?{x:-0.22,y:-0.24,z:-0.36}:{x:-0.27,y:-0.35,z:-0.44};
+      const target=r.raised?{x:-0.22,y:-0.24,z:-0.36}:{x:-0.34,y:-0.45,z:-0.44};
       this.radioModel.position.lerp(new THREE.Vector3(target.x,target.y,target.z),Math.min(1,dt*10));
       this.radioModel.rotation.set(
         THREE.MathUtils.lerp(this.radioModel.rotation.x,r.raised?0.12:0.1,Math.min(1,dt*10)),

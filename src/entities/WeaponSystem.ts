@@ -27,7 +27,9 @@ const inspection:Record<string,number[]>={
 // from the left hip: left of the gun, low and forward of the belt.
 const GRAB_POS = new THREE.Vector3(-0.295, -0.135, -0.21);
 // Camera-space belt pose the radio returns to when the hand releases it.
-const WAIST_POS = new THREE.Vector3(-0.27, -0.35, -0.44);
+// Low enough that only the top edge of the housing clips the frame;
+// the antenna rises ~0.35 m above the housing and stays visible.
+const WAIST_POS = new THREE.Vector3(-0.34, -0.45, -0.44);
 
 export interface HitboxEntry {
   model?: THREE.Object3D;
