@@ -77,76 +77,105 @@ function rivets(parent: THREE.Object3D, material: THREE.Material, y: number, zFr
 }
 
 // --- Procedural hands -------------------------------------------------------
-// Digits are chains of joint groups, each segment extending -Z from its joint
-// and curling by rotation.x (positive curls upward, negative downward).
+// Pass 2: no boxes in the hand itself. Fingers are tapered cylinder segments
+// blended by spherical joints; palms are ellipsoids with thenar/hypothenar
+// mounds; wrists/forearms are continuous tapered cylinders into cuff rings.
+// Digits are chains of joint groups extending -Z; positive rotation.x curls
+// the tip upward, negative curls it downward.
 
+const G_SPHERE = new THREE.SphereGeometry(1, 14, 12);
+
+/** Rounded blob (unit sphere scaled) — the hand's basic organic volume. */
+function blob(parent: THREE.Object3D, material: THREE.Material, x: number, y: number, z: number,
+  sx: number, sy: number, sz: number, name = ''): THREE.Mesh {
+  const m = new THREE.Mesh(G_SPHERE, material);
+  m.position.set(x, y, z);
+  m.scale.set(sx, sy, sz);
+  m.name = name;
+  parent.add(m);
+  return m;
+}
+
+/** Tapered limb segment: cylinder whose +Y (rProx) end faces the joint behind. */
+function limb(parent: THREE.Object3D, material: THREE.Material, x: number, y: number, z: number,
+  rProx: number, rDist: number, len: number, axis: 'x' | 'z' = 'z'): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rProx, rDist, len, 12), material);
+  m.position.set(x, y, z);
+  if (axis === 'z') { m.rotation.x = Math.PI / 2; } else { m.rotation.z = -Math.PI / 2; }
+  parent.add(m);
+  return m;
+}
+
+/** A finger: tapered segments chained at spherical joints, tapering ~12% per segment. */
 function digit(parent: THREE.Object3D, material: THREE.Material, pad: THREE.Material,
-  ox: number, oy: number, oz: number, yaw: number, curls: number[], lens: number[], w: number, h: number): void {
+  ox: number, oy: number, oz: number, yaw: number, curls: number[], lens: number[], baseRadius: number): void {
   let joint = new THREE.Group();
   joint.position.set(ox, oy, oz);
   joint.rotation.y = yaw;
   parent.add(joint);
+  let radius = baseRadius;
   for (let i = 0; i < lens.length; i++) {
-    const mesh = part(joint, material, 0, 0, -lens[i] / 2, w, h, lens[i], `finger-${i}`);
-    if (i === lens.length - 1) part(mesh, pad, 0, 0, -lens[i] / 2 + 0.006, w * 0.92, h * 0.9, 0.008, 'fingertip');
-    if (i < lens.length - 1) {
+    blob(joint, material, 0, 0, 0, radius, radius, radius, i === 0 ? 'knuckle' : 'joint');
+    const endRadius = radius * 0.86;
+    limb(joint, material, 0, 0, -lens[i] / 2, radius, endRadius, lens[i] * 1.15);
+    if (i === lens.length - 1) {
+      const tip = blob(joint, pad, 0, 0, -lens[i], endRadius * 0.95, endRadius * 0.8, endRadius * 1.25, 'fingertip');
+      tip.scale.y *= 0.9;
+    } else {
       const next = new THREE.Group();
       next.position.set(0, 0, -lens[i]);
       next.rotation.x = curls[i] ?? 0;
       joint.add(next);
       joint = next;
     }
+    radius = endRadius * 1.06; // next segment starts just inside the joint sphere
   }
-}
-
-function knuckle(parent: THREE.Object3D, material: THREE.Material, x: number, y: number, z: number): void {
-  part(parent, material, x, y, z, 0.023, 0.012, 0.016, 'knuckle');
 }
 
 /** Right hand wrapped around a grip: palm on +X, four curled fingers, thumb on -X. */
 function buildGripHand(hand: THREE.Group, glove: THREE.Material, pad: THREE.Material, cuff: THREE.Material): void {
-  // Palm, reinforced pad and seam; forearm and cuff run back toward the camera.
-  part(hand, glove, 0.01, 0, 0, 0.085, 0.105, 0.11, 'palm');
-  part(hand, pad, 0.01, -0.01, -0.058, 0.075, 0.085, 0.018, 'palm-pad');
-  part(hand, pad, 0.01, 0.045, 0.01, 0.07, 0.01, 0.09, 'palm-seam');
-  tube(hand, glove, 0.035, -0.03, 0.115, 0.042, 0.15);
-  part(hand, cuff, 0.04, -0.035, 0.175, 0.105, 0.1, 0.09, 'cuff').rotation.x = 0.3;
-  // Four fingers curling down around the front of the grip, fanned slightly.
+  // Organic palm: main ellipsoid plus thenar (thumb) and hypothenar (pinky) mounds,
+  // a wrist blob blending into a tapered forearm that runs into the cuff ring.
+  blob(hand, glove, 0.01, 0, 0, 0.045, 0.055, 0.06, 'palm');
+  blob(hand, glove, -0.035, -0.012, -0.02, 0.03, 0.042, 0.048, 'thenar');
+  blob(hand, glove, 0.05, -0.01, -0.01, 0.028, 0.045, 0.05, 'hypothenar');
+  blob(hand, pad, 0.01, -0.012, -0.052, 0.038, 0.042, 0.014, 'palm-pad');
+  blob(hand, glove, 0.03, -0.02, 0.05, 0.045, 0.048, 0.045, 'wrist');
+  limb(hand, glove, 0.035, -0.028, 0.12, 0.042, 0.05, 0.15);
+  limb(hand, cuff, 0.038, -0.032, 0.19, 0.053, 0.056, 0.07);
+  part(hand, cuff, 0.038, -0.032, 0.16, 0.11, 0.012, 0.02, 'cuff-strap');
+  // Fingers start embedded in the palm's front edge and curl down around the grip.
   const fingers: Array<[number, number[], number[], number, number]> = [
-    [-0.028, [-0.5, -0.65, -0.5], [0.045, 0.035, 0.026], 0.1, 0.022],
-    [-0.009, [-0.55, -0.7, -0.55], [0.048, 0.038, 0.028], 0.03, 0.023],
-    [0.01, [-0.55, -0.7, -0.55], [0.045, 0.035, 0.026], -0.04, 0.022],
-    [0.028, [-0.45, -0.6, -0.45], [0.038, 0.028, 0.02], -0.12, 0.02],
+    [-0.028, [-0.45, -0.75, -0.55], [0.048, 0.037, 0.027], 0.1, 0.0115],
+    [-0.009, [-0.5, -0.8, -0.6], [0.05, 0.04, 0.029], 0.03, 0.0125],
+    [0.01, [-0.5, -0.8, -0.6], [0.047, 0.037, 0.027], -0.04, 0.012],
+    [0.028, [-0.42, -0.7, -0.5], [0.04, 0.03, 0.021], -0.12, 0.0105],
   ];
-  for (const [x, curls, lens, yaw, w] of fingers) {
-    knuckle(hand, pad, x, 0.04, -0.052);
-    digit(hand, glove, pad, x, 0.028, -0.055, yaw, curls, lens, w, 0.024);
-  }
-  // Thumb rests across the front-left of the grip.
-  knuckle(hand, pad, -0.042, -0.005, -0.03);
-  digit(hand, glove, pad, -0.042, -0.01, -0.032, 1.15, [-0.35, -0.55], [0.042, 0.035], 0.026, 0.028);
+  for (const [x, curls, lens, yaw, r] of fingers)
+    digit(hand, glove, pad, x, 0.022, -0.045, yaw, curls, lens, r);
+  // Thumb across the front-left of the grip, emerging from the thenar mound.
+  digit(hand, glove, pad, -0.04, -0.015, -0.03, 1.15, [-0.35, -0.55], [0.045, 0.037], 0.0135);
 }
 
 /** Left support hand under a foregrip: palm below, fingers curling up over the front. */
 function buildSupportHand(support: THREE.Group, glove: THREE.Material, pad: THREE.Material, cuff: THREE.Material): void {
-  part(support, glove, -0.01, -0.03, 0, 0.09, 0.07, 0.12, 'palm');
-  part(support, pad, -0.01, -0.068, 0, 0.075, 0.012, 0.1, 'palm-pad');
-  part(support, pad, -0.01, -0.03, 0.062, 0.08, 0.05, 0.012, 'heel');
-  tube(support, glove, -0.12, -0.05, 0.03, 0.042, 0.18, 'x');
-  part(support, cuff, -0.22, -0.05, 0.03, 0.09, 0.11, 0.13, 'cuff').rotation.set(0.3, 0, -0.4);
+  blob(support, glove, -0.01, -0.03, 0, 0.048, 0.038, 0.065, 'palm');
+  blob(support, glove, -0.01, -0.032, 0.06, 0.042, 0.032, 0.03, 'heel');
+  blob(support, pad, -0.01, -0.066, 0, 0.04, 0.012, 0.055, 'palm-pad');
+  blob(support, glove, -0.06, -0.038, 0.02, 0.05, 0.045, 0.05, 'wrist');
+  limb(support, glove, -0.13, -0.045, 0.02, 0.042, 0.05, 0.17, 'x');
+  limb(support, cuff, -0.225, -0.05, 0.02, 0.053, 0.056, 0.08, 'x');
+  part(support, cuff, -0.19, -0.05, 0.02, 0.02, 0.11, 0.11, 'cuff-strap');
   const fingers: Array<[number, number[], number[], number, number]> = [
-    [-0.03, [0.55, 0.65, 0.5], [0.045, 0.035, 0.026], 0.1, 0.022],
-    [-0.01, [0.6, 0.7, 0.55], [0.048, 0.038, 0.028], 0.03, 0.023],
-    [0.01, [0.6, 0.7, 0.55], [0.045, 0.035, 0.026], -0.04, 0.022],
-    [0.03, [0.5, 0.6, 0.45], [0.038, 0.028, 0.02], -0.12, 0.02],
+    [-0.03, [0.5, 0.7, 0.55], [0.048, 0.037, 0.027], 0.1, 0.0115],
+    [-0.01, [0.55, 0.78, 0.6], [0.05, 0.04, 0.029], 0.03, 0.0125],
+    [0.01, [0.55, 0.78, 0.6], [0.047, 0.037, 0.027], -0.04, 0.012],
+    [0.03, [0.48, 0.68, 0.5], [0.04, 0.03, 0.021], -0.12, 0.0105],
   ];
-  for (const [x, curls, lens, yaw, w] of fingers) {
-    knuckle(support, pad, x, -0.005, -0.058);
-    digit(support, glove, pad, x, -0.015, -0.06, yaw, curls, lens, w, 0.024);
-  }
+  for (const [x, curls, lens, yaw, r] of fingers)
+    digit(support, glove, pad, x, -0.018, -0.05, yaw, curls, lens, r);
   // Thumb tucked along the right side of the foregrip.
-  knuckle(support, pad, 0.045, -0.02, -0.03);
-  digit(support, glove, pad, 0.045, -0.025, -0.032, -1.05, [0.35, 0.5], [0.04, 0.032], 0.026, 0.028);
+  digit(support, glove, pad, 0.045, -0.028, -0.03, -1.05, [0.35, 0.5], [0.042, 0.034], 0.0135);
 }
 
 /**
@@ -511,7 +540,7 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
   const glovePad = mat(0x373e39, { metalness: 0.05, roughness: 0.78 });
   const cuff = mat(0x545843, { metalness: 0.08 });
   const hand = new THREE.Group();
-  hand.position.set(0.015, kind === 'knife' ? -0.015 : -0.083, 0.065);
+  hand.position.set(0.015, kind === 'knife' ? -0.015 : -0.095, 0.06);
   buildGripHand(hand, glove, glovePad, cuff);
   if(held)group.add(hand);
   let support:THREE.Group|undefined,shell:THREE.Mesh|undefined;

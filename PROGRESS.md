@@ -10,7 +10,7 @@ Dead Sector is a complete, playable browser FPS (Three.js + TypeScript + Vite, ~
 
 ## Unreleased change — realistic player hands (verified, not yet committed)
 
-Grip and support hands in `src/entities/WeaponModels.ts` rebuilt from single boxes into chained-joint hands: palm with reinforced pad/seam, four 3-segment curled fingers with knuckles and fingertip pads, 2-segment thumb, wrist/forearm and cuff. Grip hand curls fingers down around the grip; support hand curls fingers up over the foregrip. Group positions, support rest/lerp behavior, and the shotgun shell insert are unchanged. Verified: `npm test` 209/209 (incl. new `tests/unit/hands.test.ts`), `npm run build` clean. Visual inspection not performed — this session cannot view screenshot images; a real-GPU look is still pending.
+Grip and support hands in `src/entities/WeaponModels.ts` rebuilt from single boxes into chained-joint hands. Pass 2 (after feedback that pass 1 was blocky/disembodied): no boxes in the hand itself — fingers are tapered cylinder segments blended by spherical joints, palms are ellipsoids with thenar/hypothenar mounds and palm pad, wrists/forearms are continuous tapered cylinders into cuff rings, finger bases are embedded in the palm, and the grip hand is lowered to wrap the grip. Group positions, support rest/lerp behavior, and the shotgun shell insert are unchanged. Verified: `npm test` 209/209 (incl. `tests/unit/hands.test.ts`), `npm run build` clean. Visual inspection not performed — this session cannot view screenshot images; a real-GPU look is still pending.
 
 ## Verified 2026-12-27 (this session, fresh `npm ci`)
 

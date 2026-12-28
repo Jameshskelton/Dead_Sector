@@ -8,15 +8,15 @@ function countByName(root: THREE.Object3D, name: string): number {
   return n;
 }
 
-it('grip hand has 4 three-segment fingers + 2-segment thumb', () => {
+it('grip hand has 4 three-segment fingers + 2-segment thumb, with spherical joints', () => {
   const rig = buildWeaponModel('rifle');
   const hand = rig.group.children.find(c => c.children.some(g => g.name === 'palm'))!;
-  expect(countByName(hand, 'finger-0')).toBe(5); // 4 fingers + thumb
-  expect(countByName(hand, 'finger-1')).toBe(5);
-  expect(countByName(hand, 'finger-2')).toBe(4); // fingers only
+  expect(countByName(hand, 'knuckle')).toBe(5); // one base joint per digit
+  expect(countByName(hand, 'joint')).toBe(9); // 2 per finger + 1 thumb joint
   expect(countByName(hand, 'fingertip')).toBe(5);
-  expect(countByName(hand, 'knuckle')).toBe(5);
   expect(countByName(hand, 'palm')).toBe(1);
+  expect(countByName(hand, 'thenar')).toBe(1);
+  expect(countByName(hand, 'hypothenar')).toBe(1);
 });
 
 it('support hand is articulated and shotgun shell is preserved', () => {
@@ -24,7 +24,7 @@ it('support hand is articulated and shotgun shell is preserved', () => {
   expect(rig.support).toBeDefined();
   expect(rig.shell).toBeDefined();
   expect(rig.shell!.visible).toBe(false);
-  expect(countByName(rig.support!, 'finger-2')).toBe(4);
+  expect(countByName(rig.support!, 'joint')).toBe(9);
   expect(countByName(rig.support!, 'fingertip')).toBe(5);
   expect(rig.support!.userData.rest).toBeDefined();
 });
