@@ -21,6 +21,7 @@ export interface MonitorBankConfig {
 }
 
 export interface MonitorBankState {
+  haunted?:boolean;
   active: boolean;
   powered: boolean;
   blackout: number;
@@ -118,6 +119,7 @@ export class MonitorBank extends THREE.Group {
   private osdClock=0;
   private liveRate=10;
   private renderReady=false;
+  private watched=0;
   private screenVisible=false;
   private state:MonitorBankState = {
     active:false,powered:false,blackout:0,emergency:0,wave:1,enemies:0,elapsed:0,reducedFlashes:false,
@@ -319,6 +321,10 @@ export class MonitorBank extends THREE.Group {
 
   /** Schedule and animate the console. Returns true when a live frame is due. */
   update(dt:number,state:MonitorBankState,camera:THREE.Camera): boolean {
+    if(state.wave!==this.state.wave||state.elapsed<this.state.elapsed)this.watched=0;
+    const watching=state.haunted&&state.powered&&this.screenVisible&&state.blackout<.8;
+    if(state.active&&watching)this.watched+=dt;
+    if(state.active&&!watching)this.watched=this.watched>=3?6:0;
     this.state=state;
     this.powerLevel=THREE.MathUtils.damp(this.powerLevel,state.powered?1:.5,4,dt);
     const activePower=state.powered||state.emergency>.12;
@@ -483,6 +489,20 @@ export class MonitorBank extends THREE.Group {
     const aux=!on&&this.state.emergency>.12;
     const live=on||aux;
     const ink=on?'#f0c88b':'#ff6748';
+    const archive=on&&this.state.haunted&&this.watched>=3&&this.watched<5.4;
+    if(archive){
+      const x=81+this.feedIndex*19;
+      ctx.fillStyle='rgba(9,13,12,.91)';
+      ctx.beginPath();
+      ctx.ellipse(x,68,22,34,-.21,0,Math.PI*2);
+      ctx.fill();
+      ctx.fillRect(x-12,89,24,28);
+      ctx.beginPath();
+      ctx.ellipse(x,142,65,40,0,0,Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle='#b3a588';
+      ctx.fillRect(x-10,66,3,2);ctx.fillRect(x+6,63,3,2);
+    }
     // Dark scan bands and an edge vignette. Flat strips avoid a canvas-gradient
     // dependency and keep the screen readable at the low internal render scale.
     ctx.fillStyle='rgba(0,0,0,.22)';
@@ -494,9 +514,9 @@ export class MonitorBank extends THREE.Group {
     ctx.font='bold 10px monospace';ctx.fillStyle=ink;
     ctx.fillText(live?'● REC':'● NO SIGNAL',9,13);
     ctx.textAlign='center';
-    ctx.fillText(this.feeds[this.feedIndex].label,128,13);
+    ctx.fillText(archive?'ARCHIVE':this.feeds[this.feedIndex].label,128,13);
     ctx.textAlign='right';
-    ctx.fillText(clockAt(this.config.startTime,this.state.elapsed),247,13);
+    ctx.fillText(archive?'18:42:00':clockAt(this.config.startTime,this.state.elapsed),247,13);
     ctx.font='9px monospace';ctx.fillStyle=live?'#b8d8ca':'#e08967';
     ctx.textAlign='left';ctx.fillText(this.config.room,9,136);
     ctx.textAlign='right';ctx.fillText(live?(on?'CH 03 / AUX':'AUX FEED'):'SIGNAL LOST / AUX',247,136);

@@ -78,6 +78,7 @@ export interface Zombie {
   marks:THREE.Mesh[];
   deathTime: number;
   fallLimit?: number;
+  stumble?:number;
   killByHeadshot: boolean;
   killByMelee: boolean;
   groanTimer: number;
@@ -245,6 +246,7 @@ export class ZombieSystem {
     for(const mark of z.marks)mark.removeFromParent();
     z.marks.length=0;
     z.deathTime = 0;
+    z.stumble=0;
     z.killByHeadshot = false;
     z.killByMelee = false;
     z.groanTimer = 1 + this.random() * 4;
@@ -282,6 +284,31 @@ export class ZombieSystem {
     zb.basePace = speedScale;
     if (def.isBoss) this.fight.start(zb,spec);
     return zb;
+  }
+
+  // Substitute a queued shambler for a recently fallen, intact body.
+  reanimate(p:THREE.Vector3,nav:NavigationGrid,world:CollisionWorld,hp:number,speed:number){
+    for(const z of this.zombies){
+      if(!z.active||z.state!=='dying'||z.def.id!=='shambler'||z.killByHeadshot||
+         !z.trauma.canGrab||z.trauma.jaw||!z.parts.head.visible||
+         !z.parts.armL.visible||!z.parts.armR.visible||!z.parts.legL.visible||!z.parts.legR.visible||
+         z.deathTime<1||z.deathTime>=4)continue;
+      const {x,y,z:depth}=z.pos,rotation=z.parts.root.rotation;
+      const distance=Math.hypot(x-p.x,depth-p.z);
+      if(distance<6||distance>18||Math.abs(y-floorAt(p.x,p.z))>1||Math.abs(rotation.x)<1.35||
+         !(nav.dist[nav.cellIndex(x,depth)]<65535)||
+         !world.clearSegment(p.x,p.y,p.z,x-p.x,y+.4-p.y,depth-p.z))continue;
+      const yaw=rotation.y+(rotation.x>0?Math.PI:0);
+      this.reconfigure(z,z.def,x,depth);
+      z.pos.y=y;
+      z.hp=z.maxHp=Math.round(z.def.hp*hp);
+      z.basePace=speed;
+      this.layDormant(z,yaw);
+      z.mind.remember(p.x,p.z,8);
+      this.wake(z);
+      return true;
+    }
+    return false;
   }
 
   hideCrawler(z:Zombie,yaw:number){
@@ -388,7 +415,12 @@ export class ZombieSystem {
     const blastLeg=dx*Math.cos(z.yaw)-dz*Math.sin(z.yaw)>0?'legL':'legR';
     const limb=part?.limb ?? (shot?.blast && !z.def.isBoss ? blastLeg : undefined);
     const impact=Math.min(.45,.09+dmg/300)*(1-z.def.staggerResist);
-    trauma.recoil(z.yaw,dx,dz,impact);
+    // Separate visual impulse from the gameplay stagger and damage rolls.
+    const weight=shot?.cut==='thrust'?1.45:shot?.weapon==='shotgun'?1.25:
+      shot?.weapon==='hammer'||shot?.weapon==='marksman'?1.38:
+      shot?.weapon==='mp5'||shot?.weapon==='viper'?.73:1;
+    trauma.recoil(z.yaw,dx,dz,Math.min(.58,impact*weight+(shot?.weapon==='shotgun'?trauma.reaction*.45:0)));
+    if(shot?.cut==='slash')trauma.lateral=.92;
     if(shot?.surface?.userData.jaw && !z.def.isBoss)trauma.jaw=true;
     const broken=limb && trauma.injure(limb,dmg*(part?.joint?1.45:1),z.maxHp);
     // Limb trauma and fatal damage have separate thresholds. A disabling
@@ -399,8 +431,8 @@ export class ZombieSystem {
         this.debris.release(z.parts.head,shot.dir);
       }else if(limb && (broken || (z.hp<=0 && dmg>=45)) && z.parts[limb].visible){
         this.debris.release(z.parts[limb],shot.dir);
-      }else if(shot.point && z.hp>0){
-        wound(limb?z.parts[limb]:isHead?z.parts.head:z.parts.torso,shot.point,z.marks);
+      }else if(shot.point && (z.hp>0||shot.cut)){
+        wound(limb?z.parts[limb]:isHead?z.parts.head:z.parts.torso,shot.point,z.marks,shot.cut);
       }
     }
     if(z.hp>0 && !z.def.isBoss){
@@ -537,7 +569,7 @@ export class ZombieSystem {
     this.sepGrid.clear();
     let used=0;
     for(const z of this.zombies){
-      if(!z.active || z.state==='dying') continue;
+      if(!z.active)continue;
       const key=Math.floor(z.pos.x/SEP_CELL)+1024*Math.floor(z.pos.z/SEP_CELL);
       let bucket=this.sepGrid.get(key);
       if(!bucket){
@@ -630,6 +662,7 @@ export class ZombieSystem {
     const { playerX, playerZ, nav, collision, barricadeBoxes } = ctx;
     const m=z.mind,tactics=z.tactics;
     tactics.cooldown-=dt;
+    z.stumble=Math.max(0,(z.stumble??0)-dt);
     tactics.nextScan-=dt;
     const injury=z.trauma;
     const crawling=z.def.isCrawler||injury.down;
@@ -992,7 +1025,14 @@ export class ZombieSystem {
         const arr = this.sepGrid.get(cx+ox+1024*(cz+oz));
         if (!arr) continue;
         for (const other of arr) {
-          if (other===z || !other.active || other.state==='dying') continue;
+          if(other===z||!other.active)continue;
+          if(other.state==='dying'){
+            // Non-blocking trip. Only settled bodies interrupt a stride.
+            if(!crawling&&!z.def.isBoss&&!z.stumble&&desired>0&&other.deathTime>.78&&other.deathTime<4&&
+              other.pos.distanceToSquared(z.pos)<.59&&this.clearPath(z,other.pos.x-z.pos.x,other.pos.z-z.pos.z,0,collision))
+              z.stumble=1.6;
+            continue;
+          }
           const sx = z.pos.x - other.pos.x;
           const sz = z.pos.z - other.pos.z;
           const d2 = sx * sx + sz * sz;
@@ -1012,7 +1052,8 @@ export class ZombieSystem {
     moveZ += sepZ * 1.0;
 
     const mlen = Math.hypot(moveX, moveZ);
-    const speed = z.def.speed * injury.pace * (z.def.isBoss && this.fight.status?.phase===3 ? 1.65 : 1) * z.basePace * z.speedMod * (z.def.isCrawler ? 1.15 : 1);
+    const trip=Math.sin(Math.PI*THREE.MathUtils.clamp((1.6-z.stumble)/.41,0,1));
+    const speed = (1-.48*trip)*z.def.speed * injury.pace * (z.def.isBoss && this.fight.status?.phase===3 ? 1.65 : 1) * z.basePace * z.speedMod * (z.def.isCrawler ? 1.15 : 1);
     if (mlen > 0.001) {
       const vx = (moveX / mlen) * speed;
       const vz = (moveZ / mlen) * speed;
@@ -1089,6 +1130,12 @@ export class ZombieSystem {
     const animActive = z.pos.distanceTo(TMP.set(ctx.playerX, 0, ctx.playerZ)) < this.animDistance;
     const stride=Math.hypot(z.pos.x-z.prevPos.x,z.pos.z-z.prevPos.z);
     this.animateWalk(z,dt,animActive && dt>0 ? Math.min(speed,stride/dt) : 0);
+    if(trip>1e-5){
+      z.parts.root.rotation.x+=trip*.33;
+      z.parts.root.position.y-=trip*.12;
+      z.parts.legL.rotation.x+=trip*.56;
+      z.parts.armR.rotation.z+=trip*.73;
+    }
     this.updateHitbox(z);
   }
 

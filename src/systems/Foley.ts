@@ -193,6 +193,28 @@ export function renderCue(id:string,variant=0){
       for(let i=1;i<=6;i++)burst(i*.085,.24,2650,.21/i);
       break;
     case 'thunder':burst(0,.4,1530,.24);burst(.065,2.75,310,.91);burst(.47,2.29,174,1.08);break;
+    case 'gasp':{
+      for(const [at,d,rate,volume] of [[0,.44,.53,.26],[.53,.67,.27,.39]]){
+        let air=0,chest=0;
+        layer(at,d,(_,u)=>{
+          air+=rate*(noise()-air);
+          chest+=.045*(air-chest);
+          return (air-chest)*volume*sin(Math.PI*u)*(1+.21*sin(u*31));
+        });
+      }
+      break;
+    }
+    case 'far_rifle':
+      for(const t of [0,.18,.77]){
+        burst(t,.09,2300,.64);tone(t,.24,145,51,.48);
+        for(const delay of [.12,.27,.49])burst(t+delay,.52,630,.27);
+      }
+      break;
+    case 'door_pound':
+      for(const t of [0,.29,.83]){
+        tone(t,.35,144,58,.56);burst(t,.17,970,.54);metal(t+.04,373,.21);
+      }
+      break;
     case 'heartbeat':tone(0,.147,96,46,.33);tone(.17,.183,79,39,.225);break;
     case 'door_unlock':latch(0,.27);burst(.083,.86,670,.41);metal(.58,268,.29);break;
     case 'barricade_break':for(let i=0;i<5;i++){burst(.056*i,.147,3100,.32);tone(.056*i,.178,384-i*40,83,.16);}break;

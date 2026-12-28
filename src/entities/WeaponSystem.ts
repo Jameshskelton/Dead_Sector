@@ -1,3 +1,4 @@
+import {ContactStains} from './ContactStains';
 import {poseReload} from './ReloadPose';
 import { handling } from './Handling';
 import {continuation,rangeFactor} from '../combat/Ballistics';
@@ -9,6 +10,17 @@ import type { CollisionWorld, AABB } from '../world/Collision';
 import type { Player } from './Player';
 import { WEAPONS, reforgeStats, type WeaponDef } from './weapons';
 import { buildWeaponModel, applyReforgeGlow, type WeaponRig } from './WeaponModels';
+
+// Lateral travel, lift, depth, yaw and roll. Keep long stocks behind
+// the shoulder while presenting the weapon's distinctive working side.
+const inspection:Record<string,number[]>={
+  m9:[.115,.066,.073,.78,-.61],hammer:[.125,.074,.099,.68,-.8],
+  mp5:[.143,.054,.111,.72,-.51],viper:[.101,.058,.09,.83,-.69],
+  m4:[.139,.061,.115,.64,-.57],ak47:[.124,.063,.124,.57,-.83],
+  shotgun:[.143,.059,.11,.67,-.44],lmg:[.152,.035,.16,-.37,.64],
+  marksman:[.11,.048,.15,.48,-.62],plasma:[.146,.042,.13,.65,-.7],
+  knife:[.135,.063,.08,.79,-.68]
+};
 
 export interface HitboxEntry {
   model?: THREE.Object3D;
@@ -41,6 +53,8 @@ export interface Shot {
   round?:{hit:boolean};
   point?:THREE.Vector3;
   blast?:boolean;
+  weapon?:string;
+  cut?:'slash'|'thrust';
   surface?:THREE.Object3D;
   branch?: Branch;
   low: boolean;
@@ -134,6 +148,13 @@ export class WeaponSystem {
   private rigs = new Map<string, WeaponRig>();
   private owned: OwnedWeapon[] = [];
   private currentIndex = 0;
+  private stains=new ContactStains();
+  private strainClock=0;
+  clearStains(){this.stains.clear();}
+  splash(id:string){
+    const rig=this.rigs.get(id);
+    if(rig)this.stains.splash(rig);
+  }
   private fireTimer = 0;
   private round={hit:false};
   private reloadTimer = 0;
@@ -211,6 +232,8 @@ export class WeaponSystem {
       { def: WEAPONS.knife, mag: 0, reserve: 0, tier: 0 },
     ];
     this.currentIndex = 0;
+    this.strainClock=0;
+    this.clearStains();
     this.fireTimer = 0;
     this.reloadTimer = 0;
     this.switchTimer = 0;
@@ -243,6 +266,7 @@ export class WeaponSystem {
     }
 
     const gun=this.current!;
+    this.stains.equip(rig);
     applyReforgeGlow(rig,gun.tier,gun.branch && branchColor(gun.branch));
     rig.group.position.set(0.16, -0.19, -0.32);
     rig.group.rotation.set(0, 0, 0);
@@ -553,7 +577,7 @@ export class WeaponSystem {
     if (bestHit && bestT < maxDist) {
       const damage = w.def.damage * dmgMult * rangeFactor(w.def.model,travel+bestT) * (bestHit.isHead ? w.def.headshotMult : 1);
       this.events.onHit(bestHit.id, damage, bestHit.isHead, end,
-        {round:this.round,point:end,surface:bestHit.surface,branch:w.branch,low:w.mag < this.scaledMagSize(w)/4,dir});
+        {weapon:w.def.id,round:this.round,point:end,surface:bestHit.surface,branch:w.branch,low:w.mag < this.scaledMagSize(w)/4,dir});
     } else {
       if(!wallHit.normal)return;
       const normal=wallHit.normal;
@@ -592,7 +616,7 @@ export class WeaponSystem {
       proj.vel.copy(dir).multiplyScalar(w.def.projectileSpeed!);
       proj.life = 3;
       proj.impact = {
-        shot:{round:{hit:false},branch:w.branch,low:w.mag < this.scaledMagSize(w)/4,dir},
+        shot:{weapon:w.def.id,round:{hit:false},branch:w.branch,low:w.mag < this.scaledMagSize(w)/4,dir},
         damage:w.def.damage*(reforgeStats(w.tier)?.damageMult ?? 1)*this.damageMult,
         head:w.def.headshotMult,
       };
@@ -672,7 +696,7 @@ export class WeaponSystem {
       const hit=firstImpact(origin,sweep,limit,hitboxes);
       if(!hit)continue;
       const point=origin.clone().addScaledVector(sweep,hit.distance);
-      this.events.onMeleeHit(hit.id,damage,{point,surface:hit.surface,low:false,dir:sweep});
+      this.events.onMeleeHit(hit.id,damage,{weapon:w.def.id,cut:knife?(this.heavy?'thrust':'slash'):undefined,point,surface:hit.surface,low:false,dir:sweep});
       return;
     }
     if (obstruction.id) this.events.onCoverHit?.(obstruction.id,damage);
@@ -771,20 +795,28 @@ export class WeaponSystem {
     this.lowered=THREE.MathUtils.damp(this.lowered,sprint?1:near*.84,1.9/profile.raise,dt);
     const lower=this.lowered*(1-this.adsT)*motion;
     const check=Math.sin(this.inspect/1.55*Math.PI)*motion;
-    pos.x-=check*.135+lower*.045;
-    pos.y+=check*.063-lower*.066;
-    pos.z+=lower*.082-check*.08;
+    const [across,lift,depth,yaw,roll]=inspection[w.def.id]??inspection.m4;
+    const turn=Math.sin(this.inspect/1.55*Math.PI*2)*check;
+    pos.x-=check*across+lower*.045;
+    pos.y+=check*lift-lower*.066;
+    pos.z+=lower*.082-check*depth;
     pos.x+=Math.cos(this.stride*.5)*.023*lower;
     pos.x -= tilt * 0.055 + slash * 0.24;
     pos.y += tilt * 0.092 + slash * 0.09;
     pos.z -= tilt * 0.116 + slash * 0.14;
+    // Hand tremor never affects the camera, sight axis or shot direction.
+    this.strainClock+=dt;
+    const strain=player.reducedMotion?0:(1-smooth(player.health,10,32))*sway;
+    pos.x+=strain*.0026*Math.sin(this.strainClock*37);
+    pos.y+=strain*(.003*Math.sin(this.strainClock*5)+.0016*Math.cos(this.strainClock*51));
     rig.group.position.copy(pos);
     rig.group.rotation.set(
       check*.19-lower*.51+(kick * .19 + this.swayY * .5)*sway + tilt * 0.23 + seat*.045,
-      check*.79+lower*.57-this.swayX * 0.6*sway + tilt * 0.36 + slash * 0.8,
-      -check*.68+lower*.31+this.swayX * 0.3*sway - tilt * 0.83 - slash * 1.1,
+      check*yaw+turn*.12+lower*.57-this.swayX * 0.6*sway + tilt * 0.36 + slash * 0.8,
+      check*roll+turn*.26+lower*.31+this.swayX * 0.3*sway - tilt * 0.83 - slash * 1.1,
     );
 
+    rig.group.rotation.z+=strain*.011*Math.sin(this.strainClock*29);
     if(knife){
       const t=1-Math.max(0,this.meleeTimer)/this.swingDuration;
       poseKnife(rig.group,t,this.heavy,motion,check);

@@ -342,10 +342,13 @@ export function poseCorpse(parts:PartRefs,kind:string,phase:number,speed:number)
 
 // Reuse the horde detail geometry and material. Marks follow a joint and
 // never add a second hit surface. Only the four newest impacts are kept.
-export function wound(joint:T.Object3D,point:T.Vector3,marks:T.Mesh[]){
+export function wound(joint:T.Object3D,point:T.Vector3,marks:T.Mesh[],cut?:'slash'|'thrust'){
   const mark=marks.length===4?marks.shift()!:new T.Mesh(shard,material(scab,false));
   mark.userData.ignoreShots=true;
-  mark.scale.set(.079,.097,.074);
+  mark.rotation.set(0,0,cut==='slash'?-.55:0);
+  if(cut==='slash')mark.scale.set(.194,.032,.05);
+  else if(cut==='thrust')mark.scale.set(.042,.104,.054);
+  else mark.scale.set(.079,.097,.074);
   joint.add(mark);
   joint.worldToLocal(mark.position.copy(point));
   marks.push(mark);

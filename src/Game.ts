@@ -37,6 +37,7 @@ import type { Shot } from './entities/WeaponSystem';
 import { briefing, type Situation } from './systems/Director';
 import { PowerGrid, hospital as outpostMed, generator as outpostGenerator } from './systems/PowerGrid';
 import { FieldMap } from './ui/FieldMap';
+import { Haunting } from './systems/Haunting';
 import { floorAt } from './world/Elevation';
 import {traitFor} from './ai/Traits';
 import {coverSite,dormantSite} from './world/DormantSite';
@@ -185,6 +186,7 @@ export class Game {
   private canvas: HTMLCanvasElement;
   private builtMap: BuiltMap | null = null;
   private sporeTint=new THREE.Color(0x626941);
+  private haunting=new Haunting();
   private dread=new Dread(0);
   private routeFire=new RouteFire();
   private lastIncident?:Threat;
@@ -361,7 +363,7 @@ export class Game {
     this.renderer.toneMappingExposure = 1;
 
     this.scene = new THREE.Scene();
-    this.scene.add(this.contacts,this.markers,this.defenses,this.horde,this.titleShot,this.air);
+    this.scene.add(this.haunting,this.contacts,this.markers,this.defenses,this.horde,this.titleShot,this.air);
     this.hud = new HUD();
     this.collision = new CollisionWorld();
     this.scene.add(this.routeFire);this.collision.addDynamic(this.routeFire.box);
@@ -707,6 +709,7 @@ export class Game {
     this.player.reducedMotion=reducedMotion;
     this.particles.reducedFlashes=reducedFlashes;
     this.zombies.dismemberment=this.settings.dismemberment;
+    if(!this.settings.dismemberment)this.weapons.clearStains();
     document.body.classList.toggle('grain',filmGrain);
     document.body.classList.toggle('steady',reducedMotion);
     document.body.classList.toggle('dim-flashes',reducedFlashes);
@@ -824,6 +827,7 @@ export class Game {
     this.zombies.perception=this.session.rules.perception;
     if (this.session.modifiers.includes('realism')) this.missionHud.style.display='none'; else this.missionHud.style.display='';
     this.dread=new Dread(seed);
+    this.haunting.reset();
     this.displayIncident();
     this.region=new Region(this.ward);
     this.dispatchReport='';
@@ -1304,6 +1308,7 @@ export class Game {
     );
     this.emergency.update(this.phase==='menu'?dt:activeDt,emergency,this.settings.reducedFlashes);
     this.monitorLive=this.monitors.update(activeDt,{
+      haunted:this.haunting.allowed&&this.waveActive,
       active:this.phase==='playing'&&(!this.ward||(this.grid.online&&this.operation!.step>=2)),
       powered:this.grid.online&&(!this.ward||(this.operation?.step??0)>=2),
       blackout,
@@ -1687,6 +1692,18 @@ export class Game {
       }
       this.displayIncident();
     }
+    const quiet=this.waveActive&&this.wave>=3&&!protectedArea&&!beat&&!this.dread.events.current&&
+      this.dread.hush<=0&&this.dread.stress<.58&&!this.transmission.figure.root.visible&&
+      this.transmission.dim<=0&&p.health>=40&&!hazard&&!this.migration;
+    this.haunting.update(dt,p.camera,this.collision,this.barricadeBoxes,quiet,()=>{
+      for(const {unlocked,def:{x,z}} of this.doors.values()){
+        if(!unlocked&&Math.hypot(x-p.x,z-p.z)<13&&this.zombies.nearby(x,z,4))
+          return new THREE.Vector3(x,floorAt(x,z)+1.3,z);
+      }
+    },(cue,pos)=>{
+      this.audio.play(cue,{ambient:true,pos,volume:cue==='footstep'?.65:.9});
+      if(this.settings.captions)this.caption(cue==='footstep'?'FOOTSTEPS':cue==='door_pound'?'POUNDING':'DISTANT FIRE',pos,1);
+    });
     this.report.stress=Math.max(this.report.stress,this.dread.stress);
     this.director.stress=this.dread.stress;
     this.director.hush=this.dread.hush>0;
@@ -1874,6 +1891,7 @@ export class Game {
   private startWave(): void {
     this.resupplies=0;
     this.session.beginWave(this.situation());
+    this.haunting.begin(this.runSeed,this.operation&&!this.session.boss?this.wave:0);
     if(this.wave===1||chapter(this.wave)!==chapter(this.wave-1))this.stocks={};
     if(this.operation&&this.wave>=3&&this.wave!==26&&!this.session.boss&&this.cache<0&&
        (this.wave%4===3||this.situation().ammo<1.25))this.rollCache();
@@ -1930,6 +1948,14 @@ export class Game {
     if(!spawn) return false;
     const {id,hp,speed,spec}=spawn;
     const sleeping=!ambush&&!this.migration&&id==='shambler'&&this.session.sleepers>0;
+    if(!sleeping&&!ambush&&id==='shambler'&&this.haunting.allowed&&this.haunting.canRise&&
+       this.operation?.extraction==='none'&&!this.session.boss&&!this.migration&&
+       this.zombies.reanimate(this.player.camera.position,this.nav,this.collision,hp,speed)){
+      this.haunting.canRise=false;
+      this.session.queue.pop();
+      this.spawnBudget--;
+      return true;
+    }
     const random=this.session.random;
     const cover=sleeping&&this.wave>=2&&random.traits()<.55
       ?coverSite(this.player.camera,this.nav,this.zombies,random.dormant,this.builtMap!.propColliders):undefined;
@@ -1991,6 +2017,10 @@ export class Game {
       return;
     }
     if (!isMelee) this.director.hit();
+    if(this.settings.dismemberment&&shot?.weapon&&!shot.round?.hit&&
+       point.distanceToSquared(this.player.camera.position)<(isMelee?6.25:8)){
+      this.weapons.splash(shot.weapon);
+    }
     if(!isMelee&&shot?.round&&!shot.round.hit){
       shot.round.hit=true;
       this.report.hits++;
@@ -2001,7 +2031,9 @@ export class Game {
     if (shot?.branch==='fire' && !wasKilled) this.zombies.ignite(id,dmg*0.6);
     if (shot?.branch && shot.branch!=='fire')
       spreadImpact(shot,id,point,dmg,this.zombies,this.collision,this.particles);
-    this.particles.bloodBurst(point.x,point.y,point.z,isHead,shot?.dir);
+    const spray=shot?.cut==='slash'?new THREE.Vector3(-shot.dir.z,.22,shot.dir.x):
+      shot?.cut==='thrust'?shot.dir.clone().multiplyScalar(-1.35):shot?.dir;
+    this.particles.bloodBurst(point.x,point.y,point.z,isHead,spray);
     this.hud.showHitmarker(isHead);
     if(!isHead)this.audio.play('flesh',{pos:point,volume:.91});
     if(wasKilled)this.audio.play('kill',{volume:.62});
@@ -2797,7 +2829,7 @@ export class Game {
       this.zombies.noise(breach,'breach',this.collision);
       this.audio.play('barricade_break', {pos:breach.clone().setY(breach.y+1.2)});
     } else {
-      this.audio.play('wood_hit', { pos: new THREE.Vector3(cx, 1.2, cz), volume: 0.85 });
+      this.audio.play(enemy?'door_pound':'wood_hit', { pos: new THREE.Vector3(cx, floorAt(cx,cz)+1.2, cz), volume: 0.85 });
     }
   }
 

@@ -25,6 +25,7 @@ export class AudioSystem {
   private pressure=0;
   private ear=new THREE.Vector3();
   private heartbeat=0;
+  private breathing=0;
   private detail=4;
   private thunder=12;
   private variations=new Map<string,number>();
@@ -133,6 +134,13 @@ export class AudioSystem {
         this.play('heartbeat',{volume:1-health/46});
       }
     }else this.heartbeat=0;
+    if(health>0&&health<32){
+      this.breathing-=dt;
+      if(this.breathing<=0){
+        this.play('gasp',{volume:.92-health*.018,rate:1.13-health*.006});
+        this.breathing=1.29+health*.033;
+      }
+    }else this.breathing=0;
     this.thunder-=dt*mix.weather;
     if(!this.office&&this.thunder<=0){
       this.thunder=13+Math.random()*23;
@@ -171,7 +179,7 @@ export class AudioSystem {
     if(distance>55||(walker&&distance>22)||(groan&&distance>34))return;
     const priority=background?0:walker||groan?(distance<6?2:0):
       soundId==='kill'||soundId==='headshot'?2:incidental?1:3;
-    const gap=walker?(distance<6 ? 0.049:.112):groan ? 0.18:incidental ? 0.043:soundId==='empty' ? 0.11:0;
+    const gap=soundId==='door_pound'?.75:walker?(distance<6 ? 0.049:.112):groan ? 0.18:incidental ? 0.043:soundId==='empty' ? 0.11:0;
     const channel=(groan?'voice':soundId.endsWith('_hit')?'surface':soundId)+priority;
     if(gap&&t<(this.cooldown.get(channel)??0))return;
     if(priority<2&&this.voices.size>=20)return;

@@ -1,104 +1,10 @@
-# Dead Sector v4.9.5 — Signal Lost
+# Dead Sector v4.9.7 — Signal Lost
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
 A single-player survival FPS built with Three.js, TypeScript and Vite. Fight through a military research facility, a brightly lit 1960s office or an abandoned hillside hospital. Play in a desktop browser with a keyboard and mouse.
 
-## V4.9.5 — The last flight
-
-**Daily Challenge** starts everyone at Outpost 13 with the Patrol M9, Hard difficulty and One Life. The date changes at midnight UTC. The layout and scheduled threats repeat for that day. Safety checks can delay or cancel an incident. Daily runs leave your campaign checkpoint and regional dispatch alone.
-
-**Read the debrief** after death or extraction. Accuracy counts a round once even if multiple pellets hit. Headshot percentage uses kills. Rounds per kill includes all kills, including traps and melee. Any health loss ends the unhurt streak. Darkness counts grid outages and blackouts. The report also tracks damage, lowest surviving HP, construction, losses, supplies, peak stress and campaign decisions. Grades run from F to S+. The top grade requires a completed final extraction.
-
-**Plan the last ten waves.** Noise carries more weight on waves 6–10. From wave 11 infected hit boards harder. Expect dimmer lighting and airborne hazards on waves 16–20. From wave 21 watch for coordinated attacks and wear on defenses every other wave. Wave 26 brings a new supply objective and a higher incident chance. Defeat Patient Zero on wave 30 and get to the roof.
-
-**Hold the pad.** Calling pickup issues a single limited reserve for the selected weapon. In the first 30 seconds the infected converge. At 60 seconds remaining, attacks spread to more approaches and nearby equipment takes damage. At 30 seconds remaining the helicopter draws the fastest reinforcements. Leaving the ring pauses only the countdown.
-
-The infected have narrower faces, asymmetrical wounds, torn uniforms and directional falls that account for nearby walls. Wounded infected leave blood trails. Brass rebounds from obstacles, and broken fixtures go dark. Bullet marks, blood and debris use capped pools so older marks give way to newer ones.
-
-## V4.9.1 — Difficulty and survival
-
-Select a difficulty on the title screen. The kit preview includes your starting reserve after modifiers. Checkpoints keep the rules of the original run. Older saves default to Normal.
-
-| Difficulty | Infected HP | Speed | Infected damage | Reserve ammo | Perception | Passive healing limit | Rest | XP |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Story | 75% | 85% | 65% | 150% | 75% | 100% | 20s | ×0.75 |
-| Normal | 100% | 100% | 100% | 100% | 100% | 75% | 12s | ×1 |
-| Hard | 110% | 110% | 135% | 75% | 125% | 50% | 8s | ×1.5 |
-| Nightmare | 120% | 120% | 175% | 55% | 150% | Off | 5s | ×2 |
-
-Wave scaling still applies. Passive healing stops at the listed fraction of maximum health. Medical supplies can heal above it. Magazines retain their capacity. XP scales for waves, Siege victory and campaign payouts.
-
-Open **Run Modifiers** to combine challenges.
-
-- **Last Round** halves reserves and loose ammunition again.
-- **Infection** increases infected damage by another 25% and halves passive healing speed.
-- **Realism** hides the mission panel and interaction prompts. Hold M for the map.
-- **Blackout** keeps emergency lighting on at Outpost 13 and Saint Mercy. Restoring grid power still operates mission equipment.
-- **One Life** disables Last Stand and checkpoints for this attempt.
-- **No Escape** automatically declines early evacuation and earns the continuation multiplier.
-- **Classic Horror** replaces specials with shamblers. Patient Zero still appears in the campaign finale.
-
-## V4.9.2 — Read the horde
-
-Ordinary infected share the same wave budget and hitboxes. From wave 2, followers can pick up a nearby infected's trail, breachers attack damaged boards harder and lurkers can sit behind cover. Clingers favor grabs from wave 3. From wave 4, watch for a groan and backward lean. A lunger commits to a straight rush after 0.42 seconds. Sidestep or damage a leg during the windup.
-
-Watch both ends of an obstacle. Groups can split across equally short paths and fan out wider when you stand still. Falling boards draw nearby searchers toward an opening. Break sight and move quietly to leave them searching your last known position.
-
-## V4.9.3 — Dread Director 2.0
-
-Starting at wave 3, either campaign can roll one complication per ordinary wave. Story, Normal, Hard and Nightmare have a 28%, 55%, 78% and 93% chance respectively. From wave 26 the chance rises by 20 percentage points, capped at 100%. The seed sets the roll. How you play affects which threats qualify. The Director watches for camping and repeated laps, and can split incoming groups between entrances without adding zombies.
-
-A warning gives you four seconds to react before an effect lasts up to twelve seconds. Safe areas, critical health, low ammunition and severe stress cancel the threat. Boss waves and extraction are protected.
-
-| Warning | Response |
-| --- | --- |
-| Radio feedback | Move six metres from the warning position to stop repeated noise pulses. |
-| Cross attack | Watch other approaches as the remaining wave arrives faster. |
-| Heightened hearing | Crouch and use melee. Hearing range increases by 70%. |
-| Interference | Cover your sentry while it goes offline. Wire, mines and lures keep working. |
-| Board surge | Defend nearby entrances against stronger strikes. |
-| Rolling blackout | Switch on your flashlight. Battery floodlights keep running. |
-| The fog | Expect about ten metres of visibility. |
-| Dead air | Music and ambience fade out. Listen for footsteps. |
-| Mass breach | Check up to three entrances for damage. |
-| Contaminated sector | Leave the nine-metre release zone before seven seconds of exposure. |
-| Supply failure | Ammo stations are offline. Look for cases. |
-| The migration | A group of ordinary infected crosses the sector. |
-| Electrical fire | Go around the flames. The director checks for an open bypass before placement. |
-| False rescue | Investigate **?** at your own risk. The transmission can attract the horde. |
-| The awakening | Dormant infected rise. Check your retreat. |
-
-## V4.9.4–5 — Scavenging and resupply
-
-After emptying a campaign case, release **F**, then hold **F** for 2.5 seconds to pry out one salvage. The noise starts immediately. Stay in reach and leave a space in your pack. **P** marks cases with salvage on the field map. In **I**, two salvage make a dressing or one pouch of loose rounds. You can also spend parts in the construction menu.
-
-Ammo stations share a price across the map. The first refill costs 500 points. Each repeat in the same wave adds 150 on Normal, 250 on Hard or 350 on Nightmare, up to three increases. Story stays at 500. The next wave resets the price. Equip the gun you want to supply. A purchase adds up to two magazines of reserve, scaled by difficulty. Heavy and precision weapons receive 35% of the normal magazine allowance, shotguns 67%. A full reserve prevents purchase. Each campaign station has two issues per four-wave chapter, dropping to one from wave 13.
-
-Hold **M** and look for **A**. Reach the marked case and press **F** for up to three magazines and three salvage, subject to available capacity. The emergency cache is separate from the regular contents. New locations can appear from wave 3 when supplies run low.
-
-### How stress works
-
-In both campaigns, the director tracks injuries, ammunition, nearby infected, combat, exploration, weather and light. Stress carries across waves. You might hear a phantom alarm draw infected down a hallway, lose power, or catch a glimpse of the pilot. When you're overwhelmed the director can hold reinforcements and fade the score and ambience for six seconds. Existing enemies keep moving. Ambushes draw from the current wave and obey the normal spawn visibility checks.
-
-## Quarantine transfers
-
-Escape Outpost 13 or Saint Mercy to send a dispatch to the other location. Use the transfer button after extraction, then start a **new campaign**. The receiving map uses the most recent dispatch saved in this browser. Continuing an existing checkpoint restores its original conditions. Orbit remains a standalone survival location.
-
-- Extract with power online to energize the next location.
-- From wave 11, press **F** at powered triage to evacuate Dr Vale. She sends a trauma kit and antiviral to the next location. Leave without her and those supplies are unavailable.
-- Recover the research or tissue archive to authorize a remote override. From wave 16 in the next mission, decrypt at the lab or pathology archive to skip the two relay objectives at wave 21.
-- Retreat early or fly out with the live sample and one existing special slot in eligible waves becomes a screamer or brute. Destroy the sample or transmit the countertone to contain the outbreak.
-
-## Concrete Signal and Saint Mercy
-
-The Outpost now has suspended ward lights, exposed service pipes, tunnel lighting and marked roof edges. Orbit’s six suites have orange transoms and a pneumatic mail loop. Security feeds share the main renderer’s light limit and infected batching. The large reticle setting also extends hit confirmation. Reduce Motion stops airborne drift.
-
-## Changes in v4.4–4.6
-
-- **V4.4** adds sloped contact shadows under the infected, animated jaws, weathered steel and fabric, and softer pools of light beneath the office ceiling panels. The outpost has cooler shadows while Orbit retains its cream and orange palette. High and Ultra sharpen edges in the existing post-processing pass.
-- **V4.5** adds loose forms that flutter underfoot and scatter with nearby shots and blasts. Explosions can throw spent casings back into the air. Reduce motion disables these secondary impulses.
-- **V4.6** adds world brightness, high contrast HUD and directional sound captions in Settings. Captions indicate where footsteps, infected calls and breaking glass came from when they sounded. The director eases reinforcements when you are trapped and nearly out of ammo. Switching graphics presets now updates particle limits during play.
+[Quick start](#quick-start) · [Modes](#choose-your-run) · [Controls](#controls) · [Weapon handling](#weapon-handling) · [Ammo payouts](#ammo-payouts) · [Defenses](#field-construction-and-new-modes) · [Campaign orders](#operation-dead-sector)
 
 ## Quick start
 
@@ -128,13 +34,152 @@ Requires a desktop browser with WebGL2 and a real user gesture (click) to start 
 
 | Location | Modes | What to expect |
 | --- | --- | --- |
-| Outpost 13 | Operation Dead Sector, Endless, Siege, Nightmare, New Game Plus | A 30-wave campaign, changing weather, breakable cover and a rooftop extraction |
+| Outpost 13 | Operation Dead Sector, Daily Challenge, Endless, Siege, Nightmare, New Game Plus | A 30-wave campaign, changing weather, breakable cover and a rooftop extraction |
 | Orbit Systems · 1966 | Endless, Siege | Six office suites, permanent power, fluorescent lights and glass shortcuts |
 | Saint Mercy Hospital | Night Intake, New Game Plus | 30 waves across three clinical floors and a rooftop air ambulance pad |
 
 For a first run, choose **Outpost 13 → Operation Dead Sector**. Hold **M** to find the courtyard beacon, then press **F** to activate it. See [campaign orders](#operation-dead-sector) and [controls](#controls).
 
-## What's new in v4
+## V4.9.7 — After hours
+
+From wave 3, quieter stretches of the campaign can bring footsteps behind you, distant rifle fire and pounding from the other side of a door. Turn toward the footsteps. Check a boarded window at Outpost 13, look through the blinds at Saint Mercy or linger by a powered security monitor. If the feed jumps to 18:42, watch the center of the screen. Retracing your route can reveal tracks on a floor you crossed earlier.
+
+From wave 4, an intact shambler can get back up once per eligible wave. A fatal headshot keeps it down. The rising infected takes a place in the existing wave and gives a wake-up cry. Safe areas, boss fights and extraction suppress these encounters. Ordinary infected still batter barricades, and locked campaign doors still require their usual unlocks.
+
+## V4.9.6 — Close combat
+
+Press **H** to inspect each of the 11 weapons. Close hits stain the weapon and your hands. Switch weapons and the blood stays on your hands. Starting a run or disabling **Zombie dismemberment** clears the stains. Knife sweeps and thrusts leave different wounds, heavier rounds hit with more visible force, and infected can stumble over fallen bodies.
+
+Watch the support hand on an empty reload. The M9 drops its spent magazine while the AK rocks it out by hand. Reload with rounds left and the survivor keeps hold of the magazine. Below 32 HP, breathing grows labored and the weapon shakes at the hip. Aiming down sights steadies it. Reduced motion disables the tremor. The effect leaves shot direction unchanged.
+
+## V4.9.5 — The Last Flight
+
+**Weapon and hand update.** All 11 weapons have revised first-person models. The combat knife has a tapered blade, brass guard, leather grip and a dedicated fist. The survivor’s hands have articulated fingers, worn nails and scars. A stained dressing wraps the left forearm. Press **H** to inspect your weapon.
+
+The M9 and Hammer sights travel with the slide while the barrel stays fixed. The BAR-12 cycles its bolt after each shot. Watch the support hand change grip between a vertical foregrip and a horizontal handguard, follow the shotgun pump and guide a magazine into place.
+
+**Daily Challenge** starts everyone at Outpost 13 with the Patrol M9, Hard difficulty and One Life. The date changes at midnight UTC. The layout and scheduled threats repeat for that day. Safety checks can delay or cancel an incident. Daily runs leave your campaign checkpoint and regional dispatch alone.
+
+**Read the debrief** after death or extraction. Accuracy counts a round once even if multiple pellets hit. Headshot percentage uses kills. Rounds per kill includes all kills, including traps and melee. Any health loss ends the unhurt streak. Darkness counts grid outages and blackouts. The report also tracks damage, lowest surviving HP, construction, losses, supplies, peak stress and campaign decisions. Grades run from F to S+. The top grade requires a completed final extraction.
+
+**Plan the campaign.** Noise carries more weight on waves 6–10. From wave 11 infected hit boards harder. Expect dimmer lighting and airborne hazards on waves 16–20. From wave 21 watch for coordinated attacks and wear on defenses every other wave. Wave 26 brings a new supply objective and a higher incident chance. Defeat Patient Zero on wave 30 and get to the roof.
+
+**Hold the pad.** Calling pickup issues a single limited reserve for the selected weapon. In the first 30 seconds the infected converge. At 60 seconds remaining, attacks spread to more approaches and nearby equipment takes damage. At 30 seconds remaining the helicopter draws the fastest reinforcements. Leaving the ring pauses only the countdown.
+
+The infected have narrower faces, asymmetrical wounds, torn uniforms and directional falls that account for nearby walls. Wounded infected leave blood trails. Brass rebounds from obstacles, and broken fixtures go dark. Bullet marks, blood and debris use capped pools so older marks give way to newer ones.
+
+## Difficulty and survival
+
+Select a difficulty on the title screen. The kit preview includes your starting reserve after modifiers. Checkpoints keep the rules of the original run. Older saves default to Normal.
+
+| Difficulty | Infected HP | Speed | Infected damage | Reserve ammo | Perception | Passive healing limit | Rest | XP |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Story | 75% | 85% | 65% | 150% | 75% | 100% | 20s | ×0.75 |
+| Normal | 100% | 100% | 100% | 100% | 100% | 75% | 12s | ×1 |
+| Hard | 110% | 110% | 135% | 75% | 125% | 50% | 8s | ×1.5 |
+| Nightmare | 120% | 120% | 175% | 55% | 150% | Off | 5s | ×2 |
+
+Wave scaling still applies. Passive healing stops at the listed fraction of maximum health. Medical supplies can heal above it. Magazines retain their capacity. XP scales for waves, Siege victory and campaign payouts.
+
+### Playing on Hard
+
+With the Patrol kit you start with 15 rounds in the M9 and 45 in reserve. Your first purchase each wave costs 500 credits. A second purchase costs 750, even at a different station. If the next wave is close and you can safely wait, the price resets when it starts.
+
+You have eight seconds between ordinary waves. Before the last kill, pick a route to your next objective and check **M** for **S** supply cases or an **A** emergency cache. The map stays live. Carry a dressing. Bleeding stops passive healing, and on Hard passive healing stops at 50% HP even after you stop the bleeding.
+
+### Run modifiers
+
+Open **Run Modifiers** to combine challenges.
+
+- **Last Round** halves reserves and loose ammunition again.
+- **Infection** increases infected damage by another 25% and halves passive healing speed.
+- **Realism** hides the mission panel and interaction prompts. Hold M for the map.
+- **Blackout** keeps emergency lighting on at Outpost 13 and Saint Mercy. Restoring grid power still operates mission equipment.
+- **One Life** disables Last Stand and checkpoints for this attempt.
+- **No Escape** automatically declines early evacuation and earns the continuation multiplier.
+- **Classic Horror** replaces specials with shamblers. Patient Zero still appears in the campaign finale.
+
+## Read the horde
+
+Ordinary infected share the same wave budget and hitboxes. From wave 2, followers can pick up a nearby infected's trail, breachers attack damaged boards harder and lurkers can sit behind cover. Clingers favor grabs from wave 3. From wave 4, watch for a groan and backward lean. A lunger commits to a straight rush after 0.42 seconds. Sidestep or damage a leg during the windup.
+
+Watch both ends of an obstacle. Groups can split across equally short paths and fan out wider when you stand still. Falling boards draw nearby searchers toward an opening. Break sight and move quietly to leave them searching your last known position.
+
+## Dread Director 2.0
+
+Starting at wave 3, either campaign can roll one complication per ordinary wave. Story, Normal, Hard and Nightmare have a 28%, 55%, 78% and 93% chance respectively. From wave 26 the chance rises by 20 percentage points, capped at 100%. The seed sets the roll. How you play affects which threats qualify. The Director watches for camping and repeated laps, and can split incoming groups between entrances without adding zombies.
+
+A warning gives you four seconds to react before an effect lasts up to twelve seconds. Safe areas, critical health, low ammunition and severe stress cancel the threat. Boss waves and extraction are protected.
+
+| Warning | Response |
+| --- | --- |
+| Radio feedback | Move six metres from the warning position to stop repeated noise pulses. |
+| Cross attack | Watch other approaches as the remaining wave arrives faster. |
+| Heightened hearing | Crouch and use melee. Hearing range increases by 70%. |
+| Interference | Cover your sentry while it goes offline. Wire, mines and lures keep working. |
+| Board surge | Defend nearby entrances against stronger strikes. |
+| Rolling blackout | Switch on your flashlight. Battery floodlights keep running. |
+| The fog | Expect about ten metres of visibility. |
+| Dead air | Music and ambience fade out. Listen for footsteps. |
+| Mass breach | Check up to three entrances for damage. |
+| Contaminated sector | Leave the nine-metre release zone before seven seconds of exposure. |
+| Supply failure | Ammo stations are offline. Look for cases. |
+| The migration | A group of ordinary infected crosses the sector. |
+| Electrical fire | Go around the flames. The director checks for an open bypass before placement. |
+| False rescue | Investigate **?** at your own risk. The transmission can attract the horde. |
+| The awakening | Dormant infected rise. Check your retreat. |
+
+### How stress works
+
+In both campaigns, the director tracks injuries, ammunition, nearby infected, combat, exploration, weather and light. Stress carries across waves. You might hear a phantom alarm draw infected down a hallway, lose power, or catch a glimpse of the pilot. When you're overwhelmed the director can hold reinforcements and fade the score and ambience for six seconds. Existing enemies keep moving. Ambushes draw from the current wave and obey the normal spawn visibility checks.
+
+## Scavenging and resupply
+
+After emptying a campaign case, release **F**, then hold **F** for 2.5 seconds to pry out one salvage. The noise starts immediately. Stay in reach and leave a space in your pack. **P** marks cases with salvage on the field map. In **I**, two salvage make a dressing or one pouch of loose rounds. You can also spend parts in the construction menu.
+
+Ammo stations share a price across the map. The first purchase each wave costs 500 credits. Each repeat adds 150 on Normal, 250 on Hard or 350 on Nightmare, up to three increases. Story stays at 500. Payouts use the base magazine size, even after a magazine upgrade.
+
+Hold **M** and look for **A**. Reach the marked case and press **F** for up to three magazines and three salvage, subject to available capacity. The emergency cache is separate from the regular contents. New locations can appear from wave 3 when supplies run low.
+
+### Ammo payouts
+
+Equip a firearm before buying. The table shows **rounds added to an empty reserve** by one station purchase, without modifiers. The pickup call on the helipad uses the same allowance once. Your magazine stays as it was. A partial refill costs the full price, and the station refuses a purchase when your reserve is full.
+
+| Weapon | Sight | Base magazine | Normal | Hard |
+| --- | --- | ---: | ---: | ---: |
+| M9 | Notch | 15 | 30 | 23 |
+| MP5 | Ghost ring | 30 | 60 | 45 |
+| M4A1 | Reflex | 30 | 60 | 45 |
+| AK-47 | Notch | 30 | 60 | 45 |
+| SPAS-12 | Ghost ring | 8 | 11 | 8 |
+| M249 SAW | Reflex | 100 | 70 | 53 |
+| BAR-12 | Scope | 10 | 7 | 5 |
+| VIPER-45 | Reflex | 48 | 96 | 72 |
+| HAMMER .50 | Notch | 6 | 4 | 3 |
+| XPL-9 PLASMA | Reflex | 25 | 18 | 13 |
+
+**Price resets each wave. Stock resets each chapter.** Campaign stations restock at the start of waves 1, 5, 9, 13, 17, 21, 25 and 29. Each station has two purchases per chapter through wave 12 and one thereafter. The five-wave objective deadlines run on a separate schedule.
+
+## Quarantine transfers
+
+Escape Outpost 13 or Saint Mercy to send a dispatch to the other location. Use the transfer button after extraction, then start a **new campaign**. The receiving map uses the most recent dispatch saved in this browser. Continuing an existing checkpoint restores its original conditions. Orbit remains a standalone survival location.
+
+- Extract with power online to energize the next location.
+- From wave 11, press **F** at powered triage to evacuate Dr Vale. She sends a trauma kit and antiviral to the next location. Leave without her and those supplies are unavailable.
+- Recover the research or tissue archive to authorize a remote override. From wave 16 in the next mission, decrypt at the lab or pathology archive to skip the two relay objectives at wave 21.
+- Retreat early or fly out with the live sample and one existing special slot in eligible waves becomes a screamer or brute. Destroy the sample or transmit the countertone to contain the outbreak.
+
+## Concrete Signal and Saint Mercy
+
+The Outpost now has suspended ward lights, exposed service pipes, tunnel lighting and marked roof edges. Orbit’s six suites have orange transoms and a pneumatic mail loop. Security feeds share the main renderer’s light limit and infected batching. The large reticle setting also extends hit confirmation. Reduce Motion stops airborne drift.
+
+## Changes in v4.4–4.6
+
+- **V4.4** adds sloped contact shadows under the infected, animated jaws, weathered steel and fabric, and softer pools of light beneath the office ceiling panels. The outpost has cooler shadows while Orbit retains its cream and orange palette. High and Ultra sharpen edges in the existing post-processing pass.
+- **V4.5** adds loose forms that flutter underfoot and scatter with nearby shots and blasts. Explosions can throw spent casings back into the air. Reduce motion disables these secondary impulses.
+- **V4.6** adds world brightness, high contrast HUD and directional sound captions in Settings. Captions indicate where footsteps, infected calls and breaking glass came from when they sounded. The director eases reinforcements when you are trapped and nearly out of ammo. Switching graphics presets now updates particle limits during play.
+
+## Campaign saves and endings
 
 - **Campaign and checkpoints.** Eight chapters span 30 waves. The game saves between waves and in safe rooms during intermissions. Select **Continue** on the corresponding campaign menu to restore your loadout, supplies, objectives and defenses. **Retry same seed** starts over. Saves stay in the current browser profile and site.
 - **Radio and recordings.** Open the radio log from the pause menu. Search cases in the barracks, hospital ward and virology lab for three recordings. Each adds 75 mission XP. Collect all three to unlock an extra option at extraction.
@@ -168,7 +213,7 @@ Follow the amber service lines from the armory to the motor pool and garage ramp
 
 Exterior yards and the two roof decks are exposed. During a wave, infected spot you more easily there and reinforcements arrive sooner. After three seconds outside, the perimeter horn draws nearby infected. Duck back under cover to reset the alarm. The starting courtyard is exempt.
 
-Amber bars on **M** show intact wooden barriers. Shoot or bash the wood to open a shortcut. Infected tear boards down as they attack. Stand clear of an opening and press **F** to rebuild it, then repair it to full strength. Repairing zombie damage earns 10 credits.
+Amber bars on **M** show intact wooden barriers. Shoot or bash the wood to open a shortcut. Infected tear boards down as they attack. Stand clear of an opening and press **F** to repair or rebuild it. In the campaign, one salvage restores full durability. Press **B** at the frame to spend three salvage on reinforcement. Repairing infected damage earns 10 credits.
 
 Open the freight shutter from inside the generator annex for a return route to the armory. Unlatch decontamination from the hospital to reach the lab. Both links have side exits to the yard. Once a shutter opens, infected can follow through it for the rest of the run.
 
@@ -176,7 +221,7 @@ With power online, use **F** at the **!** panels to sound a nine-second alarm. M
 
 ## Field pack
 
-In Operation Dead Sector, hold **M** to find **S** cases in the barracks, armory, bunker, hospital and lab. The run seed determines all ten case locations before barrels and cover are placed. The three recordings move with their cases within the barracks, hospital and lab. Retrying a seed reproduces the layout. Continuing a checkpoint also preserves what you took. Press **F** to collect what fits. Extra supplies stay in the case. Each case has a fixed specialty and one seeded bonus. Searching makes noise. Kill drops are unchanged.
+In Operation Dead Sector, hold **M** to find **S** cases in the barracks, armory, bunker, hospital and lab. The run seed determines all ten case locations before barrels and cover are placed. The three recordings move with their cases within the barracks, hospital and lab. Retrying a seed reproduces the layout. Continuing a checkpoint also preserves what you took. Press **F** to collect what fits. Extra supplies stay in the case. Each case has a fixed specialty and one seeded bonus. Searching makes noise. After a power-up drops, the next kill skips the drop roll.
 
 Press **I** to pause and manage 12 spaces outside of combat grabs. Equipped weapons, belt grenades and mission items are separate. Use a number or click to consume an item. Select salvage to turn two pieces into one dressing. **R** toggles discard mode. **I** or **Esc** returns to combat.
 
@@ -341,7 +386,7 @@ Starting on wave 3, the banner forecasts each encounter. **Horde** concentrates 
 
 Reinforcements arrive in bursts. Getting hurt, running low on ammunition or being crowded slows them down. Staying within six meters of the same position for 14 seconds encourages attacks from multiple directions. Recovery stops new spawns while existing zombies keep chasing you. Press F3 to inspect the encounter, current phase, pressure and reinforcement cap.
 
-Wave sizes reach 75 at wave 10 and 175 at wave 30, then rise by three per wave. Enemy health scales up to twice base health. Bosses and all other specials share the 15% budget.
+The base wave size reaches 75 at wave 10 and 175 at wave 30, then rises by three per wave in Endless. After wave 10, campaigns use 90% of the base count on ordinary waves and 72% on boss waves, rounded up. New Game Plus adds 12% before rounding. Wave-based health scaling caps at twice base health before difficulty and New Game Plus multipliers. Bosses and all other specials share the 15% budget.
 
 ## Randomized supplies and cover at Outpost 13
 
@@ -365,7 +410,7 @@ Reach the hospital through the north lab exit. Both the garage and southeast dep
 |---|---|
 | WASD | Move |
 | Mouse | Aim |
-| Left click | Fire |
+| Left click | Fire or sweep with the knife |
 | Z (toggle) / Right click (hold) | Aim down sights |
 | Shift | Sprint (stamina) |
 | Space | Jump |
@@ -373,14 +418,14 @@ Reach the hospital through the north lab exit. Both the garage and southeast dep
 | R | Reload (20% faster with rounds remaining) |
 | T | Toggle flashlight |
 | M | Hold for field map (live play continues) |
-| F | Interact (buy door/perk/wall weapon, repair, reforge, crate) |
+| F | Interact, buy, search or repair. Hold after searching to pry salvage. |
 | H | Inspect weapon |
-| I | Field pack in Operation |
-| V | Gun bash or knife slash |
-| Z / Right click with knife | Heavy strike |
+| I | Open the campaign field pack |
+| V | Gun bash (16 stamina) or immediate knife cut (free) |
+| Z / Right click with knife | Heavy thrust (28 stamina) |
 | E | Shove free from a grab for 20 stamina |
 | G | Throw grenade |
-| B | Field construction |
+| B | Build on open ground, reinforce an entrance or service a device |
 | 1–9, 0, minus / mouse wheel | Switch weapon |
 | X / N | Extract or continue at a campaign decision |
 | P / Y / U | Keep, burn or transmit at the final helipad |
@@ -390,6 +435,7 @@ Reach the hospital through the north lab exit. Both the garage and southeast dep
 
 ## Content
 
+- **Saint Mercy Hospital** has three clinical floors, a freight lift, surgery ventilation, emergency stairs and a rooftop helipad.
 - **Orbit Systems** includes a typing pool, reception, computing, accounts, boardroom and records.
 - **Outpost 13** includes courtyard, barracks, armory, damaged lab, underground bunker, generator annex, corridors, rooftops, barricaded windows, vehicles, sandbags, explosive barrels, emergency lighting, lockable doors.
 - **11 weapons**: M9, Hammer .50, Viper-45, combat knife, MP5, M4, AK-47, SPAS-12 shotgun, M249 SAW, BAR-12 marksman, XPL-9 plasma (mystery crate).

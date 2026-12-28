@@ -1626,3 +1626,44 @@ it('resolves a knife thrust once at extension and cancels an interrupted stroke'
   expect(strike).toHaveBeenCalledOnce();
   expect(element('hud-ammo').hidden).toBe(false);
 });
+
+it('spends a queued shambler on a rising body and excludes headshot victims',()=>{
+  const {game}=setupGame();
+  const p=game.player.camera.position;
+  p.set(0,1.62,0);
+  game.nav.computeFlow(0,0);
+  const h=game['haunting'],session=game['session'];
+  session.wave=7;
+  session.queue=['shambler'];
+  session.sleepers=0;
+  game['spawnBudget']=1;
+  h.allowed=h.canRise=true;
+  const body=game.zombies.spawn('shambler',-7,0)!;
+  game.zombies.damage(body.id,500,false,0,0);
+  body.deathTime=1.4;
+  body.parts.root.rotation.x=-Math.PI/2;
+  body.killByHeadshot=true;
+  expect(game.zombies.reanimate(p,game.nav,game.collision,1,1)).toBe(false);
+  body.killByHeadshot=false;
+  expect(game['spawnNextZombie']()).toBe(true);
+  expect(body.state).toBe('rising');
+  expect(h.canRise).toBe(false);
+  expect(game.zombies.activeCount).toBe(1);
+  expect(session.queue.length+game['spawnBudget']).toBe(0);
+});
+
+it.each(['outpost','hospital'] as const)('places a watcher at an actual %s window',location=>{
+  const {game}=setupGame(location);
+  game.start('operation',317);
+  const cam=game.player.camera,h=game['haunting'];
+  if(location==='hospital')cam.position.set(136,1.62,39.6);
+  else cam.position.set(-6.25,1.62,-17);
+  cam.rotation.set(0,location==='hospital'?0:Math.PI,0);
+  h.begin(321,4);
+  h['next']=2;h['timer']=0;
+  const tick=()=>h.update(.1,cam,game.collision,game['barricadeBoxes'],true,()=>undefined,vi.fn());
+  tick();
+  expect(h['watcher']?.visible).toBe(true);
+  for(let i=0;i<10;i++)tick();
+  expect(h['watcher']?.visible).toBe(false);
+});
