@@ -1,4 +1,4 @@
-# Dead Sector v5.5.0 — The Sound of the Sector
+# Dead Sector v5.6.0 — Improvised Survival
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
@@ -77,6 +77,16 @@ Sound is now simulated, not just played. A cached acoustic path system — room 
 - **Environmental audio** — footsteps follow the surface underfoot, sprinting rustles clothing, fluorescent hum and monitor beeps in wards and labs, typewriters in the office, machinery in plant rooms and tunnels, wind gusts on roofs and in courtyards.
 - **Accessibility** — every radio transmission is captioned, radio volume is independent, and a reduced-dynamic-range option calms the compressor. Campaign transmissions stay accessible with the radio off or dead.
 
+### V5.6 — Improvised Survival
+
+The sector is physical. Chairs, desks, crates, beds, cabinets and lamps push, pull, topple, carry, throw and break — with weight, friction, durability, material-specific noise, and bounded debris. Pushed furniture is a real obstruction: infected attack it like a barricade, and it can never seal a route forever, because it wears down.
+
+- **Physical objects** — push and drag furniture by walking into it, pick up small items, drop or throw them (glass shatters, plastic bounces, metal clangs — and the infected hear the impact through the acoustic system), shoot hardware off locked doors until they force open.
+- **Improvised barricades** — light props cost movement through them, heavy ones block navigation, toppled props obstruct. Pushed props feed the shared navigation grid, so the infected route around — or break through — your fortifications.
+- **Functional environments** — breakers switch room lighting, intercoms broadcast to the floor, security cameras cycle feeds, extinguishers put out route fires, ventilation machinery runs, and manual shutters seal passages. Exposed wiring, leaking pipes and gas leaks warn nearby.
+- **Persistence** — prop positions, damage, destruction and terminal states survive checkpoints and restarts; a death records up to three pieces of environmental evidence for the Echo System.
+- **Performance** — sleeping props, distance gating, a 24-body active cap, instanced debris and throttled navigation refresh keep the world responsive at full zombie counts.
+
 ## V5.0.0 — Release foundation
 
 - Switch tabs or leave the game window and an active run pauses. Select **Resume** to continue. Restarting clears old damage indicators, kill messages and animated credits.
@@ -95,7 +105,7 @@ npx playwright install chromium
 npm run test:release
 ```
 
-The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.5.0.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
+The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.6.0.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
 
 Before publishing, check all three locations, sound after the first click, Z aiming, checkpoint resume and a Daily retry. Compare F3 frame times with the same seed and graphics preset. Extract the ZIP at the root of a static site or subdirectory and serve it over HTTP or HTTPS. Keep index.html alongside assets, art and audio.
 

@@ -6,6 +6,8 @@ import {floorAt} from '../world/Elevation';
 export interface Remnant {
   attempt:string; x:number; z:number; yaw:number; wave:number; kills:number;
   gun:string; rounds:number; boards:string[]; claimed:boolean; turned:boolean;
+  /** V5.6: limited environmental evidence — offsets of destroyed/damaged props. */
+  evidence?: Array<{dx:number;dz:number}>;
 }
 function valid(e:Remnant){
   return e && typeof e.attempt==='string' && [e.x,e.z,e.yaw].every(Number.isFinite) &&
@@ -13,7 +15,9 @@ function valid(e:Remnant){
     Number.isSafeInteger(e.kills)&&e.kills>=0 && Number.isSafeInteger(e.rounds)&&e.rounds>=0 &&
     typeof e.gun==='string' && Object.hasOwn(WEAPONS,e.gun) && WEAPONS[e.gun].magSize>0 &&
     Array.isArray(e.boards)&&e.boards.every(id=>typeof id==='string') &&
-    typeof e.claimed==='boolean' && typeof e.turned==='boolean';
+    typeof e.claimed==='boolean' && typeof e.turned==='boolean' &&
+    (e.evidence===undefined || (Array.isArray(e.evidence) && e.evidence.length<=3 &&
+      e.evidence.every(v=>v&&Number.isFinite(v.dx)&&Number.isFinite(v.dz)&&Math.abs(v.dx)<12&&Math.abs(v.dz)<12)));
 }
 
 const box=new T.BoxGeometry();
@@ -46,8 +50,15 @@ function evidence(){
   const stain=new T.Mesh(pool,blood);
   stain.rotation.x=-Math.PI/2;
   stain.position.set(.07,.014,-.33);
+  // V5.6: debris markers for destroyed furniture found near the death.
+  const shards:T.Mesh[]=[];
+  for(let i=0;i<3;i++){
+    const shard=new T.Mesh(box,blood);
+    shard.scale.set(.3,.09,.22); shard.position.y=.05; shard.visible=false;
+    root.add(shard); shards.push(shard);
+  }
   root.add(stain,body.root,bag);
-  return {root,body:body.root,bag,stain};
+  return {root,body:body.root,bag,stain,shards};
 }
 
 export class Echoes {
@@ -84,6 +95,11 @@ export class Echoes {
       view.stain.scale.set(.53-i*.1,.83-i*.14,1);
       view.body.visible=!e.turned;
       view.bag.visible=!e.claimed;
+      view.shards.forEach((shard,j)=>{
+        const ev=e.evidence?.[j];
+        shard.visible=!!ev;
+        if(ev){shard.position.set(ev.dx,.05,ev.dz);shard.rotation.y=j*1.3;}
+      });
       this.root.add(view.root);
       this.bodies.push(view.body);
     });

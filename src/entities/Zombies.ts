@@ -170,6 +170,15 @@ export class ZombieSystem {
     return n;
   }
 
+  /** Positions for the furniture physics layer (infected shove light props). */
+  actorPositions(): Array<{ x: number; z: number; yaw: number }> {
+    const out: Array<{ x: number; z: number; yaw: number }> = [];
+    for (const z of this.zombies) {
+      if (z.active && z.state !== 'dying' && z.state !== 'dormant') out.push({ x: z.pos.x, z: z.pos.z, yaw: z.yaw });
+    }
+    return out;
+  }
+
   private acquire(def: ArchetypeDef, x: number, z: number): Zombie {
     // Reuse a dead/inactive zombie slot
     for (const zz of this.zombies) {

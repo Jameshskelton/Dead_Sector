@@ -1,6 +1,10 @@
 # PROGRESS
 
-## Current state — v5.5.0 “The Sound of the Sector” (implemented, verified)
+## Current state — v5.6.0 “Improvised Survival” (implemented, verified)
+
+## V5.6.0 — Improvised Survival (implemented, verified)
+
+New systems: `src/systems/PhysicalProps.ts` (13 prop kinds with weight, friction, durability, material, push resistance, carry/throw, toppling, sleeping, distance gating, MAX_PROPS 40 / MAX_ACTIVE 24, instanced debris), `src/systems/Terminals.ts` (breakers, intercoms, cameras, extinguishers, shutters, machinery; hazard warnings; 8 terminals per location). Props reuse the existing `CollisionWorld` dynamic boxes — no new physics dependency. `Game.spawnPhysicalProps()` seeds 13–23 props per location; `refreshGeometry()` marks nav (solid for heavy, `BARRICADE_COST` for light/toppled); `barricadeEntries()` feeds `ZombieContext.barricadeBoxes` so the infected attack pushed furniture like barricades; bullets route through `onCoverHit` (`prop:` prefix) and locked-door hardware wears down until a door forces open; carry/drop/throw via F and mouse click; terminal activation via F; breakers drive `flickerLights` through `userData.breakerId`; shutters own dynamic boxes + nav marks. Checkpoints persist `props` + `terminals` snapshots; deaths record up to 3 environmental evidence offsets shown on Echo markers. Tests: `tests/unit/physicalProps.test.ts` (16). Verified: `npm test` **343/343** (38 files), `npm run build` clean, `npm run test:browser` 7/10 — same 3 pre-existing failures as the v5.3.0 baseline. Visual check of pushed furniture / terminals pending a real-GPU run.
 
 ## Unreleased change — radio on the left hip, grabbed by the left hand
 
