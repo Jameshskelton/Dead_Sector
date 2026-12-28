@@ -216,6 +216,8 @@ export class Game {
   private terminalDefs: TerminalDef[]=[];
   private terminalMeshes=new Map<string, THREE.Group>();
   private shutterBoxes=new Map<string, DynamicBox>();
+  /** Breakers bound to raw PointLights (Saint Mercy has no flickerLights). */
+  private breakerLampLights=new Map<string, THREE.PointLight[]>();
   private doorHardware=new Map<string, number>();
   private propsNavDirty=false;
   private navRefreshTimer=0;
@@ -733,18 +735,21 @@ export class Game {
       { kind: 'trash_can', x: -10, z: 4 }, { kind: 'wheelchair', x: -6, z: -6 },
       { kind: 'crate', x: -16, z: 0 },
     ] : [
-      { kind: 'chair', x: -8, z: -21 }, { kind: 'desk', x: -4, z: -21 },
-      { kind: 'chair', x: 0, z: -21 }, { kind: 'wheelchair', x: 4, z: -21 },
-      { kind: 'desk', x: 8, z: -21 }, { kind: 'filing_cabinet', x: 18, z: -8 },
-      { kind: 'filing_cabinet', x: 18, z: 8 }, { kind: 'metal_cabinet', x: 30, z: -10 },
-      { kind: 'exam_table', x: 28, z: 10 }, { kind: 'crate', x: -28, z: -8 },
-      { kind: 'crate', x: -28, z: 8 }, { kind: 'trash_can', x: -26, z: 0 },
-      { kind: 'crate', x: -6, z: 22 }, { kind: 'crate', x: 6, z: 22 },
-      { kind: 'trolley', x: -2, z: 24 }, { kind: 'desk', x: -36, z: 18 },
-      { kind: 'trolley', x: 26, z: -21 }, { kind: 'exam_table', x: 28, z: -28 },
-      { kind: 'bottle', x: 24, z: -20 }, { kind: 'trash_can', x: -3, z: 3 },
-      { kind: 'equipment', x: 3, z: -3 }, { kind: 'lamp', x: -5, z: -4 },
-      { kind: 'bottle', x: 5, z: 4 },
+      // Open floor only: barracks beds sit on z=-17/-25 rows and the
+      // z=-21 wall; props go in the gaps between beds, never inside walls.
+      { kind: 'chair', x: -8, z: -15 }, { kind: 'desk', x: -4, z: -15 },
+      { kind: 'chair', x: 0, z: -15 }, { kind: 'wheelchair', x: 4, z: -15 },
+      { kind: 'desk', x: 12, z: -15 }, { kind: 'hospital_bed', x: 8, z: -28 },
+      { kind: 'filing_cabinet', x: -12, z: -28 }, { kind: 'lamp', x: -4, z: -28 },
+      { kind: 'chair', x: 4, z: -28 }, { kind: 'metal_cabinet', x: 26, z: -6 },
+      { kind: 'exam_table', x: 18, z: 6 }, { kind: 'crate', x: -26, z: -2 },
+      { kind: 'crate', x: -30, z: -2 }, { kind: 'trash_can', x: -18, z: -2 },
+      { kind: 'crate', x: 2, z: 16 }, { kind: 'crate', x: -4, z: 18 },
+      { kind: 'trolley', x: 0, z: 24 }, { kind: 'desk', x: -36, z: 0 },
+      { kind: 'trolley', x: 30, z: -2 }, { kind: 'exam_table', x: 24, z: -2 },
+      { kind: 'bottle', x: 20, z: -2 }, { kind: 'trash_can', x: -4, z: 4 },
+      { kind: 'equipment', x: 3, z: -3 }, { kind: 'lamp', x: -4, z: -3 },
+      { kind: 'bottle', x: 5, z: 4 }, { kind: 'equipment', x: -8, z: -28 },
     ];
     this.physicalProps.spawnPlan(plans.map(p => ({ ...p, x: p.x + ox })));
     // Environmental terminals: breakers, intercoms, cameras, extinguishers,
@@ -762,6 +767,14 @@ export class Game {
           .slice(0, 4)
           .map(({ i }) => i);
         for (const i of def.lights) { const fl = this.builtMap!.flickerLights[i]; if (fl) fl.light.userData.breakerId = def.id; }
+        if (!def.lights.length) {
+          const lamps = (this.builtMap!.expansion?.lamps ?? [])
+            .filter(l => Math.hypot(l.position.x - def.x, l.position.z - def.z) < 14);
+          if (lamps.length) {
+            for (const l of lamps) l.userData.breakerBase ??= l.intensity;
+            this.breakerLampLights.set(def.id, lamps);
+          }
+        }
       }
       if (def.kind === 'shutter') {
         const w = def.axis === 'x' ? 3 : .18, d = def.axis === 'x' ? .18 : 3;
@@ -1088,6 +1101,11 @@ export class Game {
       const cases=rollCases(this.nav,this.stations,randomStream(this.runSeed^0x51a7));
       this.sites.relocate(cases,floorAt);
     }
+    // Loose furniture spawns only after cases are rolled: a prop's collision
+    // box would otherwise block a case's line-of-sight check and hide the
+    // SEARCH prompt.
+    if(this.physicalProps)this.physicalProps.reset((_kind, x, z) =>
+      !this.sites.cases.some(c => Math.hypot(c.x - x, c.z - z) < 1.0));
     const layout=rollCover(this.nav,this.movable.map(({prop,barrel})=>({
       hx:prop.hx,hz:prop.hz,barrel:!!barrel
     })),this.stations,random,this.session.pack?this.sites.cases:[]);
@@ -1157,12 +1175,12 @@ export class Game {
     this.impacts.reset();
     this.particles.reset();
     this.destruction.reset();
-    if(this.physicalProps)this.physicalProps.reset();
+
     this.terminals.reset();
     this.doorHardware.clear();
     for (const def of this.terminalDefs) if (def.kind === 'breaker') this.terminals.state(def.id).on = true;
     for (const id of this.shutterBoxes.keys()) {
-      this.collision.setDynamicActive(id, false);
+      this.collision.setDynamicActive('shutter:' + id, false);
       const door = this.terminalMeshes.get(id)?.getObjectByName('shutter-door');
       if (door) door.visible = false;
     }
@@ -1349,7 +1367,7 @@ export class Game {
     this.terminals.restore(s.terminals);
     for (const [id, box] of this.shutterBoxes) {
       const on = this.terminals.state(id).on;
-      box.active = on; this.collision.setDynamicActive(id, on);
+      box.active = on; this.collision.setDynamicActive('shutter:' + id, on);
       const door = this.terminalMeshes.get(id)?.getObjectByName('shutter-door');
       if (door) door.visible = on;
     }
@@ -1564,6 +1582,10 @@ export class Game {
       fl.light.intensity *= fl.fixture.visible?1 - 0.96 * blackout:0;
       fl.light.userData.lens.color.copy(fl.light.color).multiplyScalar(fl.light.intensity / base);
     }
+    for (const [id, lamps] of this.breakerLampLights) {
+      const on = this.terminals.state(id).on;
+      for (const l of lamps) l.intensity = on ? (l.userData.breakerBase ?? l.intensity) : 0;
+    }
     this.radio.update(activeDt);
     this.acoustic?.update(dt);
     this.horrorTimer -= activeDt;
@@ -1699,8 +1721,8 @@ export class Game {
     // Weapons
     if(this.physicalProps?.carried && this.input.mouse.left){
       // Throw the carried distraction instead of firing this frame.
-      this.physicalProps.throwProp(this.player.camera);
-      this.input.mouse.left = false;
+      // Only consume the click when the throw actually happened.
+      if (this.physicalProps.throwProp(this.player.camera)) this.input.mouse.left = false;
     }
     this.physicalProps?.update(dt,{
       px:this.player.x, pz:this.player.z, py:this.player.position.y, pyaw:this.player.yaw,
@@ -3032,6 +3054,9 @@ export class Game {
     }
     const result = this.terminals.activate(def);
     if (!result) return;
+    // LED reflects the terminal's state: green on, amber off.
+    const led = this.terminalMeshes.get(def.id)?.getObjectByName('led') as THREE.Mesh | undefined;
+    if (led) (led.material as THREE.MeshBasicMaterial).color.setHex(this.terminals.state(def.id).on ? 0x40ff70 : 0xffb040);
     if (result.cue) this.audio.play(result.cue, { pos: new THREE.Vector3(def.x, 1.2, def.z) });
     if (result.caption && this.settings.captions) this.caption(result.caption, new THREE.Vector3(def.x, 1.2, def.z), 2);
     if (result.effect === 'breaker') {
@@ -3045,7 +3070,7 @@ export class Game {
       const box = this.shutterBoxes.get(def.id);
       const door = this.terminalMeshes.get(def.id)?.getObjectByName('shutter-door');
       const on = this.terminals.state(def.id).on;
-      if (box) { this.collision.setDynamicActive(def.id, on); box.active = on; }
+      if (box) { this.collision.setDynamicActive('shutter:' + def.id, on); box.active = on; }
       if (door) door.visible = on;
       this.collision.reindexDynamics();
       this.refreshGeometry();
@@ -3155,10 +3180,11 @@ export class Game {
         this.audio.play('objective');
       }};
     }
-    const candidates: Array<{ prompt: string; action: () => void; dist: number }> = [];
+    const candidates: Array<{ prompt: string; action: () => void; dist: number; prio: number }> = [];
 
-    const consider = (dist: number, prompt: string, action: () => void): void => {
-      if (dist < 2.6) candidates.push({ prompt, action, dist });
+    // Ambient props (prio 1) never shadow objective interactions (prio 0).
+    const consider = (dist: number, prompt: string, action: () => void, prio = 0): void => {
+      if (dist < 2.6) candidates.push({ prompt, action, dist, prio });
     };
 
     const pack=this.session.pack;
@@ -3456,8 +3482,8 @@ export class Game {
       const near=this.physicalProps.nearest(px,pz,this.player.yaw);
       if(near&&near.action==='pickup'&&near.prop.def.carryable)consider(near.dist,near.prompt,()=>{
         if(this.physicalProps!.pickUp(near.prop,this.player.camera))this.audio.play('door_unlock',{pos:this.player.position,volume:.4});
-      });
-      else if(near&&near.action==='drag')consider(near.dist,near.prompt,()=>{/* hold F to drag — handled in the physics update */});
+      },1);
+      else if(near&&near.action==='drag')consider(near.dist,near.prompt,()=>{/* hold F to drag — handled in the physics update */},1);
     }
     for(const def of this.terminalDefs){
       const d=Math.hypot(px-def.x,pz-def.z);
@@ -3471,10 +3497,10 @@ export class Game {
       else consider(d,`[F] ${def.label} · ${s.on?'RUNNING':'STOPPED'}`,()=>this.activateTerminal(def));
     }
     // Empty containers must never obscure a door or an objective.
-    if(!candidates.length&&salvage&&pack)return {pry:salvage,action:()=>{},
+    if(!candidates.some(c=>c.prio===0)&&salvage&&pack)return {pry:salvage,action:()=>{},
       prompt:pack.used>=pack.capacity?'PACK FULL · [I]':'HOLD [F] PRY · 2.5s · LOUD · +1 SALVAGE'};
     if (candidates.length === 0) return null;
-    candidates.sort((a, b) => a.dist - b.dist);
+    candidates.sort((a, b) => a.prio - b.prio || a.dist - b.dist);
     return { prompt: candidates[0].prompt, action: candidates[0].action };
   }
 

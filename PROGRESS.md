@@ -1,6 +1,17 @@
 # PROGRESS
 
-## Current state — v5.6.0 “Improvised Survival” (implemented, verified)
+## Current state — v5.6.1 “Improvised Survival” audit patch (implemented, verified)
+
+## V5.6.1 — Audit remediation (P1 fixes)
+
+Audited V5.6.0 against its README promises and found five P1 defects, all fixed:
+1. **Shutters never blocked the player** — `setDynamicActive` was called with the bare def id while shutter boxes are registered as `'shutter:' + id` (3 call sites: activate, reset, campaign restore). Fixed.
+2. **Outpost props/terminals embedded in walls** — chairs, desks and cabinets spawned on the z = −21 wall line, a bed duplicated a static bed, a cabinet overlapped a locker; lab/breaker terminals floated in doorway gaps and the north shutter sealed nothing. Re-planned to verified open floor (barracks gaps, lab, armory, courtyard, bunker); north shutter now covers the −6.25 barricade window.
+3. **Unbreakable furniture destroyed by one huge hit** — the scuff special case only applied below 50% of hp, so a 200-dmg hit destroyed a 160-hp cabinet. Scuff scaling now applies always, with no hp floor, so repeated attacks wear furniture down.
+4. **Dynamic-box leak on restart** — `PhysicalProps.reset()` deactivated old boxes but never removed them, growing `world.dynamics` by ~23 per restart. Added `CollisionWorld.removeDynamic()`/`dynamicCount()`; reset removes before respawning.
+5. **Breakers dead in Saint Mercy / Office** — both builders return `flickerLights: []`, so breaker toggles only captioned. Mercy breakers now bind to `expansion.lamps` PointLights (dimmed in `updateVisuals`); terminal LEDs reflect state everywhere.
+
+Also: prop candidates no longer shadow supply-case prompts (priority tiers in `getNearestInteraction`, plus props are filtered off rolled case positions after `rollCases`); throw only consumes the mouse click when the throw succeeds; dead `Terminals.markDestroyed` removed. Regression tests added (unbreakable wear-down, reset leak, exact-id activation). Verified: `npm test` **346/346** (38 files), `npm run build` clean, `npm run test:browser` 7/10 (same 3 pre-existing failures). Known partials: camera feeds and ventilation machinery are caption/state toggles without a rendered feed or mechanical effect; hazards warn only, per README. Visual check still pending a real-GPU run.
 
 ## V5.6.0 — Improvised Survival (implemented, verified)
 

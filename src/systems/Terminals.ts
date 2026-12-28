@@ -33,14 +33,14 @@ export interface HazardDef {
 /** Environmental terminals per location, in local coordinates. */
 export const TERMINAL_PLANS: Record<'outpost' | 'office' | 'ward', TerminalDef[]> = {
   outpost: [
-    { id: 'brk_barracks', kind: 'breaker', x: -13, z: -21, label: 'BARRIERS BREAKER', room: 'BARRACKS' },
-    { id: 'brk_lab', kind: 'breaker', x: 17, z: 0, label: 'LAB BREAKER', room: 'LABORATORY' },
+    { id: 'brk_barracks', kind: 'breaker', x: -13, z: -22, label: 'BARRIERS BREAKER', room: 'BARRACKS' },
+    { id: 'brk_lab', kind: 'breaker', x: 36, z: -4, label: 'LAB BREAKER', room: 'LABORATORY' },
     { id: 'brk_bunker', kind: 'breaker', x: -13, z: 24, label: 'BUNKER BREAKER', room: 'BUNKER' },
     { id: 'int_courtyard', kind: 'intercom', x: -9, z: 0, label: 'COURTYARD INTERCOM' },
-    { id: 'cam_console', kind: 'camera', x: 13, z: 0, label: 'SECURITY CONSOLE' },
+    { id: 'cam_console', kind: 'camera', x: 14, z: 2, label: 'SECURITY CONSOLE' },
     { id: 'ext_gen', kind: 'extinguisher', x: -23, z: 14, label: 'FIRE EXTINGUISHER' },
     { id: 'mach_gen', kind: 'machinery', x: -24, z: 13, label: 'VENTILATION CONTROLS' },
-    { id: 'shutter_north', kind: 'shutter', x: -7.9, z: -11.5, label: 'NORTH SHUTTER', axis: 'x' },
+    { id: 'shutter_north', kind: 'shutter', x: -6.25, z: -12, label: 'NORTH SHUTTER', axis: 'x' },
   ],
   office: [
     { id: 'brk_typing', kind: 'breaker', x: -14, z: 8, label: 'TYPING POOL BREAKER', room: 'TYPING POOL' },
@@ -92,8 +92,6 @@ export class Terminals {
   update(dt: number): void {
     for (const s of this.states.values()) s.cooldown = Math.max(0, s.cooldown - dt);
   }
-
-  markDestroyed(id: string): void { this.state(id).destroyed = true; }
 
   snapshot(): Record<string, { on: boolean; camIndex: number; destroyed: boolean }> {
     const out: Record<string, { on: boolean; camIndex: number; destroyed: boolean }> = {};

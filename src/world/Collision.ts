@@ -46,6 +46,13 @@ export class CollisionWorld {
     if (idx >= 0) this.dynamics[idx].active = active;
   }
 
+  removeDynamic(id: string): void {
+    const idx = this.dynamics.findIndex((d) => d.id === id);
+    if (idx >= 0) this.dynamics.splice(idx, 1);
+  }
+
+  dynamicCount(): number { return this.dynamics.length; }
+
   dynamicBox(id: string): DynamicBox | undefined {
     return this.dynamics.find((d) => d.id === id);
   }

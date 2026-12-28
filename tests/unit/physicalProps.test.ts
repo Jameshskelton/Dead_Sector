@@ -131,6 +131,37 @@ describe('PhysicalProps', () => {
     expect(cabinet.hp).toBeGreaterThan(before - 30); // unbreakable: cosmetic wear only
   });
 
+  it('unbreakable furniture survives a single oversized hit but wears down over repeated attacks', () => {
+    const { props } = harness();
+    const cabinet = props.spawn('metal_cabinet', 0, 0)!; // 160 hp, unbreakable
+    props.damage(cabinet.id, 200); // one huge hit must not destroy it
+    expect(cabinet.alive).toBe(true);
+    expect(cabinet.hp).toBeGreaterThan(100); // scuff scaling: 200 * .25
+    for (let i = 0; i < 30; i++) props.damage(cabinet.id, 30); // repeated hits wear it out
+    expect(cabinet.alive).toBe(false);
+  });
+
+  it('reset() removes old dynamic boxes instead of leaking them', () => {
+    const { world, props } = harness();
+    props.spawnPlan([{ kind: 'chair', x: 0, z: 0 }, { kind: 'crate', x: 2, z: 2 }, { kind: 'bottle', x: 4, z: 4 }]);
+    expect(world.dynamicCount()).toBe(3);
+    props.reset();
+    expect(world.dynamicCount()).toBe(3);
+    props.reset();
+    expect(world.dynamicCount()).toBe(3);
+  });
+
+  it('dynamic box activation matches exact ids (shutter boxes use a prefix)', () => {
+    const world = new CollisionWorld();
+    world.addDynamic({ id: 'shutter:north', active: false, minX: 0, maxX: 1, minZ: 0, maxZ: 1, minY: 0, maxY: 2, material: 'metal' });
+    world.setDynamicActive('north', true); // bare id must not match
+    expect(world.dynamicBox('shutter:north')?.active).toBe(false);
+    world.setDynamicActive('shutter:north', true);
+    expect(world.dynamicBox('shutter:north')?.active).toBe(true);
+    world.removeDynamic('shutter:north');
+    expect(world.dynamicBox('shutter:north')).toBeUndefined();
+  });
+
   it('barricade entries expose live furniture for zombie obstruction handling', () => {
     const { props } = harness();
     props.spawn('chair', 0, 0);

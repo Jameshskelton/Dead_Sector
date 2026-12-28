@@ -256,17 +256,19 @@ export class PhysicalProps {
     for (const p of plan) this.spawn(p.kind, p.x, p.z, p.yaw ?? 0);
   }
 
-  reset(): void {
+  /** Respawn from the plan, optionally skipping entries the host rejects
+   *  (e.g. props that would land on top of a supply case). */
+  reset(accept?: (kind: PropKind, x: number, z: number) => boolean): void {
     for (const p of this.props) {
-      this.scene.remove(p.mesh);
-      this.world.setDynamicActive(p.id, false);
+      if (p.mesh.parent) p.mesh.parent.remove(p.mesh);
+      this.world.removeDynamic(p.id);
     }
     this.props = [];
     this.carried = null;
     this.nextId = 0;
     this.shards.forEach(s => { s.life = 0; });
     this.debris.count = 0;
-    for (const p of this.plan) this.spawn(p.kind, p.x, p.z, p.yaw ?? 0);
+    for (const p of this.plan) if (!accept || accept(p.kind, p.x, p.z)) this.spawn(p.kind, p.x, p.z, p.yaw ?? 0);
   }
 
   /** Heavy upright props block navigation; light and toppled ones cost. */
@@ -357,13 +359,15 @@ export class PhysicalProps {
   damage(id: string, dmg: number): boolean {
     const p = this.props.find(x => x.id === id);
     if (!p || !p.alive || p.state === 'carried') return false;
-    if (!p.def.breakable && dmg < p.def.hp * .5) {
-      // Unbreakable furniture takes cosmetic scuffs only; zombie attacks
-      // still wear it down so no barricade is permanent.
-      p.hp = Math.max(1, p.hp - dmg * .25);
-      return true;
+    if (!p.def.breakable) {
+      // Heavy furniture scuffs instead of shattering, so no single oversized
+      // hit destroys it — but repeated attacks still wear it down, so no
+      // barricade is permanent.
+      p.hp -= dmg * .25;
+      if (p.hp > 0) return true;
+    } else {
+      p.hp -= dmg;
     }
-    p.hp -= dmg;
     p.state = 'awake'; p.sleepTimer = 0;
     if (p.hp <= 0) { this.destroy(p); return true; }
     return false;
@@ -428,8 +432,8 @@ export class PhysicalProps {
       if (!p || p.kind !== d.kind) continue;
       p.x = d.x; p.z = d.z; p.yaw = d.yaw; p.hp = d.hp; p.toppled = d.toppled; p.alive = d.alive;
       p.state = p.alive ? (d.toppled ? 'toppled' : 'sleeping') : 'destroyed';
-      if (!p.alive) { this.scene.remove(p.mesh); this.world.setDynamicActive(p.id, false); }
-      else { if (!p.mesh.parent) this.scene.add(p.mesh); p.syncBox(); p.applyPose(); }
+      if (!p.alive) { if (p.mesh.parent) p.mesh.parent.remove(p.mesh); this.world.setDynamicActive(p.id, false); }
+      else { if (p.mesh.parent !== this.scene) this.scene.add(p.mesh); p.syncBox(); p.applyPose(); }
     }
     this.world.reindexDynamics();
   }
