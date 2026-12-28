@@ -321,6 +321,28 @@ export class WeaponSystem {
     return true;
   }
 
+  canRecoverEcho(id:string,rounds:number){
+    const gun=this.owned.find(w=>w.def.id===id);
+    return !gun || (rounds>0&&gun.reserve<this.supply(gun.def.reserveMax));
+  }
+
+  recoverEcho(id:string,rounds:number){
+    const def=WEAPONS[id];
+    if(!Object.hasOwn(WEAPONS,id)||!def.magSize||!Number.isSafeInteger(rounds)||rounds<0)return false;
+    const gun=this.owned.find(w=>w.def.id===id);
+    if(gun){
+      const amount=Math.min(rounds,this.supply(def.reserveMax)-gun.reserve);
+      if(amount<=0)return false;
+      gun.reserve+=amount;
+    }else{
+      // No free refill, upgrades or multiplied ammo from the shop pathway.
+      const mag=Math.min(rounds,def.magSize);
+      this.owned.push({def,mag,reserve:Math.min(rounds-mag,this.supply(def.reserveMax)),tier:0});
+      this.switchTo(this.owned.length-1);
+    }
+    return true;
+  }
+
   private rarity(id:string){
     return ['plasma','marksman','lmg','hammer'].includes(id)?.35:id==='shotgun'?.67:1;
   }

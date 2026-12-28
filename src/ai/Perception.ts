@@ -44,6 +44,8 @@ export function sees(pos:Point,yaw:number,eye:number,player:Point,signal:PlayerS
 }
 
 export class Awareness {
+  pattern?:import('./Collective').Pattern;
+  delay=0;
   x=0;
   z=0;
   memory=0;
@@ -54,6 +56,7 @@ export class Awareness {
   retry=0;
 
   reset(){
+    this.pattern=undefined;this.delay=0;
     this.sight=false;
     this.x=this.z=0;
     this.memory=this.scan=this.strength=this.retry=0;
@@ -61,6 +64,7 @@ export class Awareness {
   }
 
   remember(x:number,z:number,seconds:number){
+    this.pattern=undefined;this.delay=0;
     if(Math.hypot(x-this.x,z-this.z)>.55){
       this.trail.length=0;
       this.retry=0;

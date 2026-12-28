@@ -826,7 +826,21 @@ export class ZombieSystem {
       return;
     }
 
-    if(!m.sight&&tactics.nextScan<=0){
+    if(m.memory<=0||crawling)m.pattern=undefined;
+    if(m.pattern && !m.sight && !inReach){
+      m.delay-=dt;
+      const dx=m.x-z.pos.x,dz=m.z-z.pos.z;
+      if(m.delay>0 || m.pattern==='listen'||m.pattern==='imitate'||
+        (m.pattern!=='siege' && dx*dx+dz*dz<2.25)){
+        z.state='search';
+        z.yaw=Math.atan2(dx,dz);
+        this.animateWalk(z,dt,0);
+        z.parts.head.rotation.z=m.pattern==='imitate'?.45:.23;
+        this.updateHitbox(z);
+        return;
+      }
+    }
+    if(!m.sight&&!m.pattern&&tactics.nextScan<=0){
       tactics.nextScan=.45+.04*(z.id%5);
       tactics.breach=false;
       this.coordinate(z,ctx);
@@ -920,9 +934,9 @@ export class ZombieSystem {
       if(tracking||Math.hypot(tactics.gateX-z.pos.x,tactics.gateZ-z.pos.z)<1)tactics.divert=0;
     }
     const diverting=tactics.divert>0&&m.memory>0;
-    const breaching=!tracking&&(tactics.breach||diverting)&&m.memory>0;
-    const goalX=tracking?playerX:diverting?tactics.gateX:breaching?tactics.x:m.x;
-    const goalZ=tracking?playerZ:diverting?tactics.gateZ:breaching?tactics.z:m.z;
+    const breaching=!tracking&&(tactics.breach||diverting||m.pattern==='siege')&&m.memory>0;
+    const goalX=tracking?playerX:diverting?tactics.gateX:tactics.breach?tactics.x:m.x;
+    const goalZ=tracking?playerZ:diverting?tactics.gateZ:tactics.breach?tactics.z:m.z;
     const gx=goalX-z.pos.x,gz=goalZ-z.pos.z;
     const range=Math.hypot(gx,gz);
     z.prevPos.copy(z.pos);

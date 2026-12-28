@@ -30,7 +30,7 @@ export class Horde extends THREE.Group {
     batch.setColorAt(batch.count++,mat.color);
   };
 
-  prepare(actors:readonly Zombie[],camera:THREE.Camera){
+  prepare(actors:readonly Zombie[],camera:THREE.Camera,bodies?:readonly THREE.Group[]){
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     for(const batch of this.batches.values()) batch.count=0;
@@ -45,6 +45,15 @@ export class Horde extends THREE.Group {
         root.updateWorldMatrix(true,true);
         root.traverseVisible(this.pack);
       }
+      this.hidden.push(root);
+      root.visible=false;
+    }
+    // The three resting echoes share the same geometry and materials as the horde.
+    if(bodies)for(const root of bodies){
+      if(!root.visible)continue;
+      root.updateWorldMatrix(true,true);
+      this.bounds.center.setFromMatrixPosition(root.matrixWorld);
+      if(this.frustum.intersectsSphere(this.bounds))root.traverseVisible(this.pack);
       this.hidden.push(root);
       root.visible=false;
     }

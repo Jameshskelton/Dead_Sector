@@ -1,7 +1,7 @@
 export const supplies = {
   dressing: {name:'Dressing',size:1,detail:'Stop bleeding and heal 20 HP.'},
   kit: {name:'Trauma kit',size:2,detail:'Heal fully, splint a leg and stop bleeding.'},
-  serum: {name:'Antiviral',size:1,detail:'Clear infection from a bite.'},
+  serum: {name:'Antiviral',size:1,detail:'Clear infection and reduce signal exposure by 35.'},
   ammo: {name:'Loose rounds',size:1,detail:'Recover reserve rounds scaled by difficulty.'},
   frag: {name:'Fragmentation grenade',size:2,detail:'Move a grenade to your belt.'},
   scrap: {name:'Salvage',size:1,detail:'Use 2 for a dressing. Other options include ammunition, construction and repairs.'},
@@ -58,7 +58,7 @@ export class FieldPack {
     this.items.ammo++;
     return true;
   }
-  use(id:Supply,p:Patient,ammo:()=>boolean){
+  use(id:Supply,p:Patient,ammo:()=>boolean,exposed=false){
     if(!this.items[id])return 'Empty';
     switch(id){
       case 'dressing':
@@ -69,7 +69,7 @@ export class FieldPack {
         p.health=id==='kit'?p.maxHealth:Math.min(p.maxHealth,p.health+20);
         break;
       case 'serum':
-        if(!this.infected)return 'No infection';
+        if(!this.infected&&!exposed)return 'No infection';
         this.infected=false;
         break;
       case 'ammo':

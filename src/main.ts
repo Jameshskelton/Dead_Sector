@@ -135,6 +135,9 @@ async function boot(): Promise<void> {
       $('epilogue').textContent=text+'  /  '+game!.campaign.seen.size+' of 5 endings'+
         (stats.escaped&&op.zeroDead&&!game!.daily?' · NEW GAME PLUS AVAILABLE':'')+
         (stats.escaped&&op.zeroDead&&op.sent&&game!.weapons.armory.linked?' / 317 · Your headset clicks. You hear yourself asking for a bed.':'')+
+        (stats.escaped&&game!.resonance.count===3?(ward?
+          ' / BED ZERO · A second ambulance lands. The sheet on the stretcher rises and falls in time with your breathing.':
+          ' / RETURN CHANNEL · At 18:41 command receives your warning. The helicopter never leaves. You watch yourself step off it.'):'')+
         (stats.escaped&&game!.dispatchReport?' / '+game!.dispatchReport:'');
     }
     $('outcome').classList.toggle('danger',!stats.escaped);

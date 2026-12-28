@@ -17,6 +17,9 @@ export type {GameMode} from './core/GameSession';
 import { freshSeed,randomStream } from './core/SeededRandom';
 import { FrameProfiler } from './core/FrameProfiler';
 import {Transmission} from './systems/Transmission';
+import {Exposure} from './systems/Exposure';
+import {Echoes} from './systems/Echoes';
+import {coordinate} from './ai/Collective';
 import {safeRoomAt} from './systems/SafeRooms';
 import {Radio, CHAPTER_LINES, type Speaker} from './systems/Radio';
 import {supplyScale,difficultyFor,modifiersFor,type Difficulty} from './systems/Modifiers';
@@ -440,7 +443,10 @@ export class Game {
 
     this.zombies = new ZombieSystem({
       onAttackPlayer: (_zid, dmg, fx, fz,bite) => this.handleZombieAttack(dmg, fx, fz,bite),
-      onZombieKilled: (_id, wasHead, isMelee, pos, type) => this.handleZombieKilled(type, wasHead, isMelee, pos),
+      onZombieKilled: (id, wasHead, isMelee, pos, type) => {
+        if(this.echoes.rising?.id===id)this.echoes.release();
+        this.handleZombieKilled(type, wasHead, isMelee, pos);
+      },
       onBreakBarricade: (bid, dmg) => this.handleBarricadeBreak(bid, dmg,true),
       onLink: (p,z) => this.particles.tracer(p.x,p.y+0.8,p.z,z.x,z.y+1.4,z.z,0xdf75ff),
       onSmash: (pos,radius,damage) => {
@@ -497,7 +503,7 @@ export class Game {
 
   private buildWorld(): void {
     const map=this.map;
-    this.scene.add(this.transmission.figure.root,this.sites,...this.alarms.map(a=>a.button));
+    this.scene.add(this.echoes.root,this.resonance.glyphs,this.transmission.figure.root,this.sites,...this.alarms.map(a=>a.button));
     this.builtMap = this.ward?buildMercy(this.scene):this.officeFX?buildOffice(this.scene,this.officeFX):buildMap(this.scene,map);
     this.emergency = new EmergencyLighting(this.ward ?
       [32,8,-16].flatMap((z,i)=>[-1,1].map(s=>({x:128+s*8,y:4*i+2.86,z:z+3.34,drop:2.4}))) : this.officeFX ? OFFICE_EMERGENCY : OUTPOST_EMERGENCY);
@@ -871,6 +877,22 @@ export class Game {
     this.audio.init(this.location,this.runSeed);
     this.stepDistance=0;
     this.resetRun();
+    this.heardEcho=false;
+    this.relays=this.sites.cases.filter(c=>c.tape>=0).sort((a,b)=>a.tape-b.tape);
+    this.resonance.reset(seed,this.relays);
+    this.echoes.begin(this.ward,this.attempt,this.linked&&!resuming);
+    this.echoes.root.visible=this.resonance.glyphs.visible=this.linked;
+    const previous=this.echoes.entries[0];
+    if(previous){
+      for(const id of previous.boards){
+        const b=this.barricades.get(id);
+        if(!b)continue;
+        b.maxHp=b.def.maxHp*2;
+        b.hp=Math.ceil(b.maxHp*.65);
+        this.showBoards(b);
+      }
+      this.hud.showKillfeed('LAST CONTACT · W'+previous.wave+' · '+WEAPONS[previous.gun].name+' · [K]','#ffcd76');
+    }
     if(resuming||this.daily)this.region.dispatch={power:false,doctor:false,research:false,outbreak:false};
     if(this.operation&&!resuming){
       const d=this.region.dispatch;
@@ -1088,6 +1110,7 @@ export class Game {
       attempt:this.attempt,paid:this.paid,plus:this.plus,seed:this.runSeed,wave:this.wave,
       points:this.points,kills:this.kills,headshots:this.headshots,elapsed:this.session.elapsed,
       difficulty:this.difficulty,modifiers:[...this.activeModifiers],
+      signalState:this.resonance.snapshot(),heardEcho:this.heardEcho,
       region:this.region.snapshot(),dread:this.dread.snapshot(),
       op:{...this.operation!},pack:this.session.pack!.snapshot(),grid:this.grid.snapshot(),
       player:{x:p.x,z:p.z,yaw:p.yaw,pitch:p.pitch,health:p.health,max:p.maxHealth,grenades:p.grenades},
@@ -1117,6 +1140,9 @@ export class Game {
     if(!s||s.modifiers?.includes('one-life'))return false;
     this.start('operation',s.seed,s.plus,true,{difficulty:s.difficulty??'normal',modifiers:s.modifiers??[]});
     this.attempt=s.attempt;
+    this.resonance.reset(s.seed,this.relays,s.signalState);
+    this.heardEcho=!!s.heardEcho;
+    this.echoes.begin(this.ward,this.attempt,this.linked);
     if(s.report)Object.assign(this.report,s.report);
     if(s.dread)this.dread.restore(s.dread);
     if(s.region)Object.assign(this.region,s.region);
@@ -1189,6 +1215,7 @@ export class Game {
 
   quitToMenu(): void {
     this.phase = 'menu';
+    this.echoes.root.visible=this.resonance.glyphs.visible=false;
     this.audio.stop();
     this.callbacks.onPhaseChange(this.phase);
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
@@ -1199,6 +1226,7 @@ export class Game {
 
   private gameOver(escaped=false): void {
     if (this.phase==='gameover') return;
+    if(!escaped&&this.linked)this.rememberDeath();
     const pool=this.missionXP;
     const banked=Math.max(0,(escaped?pool:Math.floor(pool/2))-this.paid);
     if(this.operation&&escaped&&!this.daily){
@@ -1278,7 +1306,7 @@ export class Game {
         this.monitors.renderFeed(this.renderer,this.scene,this.player.camera,[this.air,this.contacts],feed=>{
           // Batch only actors in this lens and use the same light count as the main pass.
           try{
-            this.horde.prepare(this.zombies.actors,feed);
+            this.horde.prepare(this.zombies.actors,feed,this.echoes.bodies);
             this.lights.prepare(this.scene,feed,this.settings.graphics);
             this.renderer.render(this.scene,feed);
           }finally{
@@ -1287,7 +1315,7 @@ export class Game {
           }
         });
       this.contacts.refresh(this.zombies.actors,camera,!!this.officeFX);
-      this.horde.prepare(this.zombies.actors,camera);
+      this.horde.prepare(this.zombies.actors,camera,this.echoes.root.visible?this.echoes.bodies:undefined);
       try {
         this.lights.prepare(this.scene,camera,this.settings.graphics);
         this.signal.draw(this.renderer,this.scene,camera,this.settings,
@@ -1691,6 +1719,107 @@ export class Game {
     }
   }
 
+  readonly resonance=new Exposure();
+  readonly echoes=new Echoes();
+  private heardEcho=false;
+  private signalLog(){
+    const area=(p:{x:number;z:number})=>this.ward?mercyArea(p.z,p.x):sectorAt(p.x,p.z);
+    const range=(p:{x:number;z:number})=>Math.round(Math.hypot(p.x-this.player.x,p.z-this.player.z))+' m';
+    const cards:Choice[]=this.relays.map((site,i)=>({
+      category:'Relay 0'+(i+1)+' · '+range(site),name:area(site),
+      detail:this.resonance.decoded&(1<<i)?'Disconnected': 'Stand near the recording case. At 40% signal press F to disconnect.',
+      color:'#8de6ca',pick:()=>this.intel()
+    }));
+    for(const e of this.echoes.entries)cards.push({
+      category:'W'+e.wave+' · '+e.kills+' kills · '+range(e),name:area(e),
+      detail:e.claimed?'Recovered':e===this.echoes.rising?.record?'Moving. Kill the carrier first.':
+        WEAPONS[e.gun].name+' · '+e.rounds+' rounds · F to recover at the body.',
+      color:'#ffbc68',pick:()=>this.intel()
+    });
+    const tip=this.ward?'Crouch at a powered lift to reverse it.':'Open service latches from outside.';
+    this.panel.show('Lost transmissions','SIGNAL '+Math.floor(this.resonance.level)+'% · Antiviral −35 · Powered safe rooms drain signal · At 60% '+tip,cards,()=>this.intel());
+  }
+  private relays:{x:number;z:number}[]=[];
+  private get linked(){return !!this.operation&&!this.daily;}
+  private get relayIndex(){
+    const p=this.player;
+    return this.relays.findIndex(({x,z},i)=>!(this.resonance.decoded&(1<<i))&&
+      Math.hypot(p.x-x,p.z-z,p.position.y-floorAt(x,z))<4&&
+      this.collision.clearSegment(p.x,p.position.y+1.4,p.z,x-p.x,floorAt(x,z)-p.position.y,z-p.z));
+  }
+
+  private rememberDeath(){
+    const gun=this.weapons.current?.def.magSize?this.weapons.current:this.weapons.ownedWeapons.find(w=>w.def.magSize);
+    if(!gun)return;
+    const p=this.player;
+    this.echoes.record({attempt:this.attempt,x:p.x,z:p.z,yaw:p.yaw,wave:this.wave,kills:this.kills,
+      rounds:gun.mag+gun.reserve,gun:gun.def.id,claimed:false,turned:false,
+      boards:this.barricadeBoxes.filter(b=>b.alive&&b.maxHp>b.def.maxHp).map(b=>b.id)});
+  }
+
+  private tryReturn(hp:number,speed:number){
+    const p=this.player;
+    if(this.echoes.rising||this.session.boss||this.migration||this.operation?.extraction!=='none')return false;
+    for(const e of this.echoes.entries){
+      if(e.claimed||e.turned||this.echoes.checked.has(e))continue;
+      const d=Math.hypot(e.x-p.x,e.z-p.z),y=floorAt(e.x,e.z);
+      if(d<4||d>11||Math.abs(y-p.position.y)>1||this.nav.blocked[this.nav.cellIndex(e.x,e.z)]||
+        !this.collision.clearSegment(p.x,p.position.y+1.4,p.z,e.x-p.x,y-p.position.y-.6,e.z-p.z))continue;
+      // One roll per body per deployment. Camping nearby must not guarantee a rise.
+      this.echoes.checked.add(e);
+      if(this.resonance.draw()>.38+this.resonance.level*.003)return false;
+      const actor=this.zombies.spawn('shambler',e.x,e.z,hp,speed);
+      if(!actor)return false;
+      this.zombies.layDormant(actor,e.yaw);
+      actor.mind.remember(p.x,p.z,12);
+      actor.state='rising';
+      actor.stateTimer=0;
+      this.echoes.rise(e,actor.id,actor.parts.root);
+      this.broadcast('RESPONSE / That is my pack. Why is it moving?');
+      return true;
+    }
+    return false;
+  }
+
+  private updateSignal(dt:number,safe:boolean,quiet:boolean){
+    const s=this.resonance,p=this.player,op=this.operation!;
+    const active=this.waveActive&&op.extraction==='none'&&!op.decision&&!this.session.boss;
+    const near=this.relayIndex;
+    const event=s.update(dt,near,(!this.grid.online||this.blackout)&&!this.storm.flashlight,
+      safe&&this.grid.online&&!this.blackout&&near<0,active,this.zombies.nearby(p.x,p.z,5),quiet&&op.messageTime<=0);
+    if(!active||this.dread.events.current||this.dread.hush>0||this.migration)return;
+    if(this.spawnBudget>0&&s.due(dt)){
+      const gates=this.barricadeBoxes.filter(b=>b.alive).map(b=>b.def);
+      const site=this.relays[Math.floor(s.draw()*this.relays.length)];
+      const group=coordinate(this.zombies.actors,gates,site,s.draw);
+      if(group?.pattern==='imitate'){
+        this.audio.play('radio',{pos:group.source,volume:.52,rate:.65});
+        if(op.messageTime<=0)this.broadcast(this.ward?'WARD C / Visiting hours. Visiting hours. Visiting—':'SENTRY / Present your pass. Present your face.');
+      }
+    }
+    if(op.messageTime>0)return;
+    const last=this.echoes.entries[0];
+    if(last&&!this.heardEcho&&Math.hypot(last.x-p.x,last.z-p.z)<12){
+      this.heardEcho=true;
+      this.broadcast('RECOVERED / Wave '+last.wave+'. '+last.kills+' confirmed. I can hear myself breathing in the bag.');
+      return;
+    }
+    if(!event)return;
+    if(event==='manifest'&&!this.settings.reducedMotion){
+      this.transmission.apparition();
+    }else if(event==='steps'){
+      const pos=p.position.clone().add(new THREE.Vector3(Math.sin(p.yaw)*3,0,Math.cos(p.yaw)*3));
+      this.audio.play('footstep',{pos,volume:.85,rate:.73});
+      if(this.settings.captions)this.caption('FOOTSTEPS',pos,1);
+    }else if(event==='static'){
+      this.audio.play('radio',{volume:.36,rate:.7});
+      if(this.settings.captions)this.hud.caption('RADIO STATIC',1,0);
+    }else if(event==='whisper'){
+      this.audio.play('gasp',{ambient:true,volume:.38,rate:.75});
+      this.broadcast('ECHO / Stay near the tapes. You can hear us there.');
+    }else this.broadcast('RESPONSE / '+this.kills+' kills. I remember every one of them.');
+  }
+
   private updateDread(dt:number){
     const op=this.operation!,p=this.player;
     this.syncWard();
@@ -1732,6 +1861,7 @@ export class Game {
     const quiet=this.waveActive&&this.wave>=3&&!protectedArea&&!beat&&!this.dread.events.current&&
       this.dread.hush<=0&&this.dread.stress<.58&&!this.transmission.figure.root.visible&&
       this.transmission.dim<=0&&p.health>=40&&!hazard&&!this.migration;
+    if(this.linked)this.updateSignal(dt,safe,quiet);
     this.haunting.update(dt,p.camera,this.collision,this.barricadeBoxes,quiet,()=>{
       for(const {unlocked,def:{x,z}} of this.doors.values()){
         if(!unlocked&&Math.hypot(x-p.x,z-p.z)<13&&this.zombies.nearby(x,z,4))
@@ -1838,6 +1968,11 @@ export class Game {
     const section=chapter(this.wave);
     const cache=this.cachePoint;
     if(cache&&op.extraction==='none')line+='\n[A] Emergency cache · '+Math.ceil(Math.hypot(cache.x-this.player.x,cache.z-this.player.z))+' m';
+    if(this.linked){
+      const s=this.resonance;
+      line+='\nSIGNAL '+Math.floor(s.level)+'% · RELAYS '+s.count+'/3'+
+        (this.relayIndex>=0?(s.level>=40?' · [F] DECODE':' · TUNING TO 40%'):'');
+    }
     const readout=(this.plus?'NG+ · ':'')+'CH '+(section+1)+' / '+this.story[section][0].toUpperCase()+'\n'+line+'\n'+this.missionXP+' XP pending · ×'+op.multiplier+' · REC '+op.tapes.length+'/3'+
       (this.ward&&this.region.dose>0?'\nSURGERY AIR · '+Math.ceil(this.region.dose/14*100)+'% · FAN CONTROL IN WARD C':'')+
       (op.messageTime>0?'\n'+op.message:this.dossier&&!this.waveActive?'\n[J] Workbench · [K] '+this.orderText():'');
@@ -1854,8 +1989,17 @@ export class Game {
     const room = this.ward ? (Math.hypot(this.player.x-mercyMed.x,this.player.z-mercyMed.z)<2.4?{name:'Ward C triage'}:undefined)
       : !this.officeFX && safeRoomAt(this.player.x, this.player.z);
     if (room && !this.waveActive && (!this.operation || (!this.operation.decision && this.operation.extraction==='none'))) {
-      if (!this.safeRoomFlag) { this.safeRoomFlag = true; this.saveCheckpoint(); }
-      this.hud.showKillfeed('SAFE ROOM · '+room.name.toUpperCase()+'','#95e4ce');
+      if (!this.safeRoomFlag) {
+        this.safeRoomFlag = true;
+        this.saveCheckpoint();
+        this.hud.showKillfeed('SAFE ROOM · '+room.name.toUpperCase(),'#95e4ce');
+      }
+      if(this.linked){
+        const s=this.resonance;
+        const hint=this.relayIndex>=0?s.level>=40?'[F] DECODE':'TUNING TO 40%':this.grid.online&&!this.blackout?'RECOVERING':'NO POWER';
+        const text=room.name+' · SIGNAL '+Math.floor(s.level)+'% · '+hint+'\nLeave to start the next wave · [K] Intel';
+        if(this.missionHud.textContent!==text)this.missionHud.textContent=text;
+      }
       return;
     }
     this.safeRoomFlag = false;
@@ -1984,6 +2128,11 @@ export class Game {
     const spawn=this.session.nextSpawn();
     if(!spawn) return false;
     const {id,hp,speed,spec}=spawn;
+    if(this.linked&&!ambush&&id==='shambler'&&this.tryReturn(hp,speed)){
+      this.session.queue.pop();
+      this.spawnBudget--;
+      return true;
+    }
     const sleeping=!ambush&&!this.migration&&id==='shambler'&&this.session.sleepers>0;
     if(!sleeping&&!ambush&&id==='shambler'&&this.haunting.allowed&&this.haunting.canRise&&
        this.operation?.extraction==='none'&&!this.session.boss&&!this.migration&&
@@ -2307,6 +2456,8 @@ export class Game {
       name:this.orderText(),detail:orders[current][1]+' · +75 mission XP',color:'#ffc479',pick:this.finishChoice},
       {category:'Uplink',name:op.sent?'Complete':op.evidence.length+'/3 files',detail:status,color:'#8de6ca',pick:this.finishChoice},
       {category:'Persistent archive',name:'Read files',detail:'View the six records for this location across all runs.',color:'#deb4ff',pick:()=>this.intel(true)});
+    cards.push({category:'Signal · '+Math.floor(this.resonance.level)+'%',name:'Lost transmissions',
+      detail:'Locate relays and previous deaths · '+this.echoes.entries.length+' echoes',color:'#ffbc68',pick:()=>this.signalLog()});
     this.panel.show('Field dossier','OPTIONAL · '+(this.ward?'SAINT MERCY':'OUTPOST 13')+' · RUN '+this.runSeed,cards,this.finishChoice);
   }
 
@@ -2321,7 +2472,9 @@ export class Game {
         color:discard?'#ff8064':'#95ead3',detail:discard?'Discard one permanently':item.detail,
         pick:()=>{
           if(discard){pack.items[id]--;this.showPack(false,'Discarded '+item.name);return;}
-          const error=pack.use(id,this.player,()=>this.weapons.recoverAmmo());
+          const treat=id==='serum'&&this.linked&&this.resonance.level>0;
+          const error=pack.use(id,this.player,()=>this.weapons.recoverAmmo(),treat);
+          if(!error&&treat)this.resonance.level=Math.max(0,this.resonance.level-35);
           if(error){this.showPack(false,error);return;}
           this.finishChoice();
           this.audio.play('purchase');
@@ -2570,6 +2723,36 @@ export class Game {
     };
 
     const pack=this.session.pack;
+    if(op&&this.linked){
+      const relay=this.relayIndex;
+      if(relay>=0&&this.resonance.level>=40)consider(-1,'[F] DECODE AND DISCONNECT RELAY '+(relay+1),()=>{
+        if(!this.resonance.decode(relay))return;
+        op.bonus+=50;
+        const clues=this.ward?
+          ['The admissions desk logged you twice.','Your first bed was empty. The second was warm.','The pulse on the roof belongs to the building.']:
+          ['The helicopter called for rescue before takeoff.','The clock stopped to let the second crew catch up.','The tower is receiving from tomorrow.'];
+        this.broadcast('UNDERTRACK / '+clues[relay]);
+        this.report.decisions.push('Relay '+(relay+1)+' cut');
+        this.saveCheckpoint();
+      });
+      for(const e of this.echoes.entries){
+        if(e.claimed||e===this.echoes.rising?.record||!this.weapons.canRecoverEcho(e.gun,e.rounds))continue;
+        const dx=e.x-px,dz=e.z-pz,dy=floorAt(e.x,e.z)-this.player.position.y;
+        const distance=Math.hypot(dx,dy,dz);
+        if(distance>2.1||!this.collision.clearSegment(px,this.player.position.y+1.4,pz,dx,dy-.9,dz))continue;
+        consider(distance,'[F] RECOVER W'+e.wave+' · '+WEAPONS[e.gun].name+' · '+e.rounds+' RDS',()=>{
+          if(e.claimed)return;
+          if(!this.weapons.recoverEcho(e.gun,e.rounds)){
+            this.hud.showKillfeed('NO ROOM OR EMPTY MAGAZINE','#ffaa75');
+            return;
+          }
+          this.echoes.claim(e);
+          this.report.collected++;
+          this.audio.play('purchase');
+          this.saveCheckpoint();
+        });
+      }
+    }
     if(op&&this.dossier&&op.evidence.length===3&&!op.sent&&op.extraction==='none'){
       const hub=op.tasks[0],d=Math.hypot(px-hub.x,pz-hub.z);
       if(d<2.1&&this.grid.online&&!this.outage)consider(d,'[F] BROADCAST DOSSIER · LOUD',()=>{
@@ -2623,11 +2806,13 @@ export class Game {
         this.broadcast('FACILITIES / West passage clear.');
       });
       for(const [i,from] of lifts.entries()){
-        const to=lifts[(i+1)%lifts.length];
+        const reverse=this.linked&&this.resonance.level>=60&&this.player.isCrouching;
+        const destination=(i+(reverse?lifts.length-1:1))%lifts.length;
+        const to=lifts[destination];
         if(Math.hypot(px-from.x,pz-from.z)>2.1)continue;
         const blocked=this.zombies.nearby(to.x,to.z,2)>0||this.nav.blocked[this.nav.cellIndex(to.x,to.z)]!==0;
         const issue=!this.grid.online||this.outage?'NO POWER':op.step<2?'READ SECURITY LEDGER':this.region.liftCooldown?'IN TRANSIT':blocked?'LANDING BLOCKED':'';
-        use(from,'FREIGHT LIFT · '+(issue||['WARD C','SURGERY','ROOF','ADMISSIONS'][i]),()=>{
+        use(from,(reverse?'REVERSE LIFT':'FREIGHT LIFT')+' · '+(issue||['ADMISSIONS','WARD C','SURGERY','ROOF'][destination]),()=>{
           this.region.liftCooldown=2;
           this.player.position.set(to.x,floorAt(to.x,to.z),to.z);
           this.player.vel.set(0,0,0);
@@ -2752,8 +2937,9 @@ export class Game {
       if(link){
         if(dd>2||Math.abs(px-d.def.x)>1.6)continue;
         const inside=(pz-d.def.z)*link.side>0;
-        consider(dd,inside?'[F] UNLATCH '+link.label:link.label+' · LATCHED FROM INSIDE',()=>{
-          if(inside)this.unlockDoor(id,true);
+        const override=this.linked&&this.resonance.level>=60;
+        consider(dd,inside?'[F] UNLATCH '+link.label:override?'[F] SIGNAL OVERRIDE · '+link.label:link.label+' · LATCHED FROM INSIDE',()=>{
+          if(inside||override)this.unlockDoor(id,true);
         });
         continue;
       }

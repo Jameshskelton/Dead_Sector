@@ -1,4 +1,4 @@
-# Dead Sector v5.0.0 — Signal Lost
+# Dead Sector v5.3.0 — Signal Lost
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
@@ -30,7 +30,36 @@ npm run test:browser   # Playwright browser smoke tests
 
 Requires a desktop browser with WebGL2 and a real user gesture (click) to start audio.
 
-## V5.0.0 — Release candidate
+## V5.1–5.3 — Lost transmissions
+
+In **Outpost 13** and **Saint Mercy** campaigns, including New Game Plus, press **K**, then **7** for **Lost transmissions**. The dossier lists the three recording relays and the last known locations of your fallen survivors. Daily, Endless, Siege and Nightmare keep their existing rules.
+
+### V5.1 — Collective behavior
+
+Listen before entering a room. Groups of up to seven ordinary shamblers can stop to listen, gather around another infected, follow a staggered procession, split between barricades, fixate on a recording site or repeat a fragment of a transmission. Sight, noise and close combat interrupt the behavior. These encounters use infected already in the wave.
+
+### V5.2 — Echoes
+
+A campaign death leaves a body, blood and a marked pack. Start a fresh campaign on the same map to find it. The game keeps the last three distinct failed attempts per map in this browser. Continuing a checkpoint hides that attempt’s own death. Other echoes can still appear. The newest fallen survivor’s standing reinforced barricades start the next fresh deployment at 65% of reinforced strength.
+
+- Press **F** at the pack to recover the gun and its remaining rounds. If you own that gun, only loose reserve ammo transfers, up to capacity. Upgrades stay behind. Successful recovery consumes the claim even if you later reload a checkpoint.
+- If the body stands up wearing the pack, kill the carrier and return to the original site. It uses a normal shambler slot. High signal increases the chance of a return.
+- A seed reproduces the layout. Personal history also affects encounters. Keep the same browser profile and site origin for persistent evidence.
+
+### V5.3 — Signal Exposure
+
+Stay near a recording case to tune in. During waves, darkness and nearby infected also increase exposure. Use a flashlight to offset darkness, take an antiviral in **I** to shed 35 points, or step away from active relays inside a powered safe room.
+
+| Signal | What changes |
+| --- | --- |
+| 5–39% | Radio interference, then breath and messages from the second crew |
+| 40–59% | Phantom footsteps and marks at recording cases. Use **F** to decode a relay. |
+| 60–79% | Personal transmissions. Open Outpost service latches from either side, or hold **C** and press **F** at a powered Saint Mercy lift to reverse direction. Security and landing checks still apply. |
+| 80–100% | A figure can appear in your path. Reduced motion substitutes a transmission for this signal event. |
+
+Each cut removes 22 exposure, stops that relay from emitting and adds 50 pending mission XP. Search the case separately for its original recording. Cut all three and extract for a location-specific addition to the epilogue. Existing ending requirements still apply. Earlier checkpoints start with zero exposure.
+
+## V5.0.0 — Release foundation
 
 - Switch tabs or leave the game window and an active run pauses. Select **Resume** to continue. Restarting clears old damage indicators, kill messages and animated credits.
 - The title camera targets 30 FPS. Paused, upgrade and results screens target 10 FPS. Active combat retains its normal rendering rate and 60 Hz simulation. Both the main camera and security monitors now select lights from a shared index.
@@ -48,7 +77,7 @@ npx playwright install chromium
 npm run test:release
 ```
 
-The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.0.0.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
+The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.3.0.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
 
 Before publishing, check all three locations, sound after the first click, Z aiming, checkpoint resume and a Daily retry. Compare F3 frame times with the same seed and graphics preset. Extract the ZIP at the root of a static site or subdirectory and serve it over HTTP or HTTPS. Keep index.html alongside assets, art and audio.
 
@@ -477,7 +506,7 @@ Reach the hospital through the north lab exit. Both the garage and southeast dep
 | F | Interact, buy, search or repair. Hold after searching to pry salvage. |
 | H | Inspect weapon |
 | J | Weapon workbench and mastery |
-| K | Campaign dossier and archive |
+| K | Campaign dossier and archive · 7 for Lost transmissions |
 | I | Open the campaign field pack |
 | V | Gun bash (16 stamina) or immediate knife cut (free) |
 | Z / Right click with knife | Heavy thrust (28 stamina) |

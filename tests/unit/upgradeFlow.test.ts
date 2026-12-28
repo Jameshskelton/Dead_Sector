@@ -1776,7 +1776,10 @@ it.each(['outpost','hospital'] as const)('recovers %s evidence with a full pack 
   pack.items.scrap+=pack.capacity-pack.used;
   const dossier=game.dossier!;
   game.input.justPressed.add('KeyK');tick();
-  expect(element('upgrade-list').children).toHaveLength(6);
+  expect(element('upgrade-list').children).toHaveLength(7);
+  element('upgrade-list').children[6].click();
+  expect(element('upgrade-title').textContent).toBe('Lost transmissions');
+  element('upgrade-back').click();
   element('upgrade-back').click();
   game['cache']=dossier.route[0].slot;
   for(const {slot,record} of dossier.route){
@@ -1878,4 +1881,138 @@ it('keeps daily diagnostics readable without debug rewards',()=>{
   tick();
   expect(game['debugEnabled']).toBe(true);
   expect(game.points).toBe(before);
+});
+
+it.each(['outpost','hospital'] as const)('tracks seeded %s relay sites, saves the cut and prevents double rewards',site=>{
+  const {game}=setupGame(site);
+  game.start('operation',1842);
+  game.wave=4;
+  const c=game['sites'].cases.find(c=>c.tape===0)!;
+  game.player.position.set(c.x,hospitalFloor(c.x,c.z),c.z+.8);
+  game.player.camera.position.copy(game.player.position).y+=1.6;
+  const signal=game.resonance;
+  game['updateSignal'](13,false,false);
+  expect(signal.level).toBeGreaterThanOrEqual(40);
+  expect(signal.glyphs.children[0].visible).toBe(true);
+  const request=game['getNearestInteraction']()!;
+  expect(request.prompt).toContain('DECODE');
+  const bonus=game.operation!.bonus;
+  request.action();request.action();
+  expect(game.operation!.bonus).toBe(bonus+50);
+  expect(signal.count).toBe(1);
+  const checkpoint=signal.snapshot();
+  expect(game.continueCampaign()).toBe(true);
+  expect(signal.snapshot()).toEqual(checkpoint);
+  expect(game['getNearestInteraction']()?.prompt).not.toContain('DECODE');
+  game.startDaily();
+  expect(signal.level).toBe(0);
+  expect(game.echoes.entries).toHaveLength(0);
+});
+
+it('recovers only the ammunition left on a dead survivor, once, across fresh runs',()=>{
+  const {game}=setupGame();
+  game.start('operation',123);
+  const w=game.weapons.current!;
+  w.mag=2;w.reserve=1;
+  game.wave=4;
+  game['gameOver']();
+  game.start('operation',123);
+  expect(game.echoes.entries).toHaveLength(1);
+  const gun=game.weapons.current!;
+  gun.reserve=0;
+  const mag=gun.mag;
+  const pickup=game['getNearestInteraction']()!;
+  expect(pickup.prompt).toContain('RECOVER W4');
+  pickup.action();pickup.action();
+  expect(gun.reserve).toBe(3);
+  expect(gun.mag).toBe(mag);
+  game.restart();
+  expect(game.echoes.entries[0].claimed).toBe(true);
+  game.start('endless',123);
+  expect(game.echoes.entries).toHaveLength(0);
+});
+
+it('spends one queued ordinary spawn when the lost survivor rises, unlocking the pack on death',()=>{
+  const {game}=setupGame();
+  game.start('operation',1842);
+  game.wave=2;
+  const p=game.player;
+  const x=p.x,z=p.z;
+  game['gameOver']();
+  game.start('operation',1842);
+  game.wave=2;
+  const session=game['session'];
+  session.queue=['shambler'];
+  game['spawnBudget']=1;
+  p.position.set(x,0,z-5);
+  for(let n=0;n<100;n++){
+    game.resonance.draw.restore(n);
+    if(game.resonance.draw()<.38){game.resonance.draw.restore(n);break;}
+  }
+  expect(game['spawnNextZombie']()).toBe(true);
+  const echo=game.echoes.rising!;
+  expect(echo).toBeDefined();
+  expect(session.queue).toHaveLength(0);
+  expect(game['spawnBudget']).toBe(0);
+  expect(game.zombies.actors.find(z=>z.id===echo.id)?.state).toBe('rising');
+  const camera=game.player.camera;
+  camera.position.set(x,1.5,z-5);
+  camera.lookAt(x,.7,z);
+  const batch=game['horde'];
+  batch.prepare(game.zombies.actors,camera,game.echoes.bodies);
+  expect(batch.children.length).toBeGreaterThan(0);
+  batch.restore();
+  game.zombies.damage(echo.id,9999,true,0,0);
+  expect(game.echoes.rising).toBeUndefined();
+  expect(game.echoes.entries[0].turned).toBe(true);
+});
+
+it('unlocks the outside freight latch only at high signal and spends no credits',()=>{
+  const {game}=setupGame();
+  game.player.position.set(-31.5,0,13);
+  game.resonance.level=59;
+  game['getNearestInteraction']()!.action();
+  expect(game.collision.dynamicBox('freight')?.active).toBe(true);
+  game.resonance.level=60;
+  const before=game.points;
+  game['getNearestInteraction']()!.action();
+  expect(game.collision.dynamicBox('freight')?.active).toBe(false);
+  expect(game.points).toBe(before);
+});
+
+it('keeps power and security checks on the high-signal reverse freight lift',()=>{
+  const {game}=setupGame('hospital');
+  game.player.position.set(123.35,0,25);
+  game.player.isCrouching=true;
+  game.resonance.level=65;
+  expect(game['getNearestInteraction']()?.prompt).toContain('NO POWER');
+  game['grid'].online=true;
+  expect(game['getNearestInteraction']()?.prompt).toContain('SECURITY LEDGER');
+  game.operation!.step=2;
+  const lift=game['getNearestInteraction']()!;
+  expect(lift.prompt).toContain('REVERSE LIFT · ROOF');
+  lift.action();
+  expect(game.player.position.y).toBe(12);
+});
+
+it('restores a different gun with only its leftover rounds and no upgrades',()=>{
+  const {game}=setupGame();
+  const w=game.weapons;
+  expect(w.recoverEcho('m4',3)).toBe(true);
+  const rifle=w.ownedWeapons.find(g=>g.def.id==='m4')!;
+  expect([rifle.mag,rifle.reserve,rifle.tier]).toEqual([3,0,0]);
+  expect(w.recoverEcho('m4',0)).toBe(false);
+  expect(w.recoverEcho('constructor',10)).toBe(false);
+});
+
+it('shows partially intact reinforcements on a fresh campaign and ignores them in Daily',()=>{
+  const {game}=setupGame();
+  const b=game['barricadeBoxes'][0];
+  b.hp=b.maxHp=b.def.maxHp*2;
+  game['gameOver']();
+  game.restart();
+  expect(b.hp).toBe(Math.ceil(b.def.maxHp*1.3));
+  game.startDaily();
+  expect(b.hp).toBe(b.def.maxHp);
+  expect(game.echoes.entries).toHaveLength(0);
 });
