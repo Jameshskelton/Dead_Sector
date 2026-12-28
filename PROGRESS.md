@@ -1,6 +1,10 @@
 # PROGRESS
 
-## Current state — v4.9.2 “Signal Lost” (HEAD `db4d70b`, 2026-12-27)
+## Current state — v5.4.0 “The Anomaly System” (working tree, uncommitted)
+
+## V5.4.0 — The Anomaly System (implemented, verified)
+
+New modular system, `src/systems/Anomalies.ts` (pure director + 24-encounter catalogue + versioned Discovery Archive) and `src/systems/AnomalyEffects.ts` (pooled prop timelines: silhouettes, helicopter, corpses, wheelchair, chair, screens, monitor, drag trail, door shake; F-interactable telephone). Game integration is thin: `updateAnomalies()` feeds a context (chapter, Signal Exposure, Dread stress, health, power, LOS per anchor) and records discoveries; checkpoint snapshots now carry the director state (including global cooldown + RNG position) and restore on continue. Independent `anomalies` seeded stream added to `runStreams`. Gates: quiet periods only, health ≥ 30, stress < 0.35 in waves, per-run caps (campaign 8 / endless 6 / office 5), 70 s global cooldown, per-id cooldowns, recent-sighting deprioritisation, tier exposure gates (rare 10, extremely-rare 25, unique 40), unique encounters fire once per run and once per persistent archive, Daily = Uncommon/Rare only (seeded), Orbit Systems = atmospheric only between waves, no lethal/blocking effects, reduced-motion/flash variants. Archive viewable via [K] dossier → Discovery archive. Verified: `npm test` 303/303 (34 files, incl. new `tests/unit/anomalies.test.ts` 20 tests), `npm run build` clean, `npm run test:browser` 7/10 — the 3 failures are identical on the clean v5.3.0 baseline (pre-existing first-load timing under SwiftShader), not regressions. Visual check of encounters pending a real-GPU run.
 
 Dead Sector is a complete, playable browser FPS (Three.js + TypeScript + Vite, ~16k lines of TS): three locations (Outpost 13, Orbit Systems 1966, Saint Mercy Hospital), 30-wave campaigns with checkpoints/endings, Endless/Siege/Nightmare modes, NG+, 11 weapons, bosses, Dread Director, field pack, and career kits. See `GAME_DESIGN.md` for the current design and `README.md` for player-facing details. The earlier “vertical slice” objective is superseded.
 

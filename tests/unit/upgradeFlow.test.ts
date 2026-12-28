@@ -1776,7 +1776,7 @@ it.each(['outpost','hospital'] as const)('recovers %s evidence with a full pack 
   pack.items.scrap+=pack.capacity-pack.used;
   const dossier=game.dossier!;
   game.input.justPressed.add('KeyK');tick();
-  expect(element('upgrade-list').children).toHaveLength(7);
+  expect(element('upgrade-list').children).toHaveLength(8);
   element('upgrade-list').children[6].click();
   expect(element('upgrade-title').textContent).toBe('Lost transmissions');
   element('upgrade-back').click();

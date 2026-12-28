@@ -1,4 +1,4 @@
-# Dead Sector v5.3.0 — Signal Lost
+# Dead Sector v5.4.0 — The Anomaly System
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
@@ -59,6 +59,15 @@ Stay near a recording case to tune in. During waves, darkness and nearby infecte
 
 Each cut removes 22 exposure, stops that relay from emitting and adds 50 pending mission XP. Search the case separately for its original recording. Cut all three and extract for a location-specific addition to the epilogue. Existing ending requirements still apply. Earlier checkpoints start with zero exposure.
 
+### V5.4 — The Anomaly System
+
+The facility does things you cannot explain, and mostly when the waves are quiet. A dedicated Anomaly Director — seeded independently from the wave streams, integrated with Signal Exposure and the Dread Director — occasionally stages one of **24 handcrafted encounters** across the three maps: a helicopter that never lands, faces in barracks windows, a body that drags itself away, a hospital bed that fills when unobserved, a disconnected monitor that traces your pulse, typewriters typing in unison, a telephone that can be answered with **F**.
+
+- **Rarity tiers** — Uncommon, Rare, Extremely rare, and Unique persistent encounters gated by Signal Exposure (40%+ for uniques). A complete campaign sees roughly 4–8 significant anomalies; a per-run cap, global cooldown, per-encounter cooldowns and deprioritisation of recent sightings keep them strange rather than routine.
+- **Never lethal, never blocking** — anomalies require a quiet moment, a healthy player, and line-of-sight or concealment conditions per encounter. They never interrupt objectives, extraction, bosses, or Daily Challenge balance (daily runs only draw from the Uncommon/Rare tiers on the seeded stream; Orbit Systems gets atmospheric-only encounters between waves).
+- **Discovery archive** — press **K**, then **Discovery archive**, to read what you have documented across all runs: location, date, Signal Exposure at first sighting, a survivor's observation and the evidence. Undiscovered encounters stay mysterious — no names or notifications appear during gameplay. Unique encounters are recorded once, permanently.
+- **Accessibility** — reduced motion substitutes stillness for movement (the helicopter holds, the wheelchair waits, the patient appears), reduced flashes steady the lights, and no anomaly uses rapid flashing.
+
 ## V5.0.0 — Release foundation
 
 - Switch tabs or leave the game window and an active run pauses. Select **Resume** to continue. Restarting clears old damage indicators, kill messages and animated credits.
@@ -77,7 +86,7 @@ npx playwright install chromium
 npm run test:release
 ```
 
-The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.3.0.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
+The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.4.0.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
 
 Before publishing, check all three locations, sound after the first click, Z aiming, checkpoint resume and a Daily retry. Compare F3 frame times with the same seed and graphics preset. Extract the ZIP at the root of a static site or subdirectory and serve it over HTTP or HTTPS. Keep index.html alongside assets, art and audio.
 

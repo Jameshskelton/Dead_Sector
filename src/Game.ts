@@ -28,6 +28,8 @@ import type {Threat} from './systems/Complications';
 import {Dread} from './systems/Dread';
 import {Region,report} from './systems/Region';
 import {HorrorDirector} from './systems/HorrorEvents';
+import {AnomalyDirector, AnomalyArchive, type AnomalyDef, type AnomalyContext} from './systems/Anomalies';
+import {AnomalyEffects, type AnomalyHost} from './systems/AnomalyEffects';
 import {RunReport,dailySeed} from './systems/Stats';
 import {CampaignSave} from './core/CampaignSave';
 import { Operation,pad,chapters,chapter,recordings as outpostTapes } from './systems/Operation';
@@ -194,6 +196,13 @@ export class Game {
   private builtMap: BuiltMap | null = null;
   private sporeTint=new THREE.Color(0x626941);
   private haunting=new Haunting();
+  private anomalies=new AnomalyDirector();
+  private anomalyFx=new AnomalyEffects();
+  private anomalyArchive=new AnomalyArchive();
+  private anomalyTimer=8;
+  private deathsThisSession=0;
+  private lastDeathAt=0;
+  private lastKillAt=-999;
   private dread=new Dread(0);
   private routeFire=new RouteFire();
   private lastIncident?:Threat;
@@ -503,7 +512,7 @@ export class Game {
 
   private buildWorld(): void {
     const map=this.map;
-    this.scene.add(this.echoes.root,this.resonance.glyphs,this.transmission.figure.root,this.sites,...this.alarms.map(a=>a.button));
+    this.scene.add(this.echoes.root,this.resonance.glyphs,this.transmission.figure.root,this.sites,this.anomalyFx,...this.alarms.map(a=>a.button));
     this.builtMap = this.ward?buildMercy(this.scene):this.officeFX?buildOffice(this.scene,this.officeFX):buildMap(this.scene,map);
     this.emergency = new EmergencyLighting(this.ward ?
       [32,8,-16].flatMap((z,i)=>[-1,1].map(s=>({x:128+s*8,y:4*i+2.86,z:z+3.34,drop:2.4}))) : this.officeFX ? OFFICE_EMERGENCY : OUTPOST_EMERGENCY);
@@ -857,6 +866,11 @@ export class Game {
     this.region=new Region(this.ward);
     this.dispatchReport='';
     this.horror.reset();
+    this.anomalies.begin(this.session.random.anomalies,{runLimit:this.ward||this.operation?8:this.officeFX?5:6});
+    this.anomalies.setArchive(this.anomalyArchive.discoveredIds);
+    this.anomalyFx.stop();
+    this.anomalyTimer=8;
+    this.lastKillAt=-999;
     this.transmission.reset();
     this.prying=undefined;
     this.cache=-1;this.stocks={};
@@ -1111,7 +1125,7 @@ export class Game {
       points:this.points,kills:this.kills,headshots:this.headshots,elapsed:this.session.elapsed,
       difficulty:this.difficulty,modifiers:[...this.activeModifiers],
       signalState:this.resonance.snapshot(),heardEcho:this.heardEcho,
-      region:this.region.snapshot(),dread:this.dread.snapshot(),
+      region:this.region.snapshot(),dread:this.dread.snapshot(),anomalies:this.anomalies.snapshot(),
       op:{...this.operation!},pack:this.session.pack!.snapshot(),grid:this.grid.snapshot(),
       player:{x:p.x,z:p.z,yaw:p.yaw,pitch:p.pitch,health:p.health,max:p.maxHealth,grenades:p.grenades},
       guns:this.weapons.loadout(),perks:[...this.perksOwned],revived:this.reviveUsed,
@@ -1145,6 +1159,7 @@ export class Game {
     this.echoes.begin(this.ward,this.attempt,this.linked);
     if(s.report)Object.assign(this.report,s.report);
     if(s.dread)this.dread.restore(s.dread);
+    if(s.anomalies)this.anomalies.restore(s.anomalies);
     if(s.region)Object.assign(this.region,s.region);
     this.paid=s.paid;
     this.wave=s.wave;
@@ -1226,6 +1241,7 @@ export class Game {
 
   private gameOver(escaped=false): void {
     if (this.phase==='gameover') return;
+    if(!escaped){this.deathsThisSession++;this.lastDeathAt=this.session.elapsed;}
     if(!escaped&&this.linked)this.rememberDeath();
     const pool=this.missionXP;
     const banked=Math.max(0,(escaped?pool:Math.floor(pool/2))-this.paid);
@@ -1452,6 +1468,7 @@ export class Game {
         if(this.input.pressed('KeyP'))this.operation.choice='carrier';
       }
     }
+    this.updateAnomalies(dt);
     for(const [id,d] of this.doors){
       if(!d.unlocked)continue;
       const door=this.builtMap!.doorMeshes.get(id)!;
@@ -1895,6 +1912,67 @@ export class Game {
     }
   }
 
+  private anomalyHost(): AnomalyHost {
+    return {
+      play: (cue, pos, opts) => this.audio.play(cue, pos ? { pos, ...opts } : opts),
+      caption: (text, priority) => { if (this.settings.captions) this.hud.caption(text, priority ?? 1, 0); },
+      clearSegment: (x, y, z, dx, dy, dz) => this.collision.clearSegment(x, y, z, dx, dy, dz),
+      camera: () => ({ x: this.player.camera.position.x, y: this.player.camera.position.y, z: this.player.camera.position.z, yaw: this.player.yaw }),
+      player: () => ({ x: this.player.x, z: this.player.z, health: this.player.health, yaw: this.player.yaw }),
+      stats: () => ({ kills: this.kills, wave: this.wave, weapon: this.weapons.current?.def.name ?? 'M9', deaths: this.deathsThisSession + this.echoes.entries.length, lastDeathAt: this.lastDeathAt }),
+      lockedDoor: () => {
+        let best: { x: number; z: number; y: number; mesh?: THREE.Object3D } | undefined;
+        let bestDist = 14;
+        for (const [id, d] of this.doors) {
+          if (d.unlocked) continue;
+          const dist = Math.hypot(d.def.x - this.player.x, d.def.z - this.player.z);
+          if (dist < bestDist) { bestDist = dist; best = { x: d.def.x, z: d.def.z, y: floorAt(d.def.x, d.def.z) + 1.3, mesh: this.builtMap?.doorMeshes.get(id) }; }
+        }
+        return best;
+      },
+      reducedMotion: () => this.settings.reducedMotion,
+      reducedFlashes: () => this.settings.reducedFlashes,
+    };
+  }
+
+  /** Drive the Anomaly System: quiet-period triggers, never during protection. */
+  private updateAnomalies(dt: number): void {
+    if (this.phase !== 'playing' || this.wave === 0) return;
+    const host = this.anomalyHost();
+    const protectedArea = !!this.session.boss || (this.operation?.extraction !== 'none' && !!this.operation) || this.dread.stress > 0.62;
+    if (this.anomalyFx.active) {
+      if (protectedArea) { this.anomalyFx.stop(); this.anomalies.abort(); return; }
+      if (this.anomalyFx.update(dt, host) !== 'active') this.anomalies.finish();
+      return;
+    }
+    if ((this.anomalyTimer -= dt) > 0) return;
+    this.anomalyTimer = 6;
+    const visibleFor = (def: AnomalyDef) => {
+      const p = this.player.camera.position;
+      const dx = def.anchor.x - p.x, dy = 1.6 - p.y, dz = def.anchor.z - p.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 1.5 || dist > 45) return false;
+      const facing = -Math.sin(this.player.yaw) * dx - Math.cos(this.player.yaw) * dz;
+      return facing > dist * 0.3 && this.collision.clearSegment(p.x, p.y, p.z, dx, dy, dz);
+    };
+    const ctx: AnomalyContext = {
+      location: this.location, chapter: chapter(this.wave), wave: this.wave,
+      exposure: this.resonance.level, stress: this.dread.stress, health: this.player.health,
+      waveActive: this.waveActive, power: this.grid.online, dark: this.blackout || !this.grid.online,
+      safeRoom: !!safeRoomAt(this.player.x, this.player.z),
+      recentCombat: this.waveActive ? 0 : this.session.elapsed - this.lastKillAt,
+      deaths: this.deathsThisSession + this.echoes.entries.length,
+      elapsed: this.session.elapsed, daily: !!this.daily, campaign: !!this.operation,
+      inView: false, reducedMotion: this.settings.reducedMotion, reducedFlashes: this.settings.reducedFlashes,
+    };
+    const def = this.anomalies.tryTrigger(ctx, visibleFor);
+    if (def) {
+      this.anomalies.setArchive(this.anomalyArchive.discoveredIds);
+      this.anomalyArchive.record(def, ctx.exposure);
+      this.anomalyFx.start(def, host);
+    }
+  }
+
   private situation(): Situation {
     let ammo = 0;
     for (const w of this.weapons.ownedWeapons)
@@ -2240,6 +2318,7 @@ export class Game {
   }
 
   private handleZombieKilled(type: string, wasHead: boolean, isMelee: boolean, pos: THREE.Vector3): void {
+    this.lastKillAt=this.session.elapsed;
     this.report.kill();
     this.kills++;
     this.session.waveKills++;
@@ -2458,7 +2537,19 @@ export class Game {
       {category:'Persistent archive',name:'Read files',detail:'View the six records for this location across all runs.',color:'#deb4ff',pick:()=>this.intel(true)});
     cards.push({category:'Signal · '+Math.floor(this.resonance.level)+'%',name:'Lost transmissions',
       detail:'Locate relays and previous deaths · '+this.echoes.entries.length+' echoes',color:'#ffbc68',pick:()=>this.signalLog()});
+    cards.push({category:'Anomalies',name:'Discovery archive',
+      detail:this.anomalyArchive.count+' / 24 documented across all runs · Signal Exposure recorded at first sighting',color:'#9de4ce',pick:()=>this.anomalyArchiveView()});
     this.panel.show('Field dossier','OPTIONAL · '+(this.ward?'SAINT MERCY':'OUTPOST 13')+' · RUN '+this.runSeed,cards,this.finishChoice);
+  }
+
+  private anomalyArchiveView(){
+    const cards:Choice[]=this.anomalyArchive.entries.map(e=>({
+      category:(e.location==='outpost'?'OUTPOST 13':e.location==='hospital'?'SAINT MERCY':'ORBIT SYSTEMS')+' · SIGNAL '+e.exposure+'%',
+      name:new Date(e.date).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}),
+      detail:e.observation+' Evidence: '+e.evidence,color:'#9de4ce',pick:()=>this.anomalyArchiveView()}));
+    const undiscovered=24-this.anomalyArchive.count;
+    if(undiscovered)cards.push({category:'Undocumented',name:'??? · '+undiscovered+' remaining',detail:'Some things are only noticed the second time. The archive keeps what you can prove.',color:'#899999',pick:()=>this.anomalyArchiveView()});
+    this.panel.show('Anomaly archive',this.anomalyArchive.count+' / 24 documented · Undiscovered encounters stay mysterious',cards,()=>this.intel());
   }
 
   private showPack(discard=false,message=''){
@@ -2686,6 +2777,8 @@ export class Game {
   }
 
   private getNearestInteraction(): { pry?:FieldSites['cases'][number]; prompt: string; action: () => void } | null {
+    const anomaly=this.anomalyFx.interaction();
+    if(anomaly)return anomaly;
     const px = this.player.x;
     const pz = this.player.z;
     const op=this.operation;
