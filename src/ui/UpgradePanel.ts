@@ -1,6 +1,6 @@
 import type { Card } from '../systems/Progression';
 
-export interface Choice extends Card { pick: () => void }
+export interface Choice extends Card { swatch?:number; disabled?:boolean; pick: () => void }
 export class UpgradePanel {
   private pack=false;
   private root = document.getElementById('upgrade-panel')!;
@@ -25,6 +25,13 @@ export class UpgradePanel {
         el.textContent = value;
         button.appendChild(el);
       }
+      if(item.swatch){
+        const sample=document.createElement('i');
+        sample.className='finish-sample';
+        sample.style.setProperty('--finish','#'+item.swatch.toString(16).padStart(6,'0'));
+        button.appendChild(sample);
+      }
+      button.disabled=!!item.disabled;
       button.onclick = item.pick;
       this.list.appendChild(button);
     });
@@ -34,7 +41,7 @@ export class UpgradePanel {
     this.reroll.onclick = roll ?? null;
     this.root.classList.remove('hidden');
     window.addEventListener('keydown',this.key);
-    this.list.querySelector('button')?.focus();
+    (this.list.querySelector<HTMLButtonElement>('button:not(:disabled)')??this.back).focus();
   }
 
   private key = (event:KeyboardEvent) => {

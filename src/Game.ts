@@ -31,6 +31,10 @@ import { Operation,pad,chapters,chapter,recordings as outpostTapes } from './sys
 import { MissionMarkers } from './world/MissionMarkers';
 import { Destruction, distanceToBox } from './world/Destruction';
 import { UpgradePanel, type Choice } from './ui/UpgradePanel';
+import { Dossier,orders,records } from './systems/Dossier';
+import {mercyArea} from './world/MercyData';
+import {sectorAt} from './world/Elevation';
+import { finishes,tunes } from './systems/Armory';
 import { Career, kits, skills, attachments, branches, type Skill, type Attachment, type Branch } from './systems/Progression';
 import { spreadImpact } from './systems/BranchEffects';
 import type { Shot } from './entities/WeaponSystem';
@@ -194,6 +198,7 @@ export class Game {
   private contamination=0;
   private migration?:{x:number;z:number};
   daily='';
+  dossier?:Dossier;
   report=new RunReport();
   private assaultStage=0;
   startDaily(date=new Date()){
@@ -817,6 +822,7 @@ export class Game {
   start(mode:GameMode='operation',seed=freshSeed(this.runSeed),plus=false,resuming=false,
     rules:{difficulty:Difficulty;modifiers:string[];daily?:string}=this.settings): void {
     this.daily=rules.daily??'';
+    this.weapons.armory.daily=!!this.daily;
     this.assaultStage=0;
     this.report=new RunReport();
     if(this.ward)mode='operation';
@@ -825,6 +831,7 @@ export class Game {
     this.paid=0;
     this.session=new GameSession(mode,seed,plus&&mode==='operation'&&this.campaign.unlocked,difficultyFor(rules.difficulty),modifiersFor(rules.modifiers,mode==='operation',!!this.officeFX));
     if(this.operation)this.operation.mercy=this.ward;
+    this.dossier=this.operation&&!this.daily?new Dossier(seed,this.ward):undefined;
     this.player.recoveryCap=this.session.rules.regen;
     this.player.recoveryRate=this.activeModifiers.includes('infection')?.5:1;
     this.weapons.supplyScale=supplyScale(this.difficulty,this.activeModifiers);
@@ -1014,6 +1021,7 @@ export class Game {
       }
     }
     this.rollLayout();
+    this.markEvidence();
     this.forms.reset(this.runSeed,!!this.officeFX,this.ward);
 
     this.hud.clearCaption();
@@ -1038,6 +1046,11 @@ export class Game {
     const summary = this.build.entries().map(([id,n])=>skills[id].name+' '+n+' — '+skills[id].detail);
     if (gun?.attachment) summary.unshift(gun.def.name+' · '+attachments[gun.attachment].name+' — '+attachments[gun.attachment].detail);
     if (gun?.branch) summary.unshift(branches[gun.branch].name+' — '+branches[gun.branch].detail);
+    if(gun&&!this.daily){
+      const a=this.weapons.armory,id=gun.def.id;
+      summary.unshift('[J] '+gun.def.name+' · '+a.kills(id)+' kills · '+tunes[a.tune(id)].name+' · '+finishes[a.finish(id)].name);
+    }
+    if(this.dossier)summary.unshift('[K] Dossier · '+this.orderText());
     document.getElementById('build-summary')!.textContent = summary.join('\n');
     this.phase = 'paused';
     this.audio.pause(true);
@@ -1133,6 +1146,7 @@ export class Game {
       c.lid.rotation.x=c.pried?-2.35:c.items.length?0:-1.75;
       c.tag.visible=!!c.items.length;
     });
+    this.markEvidence();
     for(const id of s.doors){
       this.doors.get(id)!.unlocked=true;
       this.collision.setDynamicActive(id,false);
@@ -1427,6 +1441,10 @@ export class Game {
 
     if (this.input.pressed('KeyT')) this.storm.toggle();
     this.handleDebugKeys();
+    if(!this.daily&&!this.zombies.grab.actor){
+      if(this.input.pressed('KeyJ')){this.openChoice();this.workbench();return;}
+      if(this.input.pressed('KeyK')&&this.dossier){this.openChoice();this.intel();return;}
+    }
     const pack=this.session.pack;
     if(pack){
       if(this.input.pressed('KeyI')&&!this.zombies.grab.actor){
@@ -1808,7 +1826,7 @@ export class Game {
     if(cache&&op.extraction==='none')line+='\n[A] Emergency cache · '+Math.ceil(Math.hypot(cache.x-this.player.x,cache.z-this.player.z))+' m';
     const readout=(this.plus?'NG+ · ':'')+'CH '+(section+1)+' / '+this.story[section][0].toUpperCase()+'\n'+line+'\n'+this.missionXP+' XP pending · ×'+op.multiplier+' · REC '+op.tapes.length+'/3'+
       (this.ward&&this.region.dose>0?'\nSURGERY AIR · '+Math.ceil(this.region.dose/14*100)+'% · FAN CONTROL IN WARD C':'')+
-      (op.messageTime>0?'\n'+op.message:'');
+      (op.messageTime>0?'\n'+op.message:this.dossier&&!this.waveActive?'\n[J] Workbench · [K] '+this.orderText():'');
     if (this.missionHud.textContent!==readout) this.missionHud.textContent=readout;
     return hold;
   }
@@ -2033,6 +2051,14 @@ export class Game {
     dmg *= this.build.damage(isHead,isMelee,shot?.low ?? false);
     if (isHead && shot?.branch==='precision') dmg*=1.5;
     const wasKilled = this.zombies.damage(id, dmg, isHead, this.player.x, this.player.z, isMelee,shot);
+    if(wasKilled&&shot?.weapon&&(!isMelee||shot.cut)){
+      if(this.waveActive&&this.operation&&this.dossier?.advance(this.operation,this.wave,shot.weapon,isHead,
+        shot.range??point.distanceTo(this.player.camera.position),shot.aimed??false)){
+        this.hud.showKillfeed('FIELD ORDER COMPLETE · +75 MISSION XP','#88ffcd');
+      }
+      const unlock=this.weapons.armory.credit(shot.weapon);
+      if(unlock)this.hud.showKillfeed(WEAPONS[shot.weapon].name+' · '+unlock+' UNLOCKED [J]','#ffd17c');
+    }
     if (shot?.branch==='fire' && !wasKilled) this.zombies.ignite(id,dmg*0.6);
     if (shot?.branch && shot.branch!=='fire')
       spreadImpact(shot,id,point,dmg,this.zombies,this.collision,this.particles);
@@ -2169,6 +2195,106 @@ export class Game {
     this.resume();
     this.saveCheckpoint();
   };
+
+  private workbench(field?:'tune'|'finish'){
+    const a=this.weapons.armory,w=this.weapons.current!,id=w.def.id;
+    const count=a.kills(id),next=tunes.find(t=>t.kills>count);
+    const locked=this.waveActive||this.operation?.extraction==='assault';
+    const note=count+' DIRECT KILLS · '+(next?next.kills-count+' TO '+next.name.toUpperCase():'MASTERED');
+    const back=()=>this.workbench();
+    if(!field){
+      const active=tunes[a.tune(id)],finish=finishes[a.finish(id)];
+      this.panel.show(w.def.name+' / Workbench',note,[
+        {name:active.name,category:'Handling',color:'#95deca',detail:(id==='knife'?active.knife:active.detail)+(locked?' Fit between waves.':' Change tuning.'),pick:()=>this.workbench('tune')},
+        {name:finish.name,category:'Finish',color:'#e5b878',detail:'Choose a finish for this weapon. Inspect it with H.',pick:()=>this.workbench('finish')},
+        {name:'Service record',category:'All weapons',color:'#aecffa',detail:'Compare direct kills and unlocks across your arsenal.',pick:()=>this.serviceRecord()}
+      ],this.finishChoice);
+      return;
+    }
+    const options=field==='tune'?tunes:finishes;
+    const cards=options.map((option,i)=>{
+      const active=a[field](id)===i,available=a.available(id,field,i);
+      const disabled=!available||field==='tune'&&locked;
+      const label=active?'Equipped':available?(disabled?'Available':'Fit'):field==='tune'?tunes[i].kills+' kills':'Locked';
+      return {name:option.name,category:label,disabled,
+        swatch:field==='finish'?finishes[i].color||0x5d6062:undefined,color:active?'#82ffce':!available?'#93989a':'#f1c27b',
+        detail:field==='tune'&&id==='knife'?tunes[i].knife:option.detail,
+        pick:()=>{
+          if(disabled||this.phase!=='choosing'||this.weapons.current!==w)return;
+          this.weapons.fit(field,i);
+          this.finishChoice();
+        }};
+    });
+    this.panel.show(field==='tune'?'Handling':'Weapon finish',
+      field==='tune'&&locked?'VIEW ONLY · FIT BETWEEN WAVES':note,cards,back);
+  }
+
+  private serviceRecord(){
+    const a=this.weapons.armory;
+    const guns=Object.values(WEAPONS);
+    this.panel.show('Service record','DIRECT KILLS · UNLOCKS AT 8 / 24 / 50',[
+      guns.slice(0,4),guns.slice(4,8),guns.slice(8)
+    ].map((rows,i)=>({name:['I','II','III'][i],category:'Weapon / Kills',color:'#95deca',
+      detail:rows.map(w=>w.name+'  /  '+a.kills(w.id)).join('\n'),pick:()=>this.workbench()})),()=>this.workbench());
+  }
+
+  private markEvidence(){
+    if(!this.operation||!this.dossier)return;
+    for(const {slot,record} of this.dossier.route){
+      this.sites.cases[slot].seal.visible=!this.operation.evidence.includes(record);
+    }
+  }
+
+  private collectEvidence(record:number){
+    const op=this.operation!;
+    if(op.evidence.includes(record))return;
+    op.evidence.push(record);
+    this.markEvidence();
+    this.weapons.armory.remember(record);
+    this.broadcast('FILE '+op.evidence.length+'/3 / '+records[record][1]);
+    if(op.evidence.length===3)this.hud.showKillfeed('DECODED · CHECK [K] FOR UPLINK','#deb4ff');
+  }
+
+  private orderText(){
+    const index=this.dossier!.order(this.wave);
+    const [name,,goal]=orders[index];
+    return name+' '+this.operation!.progress[index]+'/'+goal;
+  }
+
+  private intel(archive=false){
+    const op=this.operation!,a=this.weapons.armory,d=this.dossier!;
+    const current=d.order(this.wave);
+    const location=this.ward?'admissions phone':'courtyard beacon';
+    const status=op.sent?'Sent · Finish unlocked':op.evidence.length===3?
+      'Return to the '+location+' with power on. Press F before extraction. Loud · +200 mission XP':
+      'Search cases with violet stripes. Files take no pack space.';
+    const known=records.slice(this.ward?6:0,this.ward?12:6);
+    if(archive){
+      const files:Choice[]=known.map(([title,detail],i)=>{
+        const read=a.knows(i+(this.ward?6:0));
+        return {category:'File 0'+(i+1),name:read?title:'Sealed',detail:read?detail:'Try a different run seed.',
+          color:read?'#deb4ff':'#899999',pick:()=>this.intel()};
+      });
+      if(a.linked)files.push({category:'317 / Decrypted',name:'Return address',color:'#ffc479',
+        detail:'The second aircraft never left the roof. Its flight recorder contains the next eighteen years of your voice.',
+        pick:()=>this.intel()});
+      this.panel.show('Recovered files',(this.ward?'SAINT MERCY':'OUTPOST 13')+' · '+
+        (a.linked?'CHANNEL 317 OPEN':'LINK BOTH UPLINKS TO DECRYPT CHANNEL 317'),files,()=>this.intel());
+      return;
+    }
+    const cards:Choice[]=d.route.map(({slot,record})=>{
+      const found=op.evidence.includes(record),c=this.sites.cases[slot];
+      const sector=this.ward?mercyArea(c.z,c.x):sectorAt(c.x,c.z);
+      return {category:found?'Recovered':'Search · '+Math.round(Math.hypot(c.x-this.player.x,c.z-this.player.z))+' m',
+        name:found?records[record][0]:sector,detail:found?records[record][1]:'Check the supply cases on [M].',
+        color:found?'#8de6ca':'#deb4ff',pick:()=>this.intel(true)};
+    });
+    cards.push({category:'Waves '+(1+5*d.schedule.indexOf(current))+'–'+(5+5*d.schedule.indexOf(current)),
+      name:this.orderText(),detail:orders[current][1]+' · +75 mission XP',color:'#ffc479',pick:this.finishChoice},
+      {category:'Uplink',name:op.sent?'Complete':op.evidence.length+'/3 files',detail:status,color:'#8de6ca',pick:this.finishChoice},
+      {category:'Persistent archive',name:'Read files',detail:'View the six records for this location across all runs.',color:'#deb4ff',pick:()=>this.intel(true)});
+    this.panel.show('Field dossier','OPTIONAL · '+(this.ward?'SAINT MERCY':'OUTPOST 13')+' · RUN '+this.runSeed,cards,this.finishChoice);
+  }
 
   private showPack(discard=false,message=''){
     const pack=this.session.pack!;
@@ -2430,6 +2556,19 @@ export class Game {
     };
 
     const pack=this.session.pack;
+    if(op&&this.dossier&&op.evidence.length===3&&!op.sent&&op.extraction==='none'){
+      const hub=op.tasks[0],d=Math.hypot(px-hub.x,pz-hub.z);
+      if(d<2.1&&this.grid.online&&!this.outage)consider(d,'[F] BROADCAST DOSSIER · LOUD',()=>{
+        if(op.sent)return;
+        op.sent=true;
+        op.bonus+=200;
+        this.weapons.armory.remember(this.ward?13:12);
+        this.zombies.noise(this.player.position,'generator',this.collision);
+        this.broadcast(this.ward?'SWITCHBOARD / Transmission received. The pilot has been discharged.':'CONTROL / We have the files. There was never a second helicopter.');
+        this.hud.showKillfeed(finishes[this.ward?5:4].name+' FINISH UNLOCKED [J] · +200 MISSION XP','#ebbbff');
+        this.saveCheckpoint();
+      });
+    }
     if(this.ward&&op){
       const use=(point:{x:number;z:number},title:string,act:()=>void,enabled=true)=>{
         const d=Math.hypot(px-point.x,pz-point.z);
@@ -2488,13 +2627,23 @@ export class Game {
       const dist=Math.hypot(px-c.x,pz-c.z);
       const eye=this.player.camera.position.y;
       if(dist>=2.3||!this.collision.clearSegment(px,eye,pz,c.x-px,c.y-eye,c.z-pz))continue;
+      const file=this.dossier?.route.find(r=>this.sites.cases[r.slot]===c&&!op!.evidence.includes(r.record));
+      if(file&&!c.items.length){
+        consider(dist,'[F] RECOVER FILE',()=>{this.collectEvidence(file.record);this.saveCheckpoint();});
+        continue;
+      }
       if(c===this.cachePoint){
-        consider(dist-.1,'[F] EMERGENCY CACHE · ACTIVE AMMO + PARTS',()=>{
+        consider(dist-.1,file?'[F] SEARCH · FILE + EMERGENCY CACHE':'[F] EMERGENCY CACHE · ACTIVE AMMO + PARTS',()=>{
           if(c!==this.cachePoint)return;
+          if(file)this.collectEvidence(file.record);
           const rounds=this.weapons.issue(3);
           let parts=0;
           while(parts<3&&pack.take('scrap'))parts++;
-          if(!rounds&&!parts){this.hud.showKillfeed('PACK AND RESERVE FULL','#ffba72');return;}
+          if(!rounds&&!parts){
+            if(file)this.saveCheckpoint();
+            this.hud.showKillfeed('PACK AND RESERVE FULL','#ffba72');
+            return;
+          }
           this.report.collected+=parts+Number(rounds>0);
           this.cache=-1;
           this.hud.showKillfeed('CACHE · +'+rounds+' ROUNDS / +'+parts+' SALVAGE','#94ffdb');
@@ -2509,7 +2658,8 @@ export class Game {
       }
       const tape=c.tape;
       const recorded=tape>=0&&!op!.tapes.includes(tape);
-      consider(dist,(recorded?'[F] REC + ':'[F] SEARCH · ')+c.items.map(id=>supplies[id].name).join(' + '),()=>{
+      consider(dist,(file?'[F] SEARCH · FILE + ':recorded?'[F] REC + ':'[F] SEARCH · ')+c.items.map(id=>supplies[id].name).join(' + '),()=>{
+        if(file)this.collectEvidence(file.record);
         const count=c.items.length;
         this.hud.showKillfeed(this.sites.search(c,pack),'#94ffdb');
         this.report.collected+=count-c.items.length;

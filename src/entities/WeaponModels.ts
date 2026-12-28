@@ -892,3 +892,15 @@ export function applyReforgeGlow(rig: WeaponRig, tier: number, color?:number): v
       : mat.userData.originalGlow.intensity;
   });
 }
+
+// Tint the receiver and blade without changing sight contrast, hand materials,
+// emissive upgrades or the underlying patina and blood maps.
+export function setFinish(rig:WeaponRig,color:number){
+  rig.group.traverse(o=>{
+    if(!(o instanceof THREE.Mesh&&o.material instanceof THREE.MeshStandardMaterial))return;
+    if(!/^(action$|tang$|slide-|receiver|upper-receiver|lower-receiver|breech|dust-cover|body$|blade$|handguard|guard$|stock$|pump$)/.test(o.name))return;
+    const mat=o.material;
+    mat.userData.issued??=mat.color.getHex();
+    mat.color.setHex(color||mat.userData.issued);
+  });
+}

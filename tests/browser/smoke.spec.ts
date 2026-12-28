@@ -207,3 +207,23 @@ test('switches into Orbit Systems and starts an indoor run',async({page})=>{
   await page.screenshot({path:path.join(SHOT_DIR,'office.png')});
   expect(errors).toEqual([]);
 });
+
+test('opens the weapon workbench and campaign dossier from the keyboard',async({page})=>{
+  const errors=collectErrors(page);
+  await page.goto('/');
+  await page.click('#btn-start');
+  await expect(page.locator('#hud')).toBeVisible();
+  const title=page.locator('#upgrade-title');
+  await page.keyboard.press('j');
+  await expect(title).toContainText('Workbench');
+  await page.keyboard.press('2');
+  await expect(title).toHaveText('Weapon finish');
+  await expect(page.locator('.finish-sample')).toHaveCount(6);
+  await page.keyboard.press('1');
+  await expect(page.locator('#upgrade-panel')).toBeHidden();
+  await page.keyboard.press('k');
+  await expect(title).toHaveText('Field dossier');
+  await page.keyboard.press('6');
+  await expect(title).toHaveText('Recovered files');
+  expect(errors).toEqual([]);
+});

@@ -1,4 +1,4 @@
-# Dead Sector v4.9.7 — Signal Lost
+# Dead Sector v4.9.9 — Signal Lost
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
@@ -39,6 +39,26 @@ Requires a desktop browser with WebGL2 and a real user gesture (click) to start 
 | Saint Mercy Hospital | Night Intake, New Game Plus | 30 waves across three clinical floors and a rooftop air ambulance pad |
 
 For a first run, choose **Outpost 13 → Operation Dead Sector**. Hold **M** to find the courtyard beacon, then press **F** to activate it. See [campaign orders](#operation-dead-sector) and [controls](#controls).
+
+## V4.9.9 — Field orders and hidden files
+
+Press **K** in an Outpost 13 or Saint Mercy campaign to open the dossier. Each seed assigns six optional field orders, one per five waves. Each completed order adds 75 pending mission XP. Only direct weapon kills during active waves count. The order changes on waves 6, 11, 16, 21 and 26.
+
+Three supply cases carry violet stripes and a **FILE** prompt. Use the room and distance clues in the dossier, check **M** for supplies, then search with **F**. Files take no pack space and are separate from the three recordings used for the Silence ending. Each map has six files to discover across different seeds.
+
+After finding all three files in a run, restore electricity and return to the courtyard beacon or admissions phone before calling extraction. Press **F** to transmit. The signal attracts infected and adds 200 pending mission XP. Outpost 13 unlocks Black Ice and Saint Mercy unlocks Surgical Ivory for all weapons. Check the archive after transmitting from both maps.
+
+## V4.9.8 — Weapon workbench
+
+Equip a weapon and press **J**. Choose **Handling** between waves, select a finish or open the service record for all 11 weapons. Inspect the result with **H**. Direct kills with each weapon unlock one tuning option and one finish at each milestone. Fire, chain damage, traps and gun bashes give no mastery credit.
+
+| Kills | Tuning | Firearms | Knife | Finish |
+| --- | --- | --- | --- | --- |
+| 8 | Lightweight | 20% less aim time, 15% more recoil | 15% shorter swing cycle, 34 stamina per thrust | Parkerized |
+| 24 | Counterweight | 20% less recoil, 18% more aim time | 20 stamina per thrust, 12% longer swing cycle | Oxide |
+| 50 | Field kit | 15% less reload time, 20% wider hip spread | 20% wider sweep, 32 stamina per thrust | Burnished brass |
+
+One tuning and one finish can be active per weapon. Factory handling and the original finish are always available. Reforge attachments and branches still apply for the current run. Mastery, equipped preferences and recovered files persist in this browser. Daily Challenge uses factory weapons and has no mastery gains, field orders or hidden files.
 
 ## V4.9.7 — After hours
 
@@ -434,6 +454,8 @@ Reach the hospital through the north lab exit. Both the garage and southeast dep
 | M | Hold for field map (live play continues) |
 | F | Interact, buy, search or repair. Hold after searching to pry salvage. |
 | H | Inspect weapon |
+| J | Weapon workbench and mastery |
+| K | Campaign dossier and archive |
 | I | Open the campaign field pack |
 | V | Gun bash (16 stamina) or immediate knife cut (free) |
 | Z / Right click with knife | Heavy thrust (28 stamina) |

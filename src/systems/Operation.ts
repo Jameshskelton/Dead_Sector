@@ -21,6 +21,9 @@ export class Operation {
   mercy=false;
   get tasks(){return this.mercy?mercyTasks:objectives;}
   get pad(){return this.mercy?mercyPad:pad;}
+  evidence:number[]=[];
+  sent=false;
+  progress=Array<number>(6).fill(0);
   tapes:number[]=[];
   choice:'carrier'|'ashes'|'silence'='carrier';
   ending(escaped:boolean):Ending{

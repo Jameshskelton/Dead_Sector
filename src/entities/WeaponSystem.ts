@@ -1,3 +1,4 @@
+import {Armory,finishes} from '../systems/Armory';
 import {ContactStains} from './ContactStains';
 import {poseReload} from './ReloadPose';
 import { handling } from './Handling';
@@ -9,7 +10,7 @@ import type { InputState } from '../core/Input';
 import type { CollisionWorld, AABB } from '../world/Collision';
 import type { Player } from './Player';
 import { WEAPONS, reforgeStats, type WeaponDef } from './weapons';
-import { buildWeaponModel, applyReforgeGlow, type WeaponRig } from './WeaponModels';
+import { setFinish, buildWeaponModel, applyReforgeGlow, type WeaponRig } from './WeaponModels';
 
 // Lateral travel, lift, depth, yaw and roll. Keep long stocks behind
 // the shoulder while presenting the weapon's distinctive working side.
@@ -54,6 +55,8 @@ export interface Shot {
   point?:THREE.Vector3;
   blast?:boolean;
   weapon?:string;
+  aimed?:boolean;
+  range?:number;
   cut?:'slash'|'thrust';
   surface?:THREE.Object3D;
   branch?: Branch;
@@ -71,7 +74,7 @@ interface OwnedWeapon {
 }
 
 interface Projectile {
-  impact?: {shot:Shot; damage:number; head:number};
+  impact?: {origin:THREE.Vector3;shot:Shot; damage:number; head:number};
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   life: number;
@@ -148,6 +151,14 @@ export class WeaponSystem {
   private rigs = new Map<string, WeaponRig>();
   private owned: OwnedWeapon[] = [];
   private currentIndex = 0;
+  readonly armory=new Armory();
+  fit(field:'tune'|'finish',index:number){
+    const id=this.current?.def.id;
+    if(!id||!this.armory.fit(id,field,index))return false;
+    const rig=this.rigs.get(id);
+    if(rig)setFinish(rig,finishes[this.armory.finish(id)].color);
+    return true;
+  }
   private stains=new ContactStains();
   private strainClock=0;
   clearStains(){this.stains.clear();}
@@ -267,6 +278,7 @@ export class WeaponSystem {
 
     const gun=this.current!;
     this.stains.equip(rig);
+    setFinish(rig,finishes[this.armory.finish(weaponId)].color);
     applyReforgeGlow(rig,gun.tier,gun.branch && branchColor(gun.branch));
     rig.group.position.set(0.16, -0.19, -0.32);
     rig.group.rotation.set(0, 0, 0);
@@ -406,7 +418,8 @@ export class WeaponSystem {
     const profile = handling(w.def.model,w.def.id);
     const aiming = input.aiming && this.reloadTimer <= 0 && this.switchTimer <= 0 &&
       this.meleeTimer <= 0 && w.def.fireMode !== 'melee';
-    const step = dt / profile.raise;
+    const tune=this.armory.tune(w.def.id);
+    const step = dt / (profile.raise*(tune===1?.8:tune===2?1.18:1));
     this.aimProgress = THREE.MathUtils.clamp(this.aimProgress + (aiming ? step : -step*1.45),0,1);
     if(this.adsT<.5 && this.aimProgress>=.5)this.events.onHandling?.('shoulder',w.def.id);
     player.aim = this.adsT = THREE.MathUtils.smoothstep(this.aimProgress,0,1);
@@ -460,7 +473,7 @@ export class WeaponSystem {
     const heavy=knife && !input.pressed('KeyV') && (input.mouse.right || input.pressed('KeyZ'));
     const melee=input.pressed('KeyV') || (knife && input.mouse.left) || heavy;
     if(melee && this.fireTimer<=0 && this.meleeTimer<=0 && this.switchTimer<=0 && this.reloadTimer<=0){
-      const cost=heavy?28:knife?0:16;
+      const cost=heavy?[28,34,20,32][tune]:knife?0:16;
       if(!cost||player.spendStamina(cost))this.performMelee(heavy,input.pressed('KeyV'));
       else {this.fireTimer=.25;this.events.onEmptyClick();}
     }
@@ -491,7 +504,7 @@ export class WeaponSystem {
   private startReload(): void {
     const w = this.current!;
     if (w.mag >= this.scaledMagSize(w) || w.reserve <= 0) return;
-    this.reloadDuration = w.def.reloadTime * this.reloadSpeedMult * (w.attachment === 'loader' ? 0.75 : 1) * (w.mag > 0 ? 0.8 : 1);
+    this.reloadDuration = w.def.reloadTime * (this.armory.tune(w.def.id)===3?.85:1) * this.reloadSpeedMult * (w.attachment === 'loader' ? 0.75 : 1) * (w.mag > 0 ? 0.8 : 1);
     if(w.def.model==='shotgun') this.reloadDuration/=w.def.magSize;
     this.consecutiveShell=false;
     this.reloadTimer = this.reloadDuration;
@@ -513,7 +526,7 @@ export class WeaponSystem {
     const spread=THREE.MathUtils.lerp(w.def.spreadHip,w.def.spreadAds,this.adsT)
       * (this.playerRef!.isCrouching?0.8:1) * (1+Math.min(8,this.burst)*0.04);
     const moving = this.playerRef && Math.hypot(this.playerRef.vel?.x ?? 0, this.playerRef.vel?.z ?? 0) > 1 ? 1.4 : 1;
-    return spread * moving * (w.attachment === 'brake' ? 0.8 : 1);
+    return spread * (this.armory.tune(w.def.id)===3?1+.2*(1-this.adsT):1) * moving * (w.attachment === 'brake' ? 0.8 : 1);
   }
 
   private fireHitscan(): void {
@@ -577,7 +590,7 @@ export class WeaponSystem {
     if (bestHit && bestT < maxDist) {
       const damage = w.def.damage * dmgMult * rangeFactor(w.def.model,travel+bestT) * (bestHit.isHead ? w.def.headshotMult : 1);
       this.events.onHit(bestHit.id, damage, bestHit.isHead, end,
-        {weapon:w.def.id,round:this.round,point:end,surface:bestHit.surface,branch:w.branch,low:w.mag < this.scaledMagSize(w)/4,dir});
+        {weapon:w.def.id,aimed:this.adsT>=.9,range:travel+bestT,round:this.round,point:end,surface:bestHit.surface,branch:w.branch,low:w.mag < this.scaledMagSize(w)/4,dir});
     } else {
       if(!wallHit.normal)return;
       const normal=wallHit.normal;
@@ -616,7 +629,7 @@ export class WeaponSystem {
       proj.vel.copy(dir).multiplyScalar(w.def.projectileSpeed!);
       proj.life = 3;
       proj.impact = {
-        shot:{weapon:w.def.id,round:{hit:false},branch:w.branch,low:w.mag < this.scaledMagSize(w)/4,dir},
+        origin,shot:{weapon:w.def.id,aimed:this.adsT>=.9,round:{hit:false},branch:w.branch,low:w.mag < this.scaledMagSize(w)/4,dir},
         damage:w.def.damage*(reforgeStats(w.tier)?.damageMult ?? 1)*this.damageMult,
         head:w.def.headshotMult,
       };
@@ -629,7 +642,8 @@ export class WeaponSystem {
 
   private recoil(w: OwnedWeapon): void {
     const profile = handling(w.def.model,w.def.id);
-    const control = (this.playerRef!.isCrouching?0.8:1) * this.recoilMult * (w.attachment === 'brake' ? 0.65 : 1) * (1 - this.adsT * 0.25) * (1 + Math.min(this.burst, 8) * 0.035);
+    const tune=this.armory.tune(w.def.id);
+    const control = (tune===1?1.15:tune===2?.8:1) * (this.playerRef!.isCrouching?0.8:1) * this.recoilMult * (w.attachment === 'brake' ? 0.65 : 1) * (1 - this.adsT * 0.25) * (1 + Math.min(this.burst, 8) * 0.035);
     const drift = profile.drift[this.burst++ % profile.drift.length] + (this.random() - .5) * .18;
     const impulse = w.def.recoilKick * control * (w.def.model === 'plasma' ? .6 : 1);
     this.playerRef!.applyRecoil(impulse, drift * w.def.recoilSide * control, profile.recovery);
@@ -654,7 +668,7 @@ export class WeaponSystem {
       proj.active=false;
       const impact=proj.impact!;
       if(hit){
-        this.events.onHit(hit.id,impact.damage*(hit.isHead?impact.head:1),hit.isHead,proj.pos.clone(),{...impact.shot,point:proj.pos,surface:hit.surface});
+        this.events.onHit(hit.id,impact.damage*(hit.isHead?impact.head:1),hit.isHead,proj.pos.clone(),{...impact.shot,range:impact.origin.distanceTo(proj.pos),point:proj.pos,surface:hit.surface});
       } else if(wall.id) this.events.onCoverHit?.(wall.id,impact.damage);
       if(!hit)this.events.onWallImpact(proj.pos.clone(),wall.normal!,false,wall.material);
     }
@@ -666,6 +680,8 @@ export class WeaponSystem {
     this.inspect=0;
     this.heavy=heavy;
     this.swingDuration=heavy?.83:knife?w.def.meleeCooldown!:.58;
+    const tune=this.armory.tune(w.def.id);
+    if(knife)this.swingDuration*=tune===1?.85:tune===2?1.12:1;
     this.meleeTimer=this.swingDuration;
     this.fireTimer=Math.max(this.fireTimer,this.swingDuration*.8);
     this.events.onMeleeSwing();
@@ -690,7 +706,8 @@ export class WeaponSystem {
 
     const hitboxes = this.getHitboxes!();
     // Sweep a short fan. All contacts still need a clear path to a visible mesh.
-    for(const angle of [0,-.095,.095]){
+    const angleStep=knife&&!this.heavy&&this.armory.tune(w.def.id)===3?.114:.095;
+    for(const angle of [0,-angleStep,angleStep]){
       const sweep=dir.clone().applyAxisAngle(MELEE_UP,angle);
       const limit=angle===0?range:this.collisionRef!.raycast(origin,sweep,reach).dist;
       const hit=firstImpact(origin,sweep,limit,hitboxes);

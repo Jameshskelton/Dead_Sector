@@ -1,3 +1,4 @@
+import {orders} from './systems/Dossier';
 import {supplyScale,DIFFICULTIES,MODIFIERS,difficultyFor,modifiersFor,type Difficulty} from './systems/Modifiers';
 import {incoming,report} from './systems/Region';
 import {mercyChapters,mercyTasks,mercyTapes,mercyEndings} from './world/MercyData';
@@ -132,6 +133,7 @@ async function boot(): Promise<void> {
       $('outcome').textContent=title.toUpperCase();
       $('epilogue').textContent=text+'  /  '+game!.campaign.seen.size+' of 5 endings'+
         (stats.escaped&&op.zeroDead&&!game!.daily?' · NEW GAME PLUS AVAILABLE':'')+
+        (stats.escaped&&op.zeroDead&&op.sent&&game!.weapons.armory.linked?' / 317 · Your headset clicks. You hear yourself asking for a bed.':'')+
         (stats.escaped&&game!.dispatchReport?' / '+game!.dispatchReport:'');
     }
     $('outcome').classList.toggle('danger',!stats.escaped);
@@ -159,6 +161,8 @@ async function boot(): Promise<void> {
       ['BARRICADES BUILT / LOST',r.constructed+' / '+r.lost],['SUPPLIES SCAVENGED',String(r.collected)],
       ['IN DARKNESS',Math.round(r.dark)+'s'],['PEAK STRESS',pct(r.stress,1)]);
     if(op){
+      if(game!.dossier)rows.push(['FIELD ORDERS',op.progress.filter((n,i)=>n>=orders[i][2]).length+'/6'],
+        ['DOSSIER',op.sent?'Transmitted':op.evidence.length+'/3 files']);
       const region=game!.regionOutcome;
       rows.push(['DECISIONS',[...r.decisions,region.rescued?'Vale rescued':'Vale left behind',
         region.decoded?'Archive decoded':'',op.tapes.length+' recordings'].filter(Boolean).join(' · ')]);

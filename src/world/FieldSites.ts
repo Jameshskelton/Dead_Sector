@@ -31,9 +31,14 @@ export class FieldSites extends T.Group {
     if(medical)part(lid,tag,.06,.005,.22,0,.069,.2);
     for(const s of [-1,1])part(lid,edge,.055,.1,.43,s*.24,.02,.2);
     part(lid,tag,.12,.065,.025,0,-.012,.418);
+    const seal=new T.Group();
+    const wax=new T.MeshBasicMaterial({color:0xdcaaff});
+    for(const offset of [-.07,0,.07])part(seal,wax,.028,.009,.17,-.17+offset,.071,.2);
+    lid.add(seal);
+    seal.visible=false;
     box.position.set(x+(Math.abs(z)>10?.23:-.02),Math.abs(z)>10?.592:.92,Math.abs(z)>10?z:z-.19);
     this.add(box);
-    return {pried:false,tape:[0,5,7].indexOf(index),x:box.position.x,z:box.position.z,y:box.position.y+.32,lid,tag,stock,items:[] as Supply[]};
+    return {pried:false,tape:[0,5,7].indexOf(index),x:box.position.x,z:box.position.z,y:box.position.y+.32,lid,tag,seal,stock,items:[] as Supply[]};
   });
   relocate(points:{x:number;z:number}[],height:(x:number,z:number)=>number){
     this.cases.forEach((c,i)=>{
@@ -45,6 +50,7 @@ export class FieldSites extends T.Group {
   reset(enabled:boolean,rng:()=>number){
     this.visible=enabled;
     for(const c of this.cases){
+      c.seal.visible=false;
       c.pried=!enabled;
       c.items=enabled?[c.stock,bonus[Math.floor(rng()*bonus.length)]]:[];
       c.lid.rotation.x=0;

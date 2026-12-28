@@ -1736,3 +1736,112 @@ it('routes a shambler through the upper mortuary boards and saves the breach and
   expect(b.box.active).toBe(false);
   expect(supplies()).toEqual(before);
 });
+
+it('credits the weapon that landed the hit and fits a persistent tune through J',()=>{
+  const {game,tick,element}=setupGame();
+  const armory=game.weapons.armory;
+  for(let i=0;i<8;i++){
+    const z=game.zombies.spawn('shambler',0,-5)!;
+    game['handleHit'](z.id,1000,false,z.pos.clone(),false,{weapon:'m9',low:false,dir:new Vector3(0,0,-1)});
+  }
+  expect(armory.kills('m9')).toBe(8);
+  game.input.justPressed.add('KeyJ');tick();
+  const list=element('upgrade-list');
+  list.children[0].click();
+  list.children[1].click();
+  expect(armory.tune('m9')).toBe(1);
+  expect(game.phase).toBe('playing');
+  game['startWave']();
+  game.input.justPressed.add('KeyJ');tick();
+  list.children[0].click();
+  list.children[0].click();
+  expect(armory.tune('m9')).toBe(1);
+  element('upgrade-back').click();element('upgrade-back').click();
+  game.startDaily();
+  expect(armory.tune('m9')).toBe(0);
+  expect(game.dossier).toBeUndefined();
+  expect(game['sites'].cases.some(c=>c.seal.visible)).toBe(false);
+  game.start('operation',19);
+  expect(armory.tune('m9')).toBe(1);
+});
+
+it.each(['outpost','hospital'] as const)('recovers %s evidence with a full pack and transmits once after a reload',site=>{
+  const {game,element,tick}=setupGame(site);
+  game.start('operation',1842);
+  game.wave=6;
+  game.operation!.step=3;
+  const pack=game['session'].pack!;
+  pack.items.scrap+=pack.capacity-pack.used;
+  const dossier=game.dossier!;
+  game.input.justPressed.add('KeyK');tick();
+  expect(element('upgrade-list').children).toHaveLength(6);
+  element('upgrade-back').click();
+  game['cache']=dossier.route[0].slot;
+  for(const {slot,record} of dossier.route){
+    const c=game['sites'].cases[slot];
+    expect(c.seal.visible).toBe(true);
+    game.player.position.set(c.x,hospitalFloor(c.x,c.z),c.z);
+    game.player.camera.position.copy(game.player.position).y+=1.6;
+    const pickup=game['getNearestInteraction']()!;
+    expect(pickup.prompt).toContain('FILE');
+    pickup.action();
+    expect(game.weapons.armory.knows(record)).toBe(true);
+    expect(c.seal.visible).toBe(false);
+  }
+  expect(pack.used).toBe(pack.capacity);
+  expect(game.continueCampaign()).toBe(true);
+  const op=game.operation!,hub=op.tasks[0];
+  expect(op.evidence.length).toBe(3);
+  expect(op.tapes.length).toBe(0);
+  expect(game['sites'].cases.some(c=>c.seal.visible)).toBe(false);
+  game.player.position.set(hub.x,0,hub.z);
+  game['grid'].start(6);
+  const send=game['getNearestInteraction']()!;
+  expect(send.prompt).toContain('BROADCAST');
+  const previous=op.bonus;
+  send.action();send.action();
+  expect(op.bonus).toBe(previous+200);
+  expect(game.weapons.fit('finish',site==='hospital'?5:4)).toBe(true);
+  expect(game.continueCampaign()).toBe(true);
+  expect(game.operation!.sent).toBe(true);
+});
+
+it('keeps factory damage and capacity while changing ADS timing, hip spread and reload time',()=>{
+  const {game,tick}=setupGame();
+  const w=game.weapons,gun=w.current!;
+  for(let i=0;i<50;i++)w.armory.credit('m9');
+  const original=w.snapshot()!;
+  game.input.mouse.right=true;
+  tick();
+  const first=w['aimProgress'];
+  w.fit('tune',1);
+  tick();
+  expect(w['aimProgress']-first).toBeCloseTo(first/.8);
+  w.fit('tune',2);
+  const next=w['aimProgress'];tick();
+  expect(w['aimProgress']-next).toBeCloseTo(first/1.18);
+  game.input.mouse.right=false;
+  for(let i=0;i<20;i++)tick();
+  const spread=w['getSpread'](gun);
+  w.fit('tune',3);
+  expect(w['getSpread'](gun)).toBeCloseTo(spread*1.2);
+  gun.mag=0;
+  w['startReload']();
+  expect(w['reloadDuration']).toBeCloseTo(gun.def.reloadTime*.85);
+  expect(w.snapshot()!.magMax).toBe(original.magMax);
+  expect(w.damageMult).toBe(1);
+});
+
+it('reveals channel 317 only after linking the two campaign dossiers',()=>{
+  const {game,element,tick}=setupGame();
+  const a=game.weapons.armory;
+  a.remember(12);
+  game.input.justPressed.add('KeyK');tick();
+  const cards=element('upgrade-list');
+  cards.children[5].click();
+  expect(cards.children.length).toBe(6);
+  element('upgrade-back').click();
+  a.remember(13);
+  cards.children[5].click();
+  expect(cards.children[6].children[1].textContent).toBe('Return address');
+});
