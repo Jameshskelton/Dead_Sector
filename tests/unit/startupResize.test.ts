@@ -20,6 +20,9 @@ vi.mock('../../src/systems/Audio', () => ({ AudioSystem: class {
   play() {}
   setMusicIntensity() {}
   setVolumes() {}
+  setRadioVolume() {}
+  setReducedDynamicRange() {}
+  setAcousticResolver() {}
   follow() {}
 }}));
 

@@ -360,10 +360,13 @@ export class ZombieSystem {
     this.callbacks.onGroan(z.pos.clone(),'wake');
   }
 
-  noise(source:THREE.Vector3,sound:Sound,world:CollisionWorld){
+  acousticResolver?:(source:{x:number;y:number;z:number},listener:{x:number;y:number;z:number})=>number;
+  noise(source:THREE.Vector3,sound:Sound,world:CollisionWorld,acoustic?:(source:{x:number;y:number;z:number},listener:{x:number;y:number;z:number})=>number){
+    const resolver=acoustic??this.acousticResolver;
     for(const z of this.zombies){
       if(!z.active||z.def.isBoss||z.state==='dying'||z.mind.sight)continue;
-      const strength=heard(z.pos,source,sound,world,this.perception*this.hearingBoost);
+      const factor=resolver?resolver({x:source.x,y:source.y,z:source.z},{x:z.pos.x,y:z.pos.y,z:z.pos.z}):undefined;
+      const strength=heard(z.pos,source,sound,world,this.perception*this.hearingBoost,factor);
       if(sound==='breach'&&z.state!=='dormant'&&z.mind.memory>0){
         // Peel nearby searchers toward an open breach without losing contact.
         const dx=source.x-z.pos.x,dz=source.z-z.pos.z;

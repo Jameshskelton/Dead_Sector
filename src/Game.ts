@@ -21,7 +21,10 @@ import {Exposure} from './systems/Exposure';
 import {Echoes} from './systems/Echoes';
 import {coordinate} from './ai/Collective';
 import {safeRoomAt} from './systems/SafeRooms';
-import {Radio, CHAPTER_LINES, type Speaker} from './systems/Radio';
+import {Radio, CHAPTER_LINES, PortableRadio, FREQUENCIES, TUNE_STEP, type Speaker} from './systems/Radio';
+import {AcousticSystem, type AcousticDoor} from './systems/AcousticPaths';
+import {RadioModel} from './entities/RadioModel';
+import {acoustics as zoneAcoustics} from './systems/Acoustics';
 import {supplyScale,difficultyFor,modifiersFor,type Difficulty} from './systems/Modifiers';
 import {RouteFire} from './systems/RouteFire';
 import type {Threat} from './systems/Complications';
@@ -124,6 +127,8 @@ interface BarricadeState {
 interface DoorState {
   def: DoorDef;
   unlocked: boolean;
+  /** Broken glass raises acoustic transmission through this door. */
+  glassBroken?: boolean;
 }
 
 interface BarrelState {
@@ -203,6 +208,11 @@ export class Game {
   private deathsThisSession=0;
   private lastDeathAt=0;
   private lastKillAt=-999;
+  private acoustic?:AcousticSystem;
+  private portableRadio=new PortableRadio(typeof localStorage!=='undefined'?localStorage:undefined);
+  private radioModel?:RadioModel;
+  private radioSpeakerTimer=0;
+  private radioStaticTimer=0;
   private dread=new Dread(0);
   private routeFire=new RouteFire();
   private lastIncident?:Threat;
@@ -496,6 +506,8 @@ export class Game {
     this.applyGraphicsPreset();
     this.applyComfort();
     this.audio.setVolumes(this.settings.masterVolume,this.settings.musicVolume,this.settings.sfxVolume,this.settings.ambienceVolume,this.settings.nightMix);
+    this.audio.setRadioVolume(this.settings.radioVolume);
+    this.audio.setReducedDynamicRange(this.settings.reducedDynamicRange);
     this.setupInput();
     this.resize();
     window.addEventListener('resize', this.resize);
@@ -889,6 +901,7 @@ export class Game {
     this.missionHud.textContent='';
     this.audio.stop();
     this.audio.init(this.location,this.runSeed);
+    this.initAcoustics();
     this.stepDistance=0;
     this.resetRun();
     this.heardEcho=false;
@@ -1425,6 +1438,7 @@ export class Game {
       fl.light.userData.lens.color.copy(fl.light.color).multiplyScalar(fl.light.intensity / base);
     }
     this.radio.update(activeDt);
+    this.acoustic?.update(dt);
     this.horrorTimer -= activeDt;
     if (!this.operation && this.phase === 'playing' && this.horrorTimer <= 0) {
       this.horrorTimer = 4;
@@ -1500,6 +1514,7 @@ export class Game {
 
     if (this.input.pressed('KeyT')) this.storm.toggle();
     this.handleDebugKeys();
+    if(this.phase==='playing'){this.updateRadio(dt);}
     if(!this.daily&&!this.zombies.grab.actor){
       if(this.input.pressed('KeyJ')){this.openChoice();this.workbench();return;}
       if(this.input.pressed('KeyK')&&this.dossier){this.openChoice();this.intel();return;}
@@ -1547,6 +1562,7 @@ export class Game {
         if(!this.settings.reducedMotion && this.forms.disturb(this.player.position,
           this.player.isSprinting?1.28:.82,!ground?2.6:this.player.isSprinting?1.8:.85))
           this.audio.play('paper',{volume:.42,rate:1.6});
+        if(this.player.isSprinting&&Math.random()<.25)this.audio.play('clothing_rustle',{volume:.35});
         this.stepDistance=ground?this.stepDistance%stride:0;
       }
     }
@@ -1981,6 +1997,104 @@ export class Game {
       ammo, kills:this.kills, nearby:this.zombies.nearby(this.player.x,this.player.z,9), exits:this.exits };
   }
 
+  /** Shared acoustic propagation: cached room/door paths used by both
+   *  the player's audio resolver and infected hearing. */
+  private initAcoustics(){
+    const doorsProvider=():AcousticDoor[]=>{
+      const out:AcousticDoor[]=[];
+      for(const d of this.doors.values()){
+        out.push({x:d.def.x,y:1.2,z:d.def.z,open:d.unlocked,reinforced:d.def.style==='blast'||d.def.style==='bulkhead'||d.def.style==='shutter',glassBroken:d.glassBroken});
+      }
+      return out;
+    };
+    this.acoustic=new AcousticSystem(
+      (x,y,z,dx,dy,dz)=>this.collision.clearSegment(x,y,z,dx,dy,dz),
+      doorsProvider);
+    this.zombies.acousticResolver=(source:{x:number;y:number;z:number},listener:{x:number;y:number;z:number})=>
+      this.acoustic?this.acoustic.hearingFactor(source,listener):1;
+    this.audio.setAcousticResolver(pos=>{
+      if(!this.acoustic)return undefined;
+      const cam=this.player.camera.position;
+      const p=this.acoustic.path({x:cam.x,y:cam.y,z:cam.z},{x:pos.x,y:pos.y,z:pos.z});
+      return {attenuation:p.attenuation,muffle:p.muffle};
+    });
+    if(!this.radioModel){
+      this.radioModel=new RadioModel();
+      this.radioModel.position.set(0.3,-0.38,-0.5);
+      this.player.camera.add(this.radioModel);
+    }
+    this.audio.setRadioVolume(this.settings.radioVolume);
+    this.audio.setReducedDynamicRange(this.settings.reducedDynamicRange);
+  }
+
+  /** V5.5 portable radio: raise/lower, tune, power, speaker, volume and
+   *  the seeded frequency network. Transmissions are captioned (subtitles)
+   *  and logged through the campaign Radio so they stay accessible. */
+  private updateRadio(dt:number){
+    const r=this.portableRadio;
+    if(this.input.pressed(this.settings.radioKey)){
+      r.toggleRaise();
+      if(r.raised&&!r.on)r.setOn(r.battery>0);
+      this.audio.play(r.raised?(r.on?'radio_on':'radio_off'):'radio_off',{bus:'radio',volume:.5});
+      this.refreshRadioHud();
+    }
+    if(r.raised){
+      if(this.input.pressed('Comma')){r.tune(-TUNE_STEP);this.audio.play('radio_tune',{bus:'radio',volume:.4});}
+      if(this.input.pressed('Period')){r.tune(TUNE_STEP);this.audio.play('radio_tune',{bus:'radio',volume:.4});}
+      if(this.input.pressed('Equal')){r.setVolume(r.volume+.1);this.audio.play('radio_on',{bus:'radio',volume:.3});}
+      if(this.input.pressed('Minus')){r.setVolume(r.volume-.1);this.audio.play('radio_off',{bus:'radio',volume:.3});}
+      if(this.input.pressed('KeyV')){r.toggleSpeaker();this.audio.play(r.speaker?'radio_on':'radio_off',{bus:'radio',volume:.3});}
+      if(this.input.pressed('KeyO')){
+        r.setOn(!r.on);
+        this.audio.play(r.on?'radio_on':'radio_off',{bus:'radio',volume:.5});
+      }
+      if(this.input.pressed('KeyP')&&this.phase!=='playing')r.savePreset();
+    }
+    r.update(dt,{
+      location:this.location,
+      power:this.grid.online,
+      exposure:this.resonance.level,
+      anomalyActive:!!this.anomalyFx.active,
+      deadSurvivors:this.echoes.entries.map(e=>'SURVIVOR W'+e.wave+' / '+e.gun),
+      previousDeath:this.echoes.entries[0]?{x:this.echoes.entries[0].x,z:this.echoes.entries[0].z}:undefined,
+      draw:()=>this.session.random.events(),
+      onTransmission:(speaker,text,priority)=>{
+        this.radio.say(speaker,text,priority);
+        if(this.settings.captions)this.hud.caption(text,priority,0);
+        this.audio.play(r.speaker?'radio_speaker':'radio_speaker',{bus:'radio',volume:r.volume});
+      },
+    });
+    // External speaker is a real sound source: infected hear it.
+    if(r.raised&&r.on&&r.speaker){
+      if((this.radioSpeakerTimer-=dt)<=0){
+        this.radioSpeakerTimer=2.4;
+        this.zombies.noise(this.player.camera.position,'radio',this.collision);
+      }
+    }
+    // Audible static when tuned between stations or losing signal.
+    if(r.raised&&r.on&&r.staticLevel>.4){
+      if((this.radioStaticTimer-=dt)<=0){
+        this.radioStaticTimer=.45;
+        this.audio.play('radio_static',{bus:'radio',volume:.22*r.staticLevel});
+      }
+    }
+    // Animate the physical receiver: raised to hip height, lowered out of frame.
+    if(this.radioModel){
+      const target=r.raised?{x:.19,y:-.19,z:-.38}:{x:.3,y:-.4,z:-.52};
+      this.radioModel.position.lerp(new THREE.Vector3(target.x,target.y,target.z),Math.min(1,dt*10));
+      this.radioModel.visible=true;
+      this.radioModel.setDisplay(r.tuned,r.on?r.staticLevel:0,r.battery,this.session.elapsed);
+      this.refreshRadioHud();
+    }
+    this.audio.setRadioVolume(this.settings.radioVolume*r.volume);
+  }
+  private refreshRadioHud(){
+    const r=this.portableRadio;
+    if(!r.raised){this.hud.setRadio(null);return;}
+    const station=FREQUENCIES.find(f=>Math.abs(f.mhz-r.tuned)<.06);
+    const state=!r.on?'OFF':r.battery<=0?'NO POWER':r.speaker?'SPKR':'EAR';
+    this.hud.setRadio((station?station.name:'-- --')+'  '+r.tuned.toFixed(2)+' MHz  '+state+'  BAT '+Math.round(r.battery)+'%');
+  }
   private broadcast(message:string){
     if(!this.operation)return;
     this.operation.message=message;
@@ -2539,6 +2653,8 @@ export class Game {
       detail:'Locate relays and previous deaths · '+this.echoes.entries.length+' echoes',color:'#ffbc68',pick:()=>this.signalLog()});
     cards.push({category:'Anomalies',name:'Discovery archive',
       detail:this.anomalyArchive.count+' / 24 documented across all runs · Signal Exposure recorded at first sighting',color:'#9de4ce',pick:()=>this.anomalyArchiveView()});
+    cards.push({category:'Radio',name:'Transmissions',
+      detail:this.portableRadio.discovered.length+' / '+FREQUENCIES.length+' frequencies documented · Raise the radio with '+this.settings.radioKey.replace('Key','')+' · , and . tune',color:'#ffbc68',pick:()=>this.radioArchiveView()});
     this.panel.show('Field dossier','OPTIONAL · '+(this.ward?'SAINT MERCY':'OUTPOST 13')+' · RUN '+this.runSeed,cards,this.finishChoice);
   }
 
@@ -2550,6 +2666,18 @@ export class Game {
     const undiscovered=24-this.anomalyArchive.count;
     if(undiscovered)cards.push({category:'Undocumented',name:'??? · '+undiscovered+' remaining',detail:'Some things are only noticed the second time. The archive keeps what you can prove.',color:'#899999',pick:()=>this.anomalyArchiveView()});
     this.panel.show('Anomaly archive',this.anomalyArchive.count+' / 24 documented · Undiscovered encounters stay mysterious',cards,()=>this.intel());
+  }
+
+  private radioArchiveView(){
+    const cards:Choice[]=this.portableRadio.discovered.map(d=>{
+      const f=FREQUENCIES.find(x=>x.id===d.id);
+      if(!f)return null;
+      return {category:f.mhz.toFixed(1)+' MHz · '+f.name, name:'Documented',
+        detail:'Exposure '+f.exposureMin+'%+ to hear'+(f.powerRequired?' · Needs power':'')+'. Lines repeat while tuned; raise the radio to listen.', color:'#ffbc68', pick:()=>this.radioArchiveView()};
+    }).filter((c):c is Choice=>!!c);
+    const undiscovered=FREQUENCIES.length-this.portableRadio.discovered.length;
+    if(undiscovered)cards.push({category:'Undocumented',name:'??? · '+undiscovered+' frequencies',detail:'Silent frequencies may only open at higher Signal Exposure. Tune by ear.',color:'#899999',pick:()=>this.radioArchiveView()});
+    this.panel.show('Radio transmissions',this.portableRadio.discovered.length+' / '+FREQUENCIES.length+' documented · Presets: '+(this.portableRadio.presets.length?this.portableRadio.presets.map(n=>n.toFixed(1)).join(', '):'none'),cards,()=>this.intel());
   }
 
   private showPack(discard=false,message=''){
@@ -3260,7 +3388,11 @@ export class Game {
     const mesh = this.builtMap!.doorMeshes.get(id);
     if(mesh && this.settings.reducedMotion)mesh.visible=false;
     this.zombies.noise(new THREE.Vector3(d.def.x,0,d.def.z),'door',this.collision);
-    this.audio.play('door_unlock', { pos: new THREE.Vector3(d.def.x, 1.5, d.def.z) });
+    // Distant doors are muffled by the zone between player and door.
+    const doorDist=Math.hypot(this.player.x-d.def.x,this.player.z-d.def.z);
+    this.audio.play(doorDist>18?'distant_door':'door_unlock', { pos: new THREE.Vector3(d.def.x, 1.5, d.def.z), volume: doorDist>18?.5:1 });
+    if(zoneAcoustics(d.def.x,d.def.z,this.location==='office').detail==='drip')d.glassBroken=true;
+    this.acoustic?.invalidate();
     this.hud.showKillfeed(!free && d.def.cost ? `${d.def.label} UNLOCKED (-${d.def.cost})` : `${d.def.label} OPEN`, '#7fb069');
   }
 

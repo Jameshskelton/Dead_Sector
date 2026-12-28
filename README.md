@@ -1,4 +1,4 @@
-# Dead Sector v5.4.0 — The Anomaly System
+# Dead Sector v5.5.0 — The Sound of the Sector
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
@@ -68,6 +68,15 @@ The facility does things you cannot explain, and mostly when the waves are quiet
 - **Discovery archive** — press **K**, then **Discovery archive**, to read what you have documented across all runs: location, date, Signal Exposure at first sighting, a survivor's observation and the evidence. Undiscovered encounters stay mysterious — no names or notifications appear during gameplay. Unique encounters are recorded once, permanently.
 - **Accessibility** — reduced motion substitutes stillness for movement (the helicopter holds, the wheelchair waits, the patient appears), reduced flashes steady the lights, and no anomaly uses rapid flashing.
 
+### V5.5 — The Sound of the Sector
+
+Sound is now simulated, not just played. A cached acoustic path system — room zones with absorption, noise floors, and indoor/outdoor behaviour, plus door and floor transmission — drives **both** what you hear and what the infected hear. A shotgun in a closed office reaches fewer distant ears than the same shot in the courtyard; open doors expose machinery; reinforced doors muffle; broken glass opens the path again. Paths are cached per cell pair, budgeted per frame, and invalidated when a door state changes.
+
+- **Portable radio** — press **L** (remappable) to raise a PS2-era receiver with an analog dial, signal and battery LEDs, a speaker grille, and a telescopic antenna. Tune with **,** and **.** , adjust volume with **-** and **=** , switch earpiece/external speaker with **V**, and power it with **O**. The external speaker is a real sound source: infected hear it. Battery drains with use.
+- **Frequency network** — 14 stations: military command, evacuation, hospital, maintenance, security, civilian broadcasts, a numbers station, research, weather, survivor distress, anomalous transmissions, the Orbit Systems PA, and two exposure-gated frequencies. Signal depends on power, location, battery and anomaly interference. At high Signal Exposure, transmissions distort, dead survivors answer, and previous deaths surface as coordinates.
+- **Environmental audio** — footsteps follow the surface underfoot, sprinting rustles clothing, fluorescent hum and monitor beeps in wards and labs, typewriters in the office, machinery in plant rooms and tunnels, wind gusts on roofs and in courtyards.
+- **Accessibility** — every radio transmission is captioned, radio volume is independent, and a reduced-dynamic-range option calms the compressor. Campaign transmissions stay accessible with the radio off or dead.
+
 ## V5.0.0 — Release foundation
 
 - Switch tabs or leave the game window and an active run pauses. Select **Resume** to continue. Restarting clears old damage indicators, kill messages and animated credits.
@@ -86,7 +95,7 @@ npx playwright install chromium
 npm run test:release
 ```
 
-The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.4.0.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
+The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.5.0.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
 
 Before publishing, check all three locations, sound after the first click, Z aiming, checkpoint resume and a Daily retry. Compare F3 frame times with the same seed and graphics preset. Extract the ZIP at the root of a static site or subdirectory and serve it over HTTP or HTTPS. Keep index.html alongside assets, art and audio.
 

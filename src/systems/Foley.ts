@@ -247,6 +247,43 @@ export function renderCue(id:string,variant=0){
       break;
     case 'drip':tone(0,.082,672,1420,.132);burst(.007,.073,2500,.089);break;
     case 'pipe':metal(0,326,.134);metal(.147,283,.094);tone(.024,.83,146,142,.076);break;
+    case 'radio_static':
+      burst(0,.34,4200,.32);burst(.05,.3,2600,.2);tone(.02,.3,940,940,.05);break;
+    case 'radio_tune':
+      metal(0,2100,.16);burst(0,.09,3600,.2);
+      for(let j=0;j<5;j++)burst(.03+j*.035,.06,1800+j*300,.12);
+      break;
+    case 'radio_on':metal(0,1640,.2);tone(.02,.12,880,920,.14);burst(.04,.1,2400,.12);break;
+    case 'radio_off':metal(0,980,.18);tone(.015,.09,420,380,.12);break;
+    case 'radio_speaker':
+      // Crackly, band-limited voice through a small loudspeaker.
+      burst(0,.22,2600,.2);tone(0,.16,210,190,.18);burst(.07,.2,1900,.14);tone(.09,.14,260,230,.14);
+      break;
+    case 'metal_drop':
+      metal(0,817,.5);metal(.018,2310,.3);tone(.004,.22,620,410,.2);burst(.02,.12,4200,.3);
+      for(let j=0;j<3;j++)metal(.07+j*.045,1400+j*410,.14);
+      break;
+    case 'fluorescent':
+      tone(0,.5,120,120,.12);tone(0,.5,240,240,.06);burst(0,.5,5200,.05);
+      for(let j=0;j<3;j++)metal(.07+j*.13,2900,.05);
+      break;
+    case 'monitor_beep':tone(0,.14,880,880,.2);tone(.18,.14,880,880,.16);break;
+    case 'typewriter':
+      for(let j=0;j<9;j++){metal(j*.062,1250+noise()*500,.16);burst(j*.062,.05,3200,.2);}
+      metal(.6,420,.22);burst(.6,.09,1500,.18);break;
+    case 'machinery':
+      tone(0,1.1,58,54,.3);burst(0,1.1,720,.22);metal(.12,340,.12);metal(.5,340,.1);
+      break;
+    case 'wind_gust':burst(0,.9,900,.3);burst(.12,.8,500,.24);break;
+    case 'roof_impact':
+      tone(0,.3,210,120,.4);burst(0,.14,2600,.35);metal(.02,950,.2);
+      break;
+    case 'structural':
+      burst(0,.5,900,.45);tone(0,.6,120,52,.4);
+      for(let j=0;j<6;j++)burst(.09+j*.08,.12,2000-j*200,.2);
+      break;
+    case 'clothing_rustle':burst(0,.16,3800,.14);burst(.09,.13,4400,.1);break;
+    case 'distant_door':metal(0,760,.14);burst(.02,.12,1300,.12);tone(.01,.16,190,150,.1);break;
   }
   const out=data.slice(0,end);
   for(let i=0;i<out.length;i++)out[i]=Math.tanh(out[i]*1.13)*.84;

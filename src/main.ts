@@ -316,6 +316,8 @@ async function boot(): Promise<void> {
   const volMusic = $<HTMLInputElement>('set-vol-music');
   const volAmbient = $<HTMLInputElement>('set-vol-ambient');
   const volSfx = $<HTMLInputElement>('set-vol-sfx');
+  const volRadio = $<HTMLInputElement>('set-vol-radio');
+  const radioKey = $<HTMLSelectElement>('set-radio-key');
   const grain = $<HTMLInputElement>('set-grain');
 
   const syncSettingsUI = (): void => {
@@ -329,6 +331,8 @@ async function boot(): Promise<void> {
     volMusic.value = String(s.musicVolume);
     volAmbient.value = String(s.ambienceVolume);
     volSfx.value = String(s.sfxVolume);
+    volRadio.value = String(s.radioVolume);
+    radioKey.value = s.radioKey;
     grain.checked = s.filmGrain;
   };
 
@@ -340,9 +344,11 @@ async function boot(): Promise<void> {
   volMusic.addEventListener('input', () => { game!.settingsStoreSet('musicVolume', parseFloat(volMusic.value)); game!.applySettings(); });
   volAmbient.addEventListener('input', () => { game!.settingsStoreSet('ambienceVolume',parseFloat(volAmbient.value)); game!.applySettings(); });
   volSfx.addEventListener('input', () => { game!.settingsStoreSet('sfxVolume', parseFloat(volSfx.value)); game!.applySettings(); });
+  volRadio.addEventListener('input', () => { game!.settingsStoreSet('radioVolume', parseFloat(volRadio.value)); game!.applySettings(); });
+  radioKey.addEventListener('change', () => { game!.settingsStoreSet('radioKey', radioKey.value); game!.applySettings(); });
   grain.addEventListener('change', () => { game!.settingsStoreSet('filmGrain', grain.checked); game!.applySettings(); });
 
-  for(const key of ['captions','contrastHUD','nightMix','reducedMotion','reducedFlashes','largeReticle','dismemberment','distortion'] as const){
+  for(const key of ['captions','contrastHUD','nightMix','reducedMotion','reducedFlashes','largeReticle','dismemberment','distortion','reducedDynamicRange'] as const){
     const box=$<HTMLInputElement>(key);
     box.checked=game!.settings[key];
     box.onchange=()=>{

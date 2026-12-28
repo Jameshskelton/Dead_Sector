@@ -11,17 +11,21 @@ export interface PlayerSignal {
 
 export const sounds={
   breach:19,crouch:1.4,walk:5,sprint:14,landing:16,knife:3,pistol:23,gun:35,heavy:46,
-  blast:62,door:12,generator:36,sentry:26,scream:21
+  blast:62,door:12,generator:36,sentry:26,scream:21,radio:9,metal:8
 };
 export type Sound=keyof typeof sounds;
 
-export function heard(listener:Point,source:Point,sound:Sound,world:CollisionWorld,perception=1){
+export function heard(listener:Point,source:Point,sound:Sound,world:CollisionWorld,perception=1,acousticFactor?:number){
   const dx=source.x-listener.x,dz=source.z-listener.z,dy=source.y-listener.y;
   const distance=Math.hypot(dx,dy*1.7,dz);
   const radius=sounds[sound]*perception;
   if(distance>=radius) return 0;
   const clear=world.clearSegment(listener.x,listener.y+.85,listener.z,dx,dy,dz);
-  return Math.max(0,(clear?radius:radius*.38)-distance);
+  // acousticFactor (from the shared AcousticSystem) replaces the flat
+  // blocked penalty: open doors, reinforced doors and floor transmission
+  // each get their own attenuation for both player and infected.
+  const blocked=acousticFactor??(clear?1:.38);
+  return Math.max(0,radius*(clear?1:blocked)-distance);
 }
 
 // Vision uses the same solid geometry as attacks. A beam must actually

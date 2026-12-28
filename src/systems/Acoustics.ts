@@ -2,22 +2,28 @@ import {passageAt} from '../world/MapData';
 import {inMercy,lanes,inTunnel,serviceLink} from '../world/Elevation';
 import type {Surface} from './Foley';
 
-type Room={floor:Surface; reflections:number; wind:number; plant:number; hiss:number; detail:string};
+type Room={id:string; floor:Surface; reflections:number; wind:number; plant:number; hiss:number; detail:string;
+  /** Indoor zones muffle exterior sounds; outdoor zones carry them. */ indoor:boolean;
+  /** 0..1 sound absorption - small hard rooms ring, soft rooms swallow. */ absorption:number;
+  /** 0..1 ambient machinery/ventilation masking - quieter sounds are lost in it. */ noiseFloor:number};
 const rooms:Record<string,Room>={
-  office:{floor:'wood',reflections:.21,wind:0,plant:.4,hiss:.45,detail:''},
-  yard:{floor:'concrete',reflections:.045,wind:1,plant:0,hiss:0,detail:''},
-  garage:{floor:'metal',reflections:.14,wind:.64,plant:.32,hiss:0,detail:'pipe'},
-  roof:{floor:'metal',reflections:.024,wind:1.5,plant:0,hiss:0,detail:''},
-  ramp:{floor:'metal',reflections:.19,wind:.54,plant:.18,hiss:.16,detail:''},
-  research:{floor:'metal',reflections:.45,wind:.03,plant:.33,hiss:.72,detail:'drip'},
-  tunnel:{floor:'metal',reflections:.5,wind:.04,plant:.84,hiss:.22,detail:'pipe'},
-  ward:{floor:'tile',reflections:.31,wind:.09,plant:.1,hiss:.58,detail:'drip'},
-  lab:{floor:'tile',reflections:.24,wind:.1,plant:.43,hiss:.97,detail:'drip'},
-  armory:{floor:'metal',reflections:.21,wind:.14,plant:.22,hiss:.14,detail:'pipe'},
-  barracks:{floor:'wood',reflections:.108,wind:.21,plant:0,hiss:.091,detail:'pipe'},
-  bunker:{floor:'metal',reflections:.3,wind:.09,plant:.51,hiss:.13,detail:'pipe'},
-  annex:{floor:'metal',reflections:.26,wind:.04,plant:1.42,hiss:.51,detail:'pipe'}
+  office:{id:'office',floor:'wood',reflections:.21,wind:0,plant:.4,hiss:.45,detail:'',indoor:true,absorption:.55,noiseFloor:.42},
+  yard:{id:'yard',floor:'concrete',reflections:.045,wind:1,plant:0,hiss:0,detail:'',indoor:false,absorption:.05,noiseFloor:.12},
+  garage:{id:'garage',floor:'metal',reflections:.14,wind:.64,plant:.32,hiss:0,detail:'pipe',indoor:true,absorption:.3,noiseFloor:.55},
+  roof:{id:'roof',floor:'metal',reflections:.024,wind:1.5,plant:0,hiss:0,detail:'',indoor:false,absorption:.04,noiseFloor:.3},
+  ramp:{id:'ramp',floor:'metal',reflections:.19,wind:.54,plant:.18,hiss:.16,detail:'',indoor:true,absorption:.25,noiseFloor:.3},
+  research:{id:'research',floor:'metal',reflections:.45,wind:.03,plant:.33,hiss:.72,detail:'drip',indoor:true,absorption:.2,noiseFloor:.5},
+  tunnel:{id:'tunnel',floor:'metal',reflections:.5,wind:.04,plant:.84,hiss:.22,detail:'pipe',indoor:true,absorption:.15,noiseFloor:.72},
+  ward:{id:'ward',floor:'tile',reflections:.31,wind:.09,plant:.1,hiss:.58,detail:'drip',indoor:true,absorption:.38,noiseFloor:.34},
+  lab:{id:'lab',floor:'tile',reflections:.24,wind:.1,plant:.43,hiss:.97,detail:'drip',indoor:true,absorption:.3,noiseFloor:.6},
+  armory:{id:'armory',floor:'metal',reflections:.21,wind:.14,plant:.22,hiss:.14,detail:'pipe',indoor:true,absorption:.28,noiseFloor:.4},
+  barracks:{id:'barracks',floor:'wood',reflections:.108,wind:.21,plant:0,hiss:.091,detail:'pipe',indoor:true,absorption:.6,noiseFloor:.22},
+  bunker:{id:'bunker',floor:'metal',reflections:.3,wind:.09,plant:.51,hiss:.13,detail:'pipe',indoor:true,absorption:.22,noiseFloor:.58},
+  annex:{id:'annex',floor:'metal',reflections:.26,wind:.04,plant:1.42,hiss:.51,detail:'pipe',indoor:true,absorption:.18,noiseFloor:.9}
 };
+
+/** Noise floor (machinery masking) of the zone at a position. */
+export function zoneNoiseFloor(x:number,z:number,office=false):number{return acoustics(x,z,office).noiseFloor;}
 
 export function acoustics(x:number,z:number,office=false):Room{
   if(office)return rooms.office;

@@ -54,6 +54,11 @@ export class HUD {
   private healthText = $('hud-health-text');
   private healthWrap = $('hud-health-wrap');
   private soundText=$('sound-caption');
+  private radioText=$('hud-radio');
+  setRadio(text:string|null){
+    if(!text){this.radioText.hidden=true;write(this.radioText,'');return;}
+    this.radioText.hidden=false;write(this.radioText,text);
+  }
   private captionTime=0;
   private captionPriority=0;
   private captionDistance=0;

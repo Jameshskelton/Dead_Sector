@@ -13,6 +13,10 @@ export interface Settings {
   musicVolume: number;
   sfxVolume: number;
   ambienceVolume:number;
+  radioVolume:number;
+  reducedDynamicRange:boolean;
+  /** Keyboard code that raises/lowers the portable radio. */
+  radioKey:string;
   nightMix:boolean;
   filmGrain: boolean;
   distortion:boolean;
@@ -47,6 +51,9 @@ export const DEFAULT_SETTINGS: Settings = {
   musicVolume: 0.5,
   sfxVolume: 0.9,
   ambienceVolume:.65,
+  radioVolume:.7,
+  reducedDynamicRange:false,
+  radioKey:'KeyL',
   nightMix:false,
   filmGrain: true,
   distortion:true,

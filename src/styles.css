@@ -418,6 +418,11 @@ body:not(.large-reticle) #crosshair.aimed { opacity: 0; }
   font:bold 15px monospace; letter-spacing:.09em; padding:7px 14px;
 }
 #sound-caption:empty { display:none; }
+#hud-radio {
+  position:absolute; right:18px; top:24%;
+  background:#0a0b0bed; color:#cfe3b0; border:1px solid #5c665c; border-left:3px solid #9de4ce;
+  font:bold 13px monospace; letter-spacing:.08em; padding:7px 12px; text-align:right;
+}
 .contrast-hud #hud { --text-dim:#fff; --amber:#ffde71; --panel-bg:#080909f5; text-shadow:0 1px 3px #000; }
 .contrast-hud :is(#hud-bottom-left,#hud-bottom-right,#hud-prompt:not(:empty)) {
   padding:10px; background:#050709ed; border:1px solid #eee; color:white;

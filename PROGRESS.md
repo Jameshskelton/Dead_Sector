@@ -1,6 +1,10 @@
 # PROGRESS
 
-## Current state — v5.4.0 “The Anomaly System” (working tree, uncommitted)
+## Current state — v5.5.0 “The Sound of the Sector” (implemented, verified)
+
+## V5.5.0 — The Sound of the Sector (implemented, verified)
+
+New systems: `src/systems/AcousticPaths.ts` (cached room/door/floor propagation with door-signature invalidation and per-tick recompute budget), `PortableRadio` + 14-frequency network in `src/systems/Radio.ts`, physical `src/entities/RadioModel.ts` (canvas analog display, tuning dial, LEDs, speaker grille, antenna). Zone data in `Acoustics.ts` now carries `id`/`indoor`/`absorption`/`noiseFloor`. The same attenuation model drives `Audio.play` (muffle/attenuation via resolver) and infected hearing (`Perception.heard` 6th param + `ZombieSystem.acousticResolver`). Radio controls: L raise/lower, ,/. tune, -/= volume, V speaker, O power; speaker noise attracts infected; transmissions captioned via HUD and logged through the campaign Radio. New Foley cues: radio static/tune/on/off/speaker, metal_drop, fluorescent, monitor_beep, typewriter, machinery, wind_gust, roof_impact, structural, clothing_rustle, distant_door. Settings: independent radio volume, reduced dynamic range, remappable radio key. Dossier gains a Transmissions card. Verified: `npm test` **324/324** (36 files, incl. new `tests/unit/acoustics.test.ts` 11 and `tests/unit/radio.test.ts` 10), `npm run build` clean, `npm run test:browser` 7/10 — same 3 pre-existing failures as the v5.3.0 baseline. Visual check of the radio model pending a real-GPU run.
 
 ## V5.4.0 — The Anomaly System (implemented, verified)
 

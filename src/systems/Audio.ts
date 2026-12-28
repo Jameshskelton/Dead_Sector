@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import {acoustics,Soundscape} from './Acoustics';
 import {firearms,renderCue,sampleRate,shotIds,shotDuration,vocalProfiles} from './Foley';
 
-type SoundOptions={pos?:THREE.Vector3;volume?:number;rate?:number;blocked?:boolean;ambient?:boolean};
+type SoundOptions={pos?:THREE.Vector3;volume?:number;rate?:number;blocked?:boolean;ambient?:boolean;bus?:'radio'};
+export interface AcousticResolverResult { attenuation:number; muffle:number|null }
+type AcousticResolver=(pos:THREE.Vector3)=>AcousticResolverResult|undefined;
 type Mix={hush?:boolean;fire?:number;weather:number;powered:boolean;pickup:number};
 type Voice={source:AudioBufferSourceNode;gain:GainNode;priority:number};
 
@@ -13,6 +15,7 @@ export class AudioSystem {
   private master!:GainNode;
   private score?:HorrorScore;
   private music!:GainNode;
+  private radioBus!:GainNode;
   private effects!:GainNode;
   private ambience!:GainNode;
   private environment!:Soundscape;
@@ -63,7 +66,8 @@ export class AudioSystem {
     this.effects=ctx.createGain();
     this.ambience=ctx.createGain();
     this.music=ctx.createGain();
-    for(const bus of [this.effects,this.ambience,this.music])bus.connect(this.master);
+    this.radioBus=ctx.createGain();
+    for(const bus of [this.effects,this.ambience,this.music,this.radioBus])bus.connect(this.master);
     this.applyVolumes(true);
     void this.loadBank(ctx);
     this.environment=new Soundscape(ctx,this.effects,this.master,this.ambience);
@@ -83,8 +87,16 @@ export class AudioSystem {
   }
 
   private hushed=false;
+  private acousticResolver:AcousticResolver|undefined;
+  private radioVolume=.7;
+  private reducedDynamicRange=false;
+  setAcousticResolver(fn:AcousticResolver|undefined){this.acousticResolver=fn;}
+  setRadioVolume(v:number){this.radioVolume=THREE.MathUtils.clamp(v,0,1);if(this.ctx)this.radioBus.gain.setTargetAtTime(this.radioVolume,this.ctx.currentTime,.03);}
+  setReducedDynamicRange(on:boolean){this.reducedDynamicRange=on;this.applyVolumes();}
+
   private applyVolumes(initial=false){
     if(!this.ctx)return;
+    if(this.radioBus&&!initial)this.radioBus.gain.setTargetAtTime(this.radioVolume,this.ctx.currentTime,.03);
     const {master,music,sfx,ambient,night}=this.volumes,t=this.ctx.currentTime;
     for(const [bus,level] of [[this.master,master],[this.effects,sfx],[this.music,music],[this.ambience,ambient]] as const){
       const quiet=this.hushed&&(bus===this.music||bus===this.ambience);
@@ -94,8 +106,8 @@ export class AudioSystem {
     }
     // Account for the compressor's automatic makeup gain in the quiet preset.
     this.trim.gain.setTargetAtTime(night ? 0.49:.86,t,.026);
-    this.compressor.threshold.value=night?-27:-10;
-    this.compressor.ratio.value=night?12:5;
+    if(this.reducedDynamicRange){this.compressor.threshold.value=-14;this.compressor.ratio.value=3;}
+    else{this.compressor.threshold.value=night?-27:-10;this.compressor.ratio.value=night?12:5;}
   }
 
   setMusicIntensity(v:number){this.pressure=THREE.MathUtils.clamp(v,0,1);}
@@ -151,10 +163,15 @@ export class AudioSystem {
       this.detail=5+Math.random()*9;
       // Leave breathing room for nearby threats during a rush.
       if(this.pressure>.74)return;
-      const choices=this.office ? ['keys','paper','vent','phone'] :
+      // V5.5 environmental detail by zone: fluorescent hum and monitor
+      // beeps in wards/labs, typewriters in the office, machinery in
+      // plant rooms and the tunnel annex.
+      const detailPool=this.office ? ['keys','paper','vent','phone','typewriter','fluorescent'] :
+        room.id==='ward'||room.id==='lab' ? [room.detail||'vent','vent','fluorescent','monitor_beep'] :
+        room.id==='tunnel'||room.id==='annex'||room.id==='research' ? [room.detail||'pipe','machinery','fluorescent'] :
         room.detail ? [room.detail,'vent','pounding','exhale'] :
         fire>.1 ? ['wreck','pipe'] : ['distant_steps','wreck'];
-      const pool=choices.filter(id=>id!==this.lastDetail);
+      const pool=detailPool.filter(id=>id!==this.lastDetail);
       const id=this.lastDetail=pool[Math.floor(Math.random()*pool.length)];
       const angle=Math.random()*Math.PI*2;
       const pos=new THREE.Vector3(p.x+Math.cos(angle)*5,p.y+.6,p.z+Math.sin(angle)*5);
@@ -212,11 +229,14 @@ export class AudioSystem {
     source.buffer=buffer;
     const spread=gun ? 0.061:groan||walker ? 0.2:.082;
     source.playbackRate.value=(opts.rate??1)*(1+spread*(Math.random()-.5));
-    gain.gain.value=(opts.volume??1)*(opts.blocked ? 0.49:1)*(walker ? 0.78:1);
+    // Shared acoustic path: same attenuation/muffle the infected hear.
+    const ac=p&&this.acousticResolver?this.acousticResolver(p):undefined;
+    gain.gain.value=(opts.volume??1)*(ac?ac.attenuation:opts.blocked ? 0.49:1)*(walker ? 0.78:1);
     let output:AudioNode=source.connect(gain);
-    if(opts.blocked){
+    const muffle=ac?ac.muffle:opts.blocked?930:null;
+    if(muffle){
       const filter=ctx.createBiquadFilter();
-      filter.frequency.value=930;
+      filter.frequency.value=muffle;
       output=output.connect(filter);
     }
     if(p&&distance>.38){
@@ -228,7 +248,7 @@ export class AudioSystem {
       pan.positionX.value=p.x;pan.positionY.value=p.y;pan.positionZ.value=p.z;
       output=output.connect(pan);
     }
-    output.connect(background?this.ambience:this.effects);
+    output.connect(opts.bus==='radio'?this.radioBus:background?this.ambience:this.effects);
     if(gun||soundId==='zombie_attack'||soundId==='explosion')this.environment.duck();
     if(soundId==='radio')this.score?.duck(2.6);
     else if(gun||soundId==='zombie_attack'||soundId==='explosion'||soundId==='grab')this.score?.duck(.24);
