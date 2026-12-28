@@ -153,7 +153,10 @@ export function loadScores(): ScoreEntry[] {
     const raw = localStorage.getItem(SCORES_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed as ScoreEntry[];
+      if (Array.isArray(parsed)) return parsed.filter(s =>
+        s && typeof s.date==='string' && Number.isFinite(s.duration) && s.duration>=0 &&
+        [s.wave,s.kills,s.headshots,s.points].every(n=>Number.isSafeInteger(n) && n>=0)
+      ).slice(0,10);
     }
   } catch {
     /* ignore */

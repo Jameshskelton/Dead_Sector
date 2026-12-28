@@ -54,6 +54,20 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
+async function transact<T>(mode:IDBTransactionMode, action:(store:IDBObjectStore)=>IDBRequest<T>):Promise<T>{
+  const db=await openDb();
+  try{
+    return await new Promise<T>((resolve,reject)=>{
+      const tx=db.transaction('slots',mode);
+      const request=action(tx.objectStore('slots'));
+      tx.oncomplete=()=>resolve(request.result);
+      tx.onabort=()=>reject(tx.error);
+    });
+  }finally{
+    db.close();
+  }
+}
+
 export class SaveStore {
   private static key(slot: number) { return `dead-sector.slot.${slot}.v${SAVE_VERSION}`; }
 
@@ -61,13 +75,7 @@ export class SaveStore {
     const envelope = encodeSave(slot, data);
     if (idbAvailable()) {
       try {
-        const db = await openDb();
-        await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction('slots', 'readwrite');
-          tx.objectStore('slots').put(envelope);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-        });
+        await transact('readwrite',store=>store.put(envelope));
         return true;
       } catch { /* fall through to localStorage */ }
     }
@@ -77,12 +85,7 @@ export class SaveStore {
   async read(slot: number): Promise<unknown | undefined> {
     if (idbAvailable()) {
       try {
-        const db = await openDb();
-        const env = await new Promise<SaveEnvelope | undefined>((resolve, reject) => {
-          const req = db.transaction('slots', 'readonly').objectStore('slots').get(slot);
-          req.onsuccess = () => resolve(req.result as SaveEnvelope | undefined);
-          req.onerror = () => reject(req.error);
-        });
+        const env = await transact('readonly',store=>store.get(slot));
         if (env) return decodeSave(migrateEnvelope(env) ?? env);
       } catch { /* fall through */ }
     }
@@ -94,18 +97,13 @@ export class SaveStore {
   }
 
   async delete(slot: number): Promise<boolean> {
+    let ok=true;
     if (idbAvailable()) {
-      try {
-        const db = await openDb();
-        await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction('slots', 'readwrite');
-          tx.objectStore('slots').delete(slot);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-        });
-        return true;
-      } catch { /* fall through */ }
+      try { await transact('readwrite',store=>store.delete(slot)); }
+      catch { ok=false; }
     }
-    try { localStorage.removeItem(SaveStore.key(slot)); return true; } catch { return false; }
+    // A previous offline write may also have left a fallback copy.
+    try { localStorage.removeItem(SaveStore.key(slot)); } catch { ok=false; }
+    return ok;
   }
 }

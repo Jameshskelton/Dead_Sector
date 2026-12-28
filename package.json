@@ -1,11 +1,13 @@
 {
   "name": "dead-sector",
   "private": true,
-  "version": "4.9.9",
+  "version": "5.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "release": "npm test && npm run build && node tools/release.mjs",
+    "test:release": "PRODUCTION=1 playwright test",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

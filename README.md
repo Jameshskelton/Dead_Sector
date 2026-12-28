@@ -1,4 +1,4 @@
-# Dead Sector v4.9.9 — Signal Lost
+# Dead Sector v5.0.0 — Signal Lost
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
@@ -29,6 +29,28 @@ npm run test:browser   # Playwright browser smoke tests
 ```
 
 Requires a desktop browser with WebGL2 and a real user gesture (click) to start audio.
+
+## V5.0.0 — Release candidate
+
+- Switch tabs or leave the game window and an active run pauses. Select **Resume** to continue. Restarting clears old damage indicators, kill messages and animated credits.
+- The title camera targets 30 FPS. Paused, upgrade and results screens target 10 FPS. Active combat retains its normal rendering rate and 60 Hz simulation. Both the main camera and security monitors now select lights from a shared index.
+- Daily runs keep their fixed seed. F3 diagnostics remain available, with debug cheats disabled. The results screen recognizes a new personal best by wave, then kills.
+- Existing saves use the same keys and formats. Finishing a saved campaign clears its matching backup. Keep the same browser profile and site origin to retain progress.
+
+### Build a release
+
+Run from the project root on macOS or Linux with Node, npm, zip and unzip installed.
+
+```bash
+npm ci
+npm run release
+npx playwright install chromium
+npm run test:release
+```
+
+The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.0.0.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
+
+Before publishing, check all three locations, sound after the first click, Z aiming, checkpoint resume and a Daily retry. Compare F3 frame times with the same seed and graphics preset. Extract the ZIP at the root of a static site or subdirectory and serve it over HTTP or HTTPS. Keep index.html alongside assets, art and audio.
 
 ## Choose your run
 
@@ -289,7 +311,7 @@ A radio ping draws separated stragglers toward your position if the wave stalls.
 
 ## Seeded runs and diagnostics
 
-Leave **Run seed** blank for a random deployment, or enter a decimal number from 0 through 4294967295. The opening banner, pause menu, results and F3 display show your seed. **Retry same seed** starts the same mode from scratch. **New random run** rolls another seed. Career unlocks persist.
+Leave **Run seed** blank for a random deployment, or enter a decimal number from 0 through 4294967295. The opening banner, pause menu, results and F3 display show your seed. **Retry same seed** starts the same mode from scratch. **New random run** rolls another seed outside Daily. Career unlocks persist.
 
 For comparisons, use the same game version, mode, kit and settings. The seed controls the layout and independent gameplay rolls for waves, approaches, enemy behavior, weapon spread, skills, crates and drops. Decisions, sight lines and combat still affect the adaptive director. A seed does not store your inputs or save progress. Cosmetic effects and audio can vary.
 

@@ -52,6 +52,7 @@ export class CampaignSave {
       if(ending==='lost')this.write({...saved,paid});
       else{
         this.data='';
+        void store.delete(this.mercy?1:0);
         try{localStorage.removeItem(this.slot);}catch{ /* memory only */ }
       }
     }

@@ -156,3 +156,33 @@ it('frames the title subject on the right at desktop aspect ratios',()=>{
     expect(Math.abs(head.y)).toBeLessThan(.75);
   }
 });
+
+it('tracks nested pickups, hidden parents, removals and scene changes across passes',()=>{
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),group=new THREE.Group();
+  const base=Array.from({length:4},()=>new THREE.PointLight());
+  scene.add(...base,group);
+  const budget=new LightBudget();
+  function selected(root=scene){
+    budget.prepare(root,camera,'low');
+    const count=base.filter(light=>light.visible).length;
+    budget.restore();
+    return count;
+  }
+  expect(selected()).toBe(4);
+  const pickup=new THREE.Group();
+  pickup.add(new THREE.PointLight(0xffffff,100));
+  group.add(pickup);
+  expect(selected()).toBe(3);
+  group.visible=false;
+  expect(selected()).toBe(4);
+  group.visible=true;
+  group.remove(pickup);
+  expect(selected()).toBe(4);
+  group.add(pickup);
+  const next=new THREE.Scene();
+  next.add(...base);
+  expect(selected(next)).toBe(4);
+  group.add(new THREE.PointLight(0xffffff,100));
+  expect(selected(next)).toBe(4);
+  budget.dispose();
+});

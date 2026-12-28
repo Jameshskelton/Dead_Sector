@@ -5,7 +5,7 @@ import {mercyChapters,mercyTasks,mercyTapes,mercyEndings} from './world/MercyDat
 import {endings as defaultEndings,chapter,chapters as defaultChapters,objectives as defaultTasks,recordings as defaultTapes} from './systems/Operation';
 import {parseSeed} from './core/SeededRandom';
 import { kits } from './systems/Progression';
-import { Game, type GamePhase } from './Game';
+import { Game, type GameCallbacks, type GamePhase } from './Game';
 import { loadScores, type ScoreEntry } from './core/Settings';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -116,12 +116,13 @@ async function boot(): Promise<void> {
     setPanels(phase === 'menu' ? 'main' : phase === 'paused' ? 'pause' : phase === 'gameover' ? 'gameover' : 'none');
   };
 
-  const onGameOver = (stats: { wave: number; kills: number; headshots: number; points: number; duration: number; escaped:boolean; banked:number; lost:number }): void => {
+  const onGameOver:GameCallbacks['onGameOver'] = stats => {
     $('outcome').textContent=game!.mode==='siege' && stats.escaped ? 'SIEGE BROKEN' : stats.escaped ? (game!.operation?.zeroDead?'MISSION COMPLETE':'EXTRACTED') : 'SECTOR OVERRUN';
     const op=game!.operation;
     $('load-death').hidden=stats.escaped||!op||game!.activeModifiers.includes('one-life')||!game!.campaign.read();
     $('epilogue').textContent='';
     const transfer=$('btn-transfer');
+    $('btn-again').hidden=!!game!.daily;
     transfer.hidden=!op||!stats.escaped||!!game!.daily;
     transfer.textContent=ward?'RETURN TO OUTPOST 13':'TRANSFER TO SAINT MERCY';
     transfer.onclick=()=>{
@@ -171,9 +172,9 @@ async function boot(): Promise<void> {
     const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
     gameoverStats.innerHTML =
       rows.map(([l, v]) => `<div class="go-label">${l}</div><div class="go-value">${escape(v)}</div>`).join('') +
-      (best && best.wave >= stats.wave
+      (best && !stats.newBest
         ? `<div class="go-best">BEST RUN: WAVE ${best.wave} — ${best.kills} KILLS</div>`
-        : `<div class="go-best">NEW BEST: WAVE ${stats.wave}!</div>`);
+        : `<div class="go-best">NEW BEST: WAVE ${stats.wave} — ${stats.kills} KILLS</div>`);
   };
 
   const start=$<HTMLButtonElement>('btn-start');
@@ -182,6 +183,12 @@ async function boot(): Promise<void> {
   menuMain.inert=true;
   try {
     game = new Game(canvas, { onPhaseChange, onGameOver },site);
+    canvas.addEventListener('webglcontextlost',event=>{
+      event.preventDefault();
+      if(game?.phase==='playing')game.pause();
+      showFatal('Graphics connection lost. Waiting for recovery. If this persists, reload the page to return to your last checkpoint.');
+    });
+    canvas.addEventListener('webglcontextrestored',()=>$('fatal-error').classList.add('hidden'));
     await game.loadCourtyard();
     syncCareer();
     game.run();
@@ -189,7 +196,11 @@ async function boot(): Promise<void> {
     start.disabled=false;
     start.textContent='START GAME';
   } catch (err) {
-    showFatal(`Failed to start game: ${err instanceof Error ? err.message : String(err)}`);
+    const message=err instanceof Error ? err.message : String(err);
+    const hint=/webgl/i.test(message)
+      ? 'Enable hardware acceleration or use a browser with WebGL 2.'
+      : 'Reload the page. If hosting locally, serve the full build including the art and audio folders.';
+    showFatal(`Failed to start game: ${message}. ${hint}`);
     return;
   }
 

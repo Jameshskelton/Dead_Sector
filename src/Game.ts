@@ -146,7 +146,7 @@ const PERKS: Record<string, PerkDef> = {
 
 export interface GameCallbacks {
   onPhaseChange: (phase: GamePhase) => void;
-  onGameOver: (stats: { wave: number; kills: number; headshots: number; points: number; duration: number; escaped:boolean; banked:number; lost:number }) => void;
+  onGameOver: (stats: { newBest:boolean; wave: number; kills: number; headshots: number; points: number; duration: number; escaped:boolean; banked:number; lost:number }) => void;
 }
 
 function handlingRate(id:string){
@@ -730,8 +730,16 @@ export class Game {
 
   private setupInput(): void {
     this.input.attachCanvas(this.canvas);
+    document.addEventListener('visibilitychange',this.onVisibility);
+    window.addEventListener('blur',this.onBlur);
     document.addEventListener('pointerlockchange',this.onPointerLock);
   }
+
+  private onBlur=()=>{if(this.phase==='playing')this.pause();};
+  private onVisibility=()=>{
+    this.lastFrameTime=performance.now();
+    if(document.hidden)this.onBlur();
+  };
 
   private onPointerLock=()=>{
       if (this.phase === 'playing' && document.pointerLockElement !== this.canvas) {
@@ -1024,7 +1032,7 @@ export class Game {
     this.markEvidence();
     this.forms.reset(this.runSeed,!!this.officeFX,this.ward);
 
-    this.hud.clearCaption();
+    this.hud.resetFeedback(this.points);
     this.hud.setPerks([]);
     this.hud.setPowerUps([]);
     this.hud.setWave(0);
@@ -1061,6 +1069,7 @@ export class Game {
   resume(): void {
     if (this.phase !== 'paused') return;
     this.input.setEnabled(true);
+    this.lastFrameTime=performance.now();
     this.audio.pause(false);
     this.phase = 'playing';
     this.callbacks.onPhaseChange(this.phase);
@@ -1213,11 +1222,13 @@ export class Game {
       duration: this.session.elapsed,
       rank:this.report.grade(this.wave,this.kills,this.headshots,escaped,escaped&&!!this.operation?.zeroDead),
     };
-    saveScore({
+    const score={
       wave: stats.wave, kills: stats.kills, headshots: stats.headshots,
       points: stats.points, duration: stats.duration, date: new Date().toISOString(),
-    });
-    this.callbacks.onGameOver(stats);
+    };
+    // Stable ordering keeps an exact tie behind the previous record.
+    const newBest=saveScore(score)[0]===score;
+    this.callbacks.onGameOver({...stats,newBest});
   }
 
   // --- Main loop ---------------------------------------------------------------
@@ -1231,15 +1242,17 @@ export class Game {
     const loop = (): void => {
       this.rafId = requestAnimationFrame(loop);
       const now = performance.now();
+      if(document.hidden)return;
       const rawMs=now-this.lastFrameTime;
+      // Keep the title camera moving and overlays responsive at lower idle cost.
+      if(this.phase!=='playing' && rawMs<(this.phase==='menu'?1000/30:100)-0.5)return;
       const frameDt=Math.min(.25,rawMs/1000);
-      const playing=this.phase==='playing';
       const clock=this.session.clock;
       this.profiler.begin();
       this.lastFrameTime = now;
 
       let t0 = performance.now();
-      if(playing){
+      if(this.phase==='playing'){
         clock.advance(rawMs,this.tick);
         this.perf.steps=clock.steps;
       }
@@ -1248,6 +1261,7 @@ export class Game {
       this.updateVisuals(frameDt);
       this.perf.visuals = performance.now() - t0;
       t0 = performance.now();
+      const playing=this.phase==='playing';
       const menu=this.phase==='menu';
       this.titleShot.visible=menu;
       this.player.camera.visible=!menu;
@@ -1366,8 +1380,8 @@ export class Game {
       fl.light.intensity *= fl.fixture.visible?1 - 0.96 * blackout:0;
       fl.light.userData.lens.color.copy(fl.light.color).multiplyScalar(fl.light.intensity / base);
     }
-    this.radio.update(dt);
-    this.horrorTimer -= dt;
+    this.radio.update(activeDt);
+    this.horrorTimer -= activeDt;
     if (!this.operation && this.phase === 'playing' && this.horrorTimer <= 0) {
       this.horrorTimer = 4;
       const ev = this.horror.tryFire({ chapter: chapter(this.wave), inSafeRoom: !!safeRoomAt(this.player.x, this.player.z) }, () => Math.random());
@@ -1380,8 +1394,8 @@ export class Game {
         this.hud.showKillfeed(ev.message, '#e8d7ff');
       }
     }
-    this.particles.update(dt);
-    this.hud.update(dt);
+    this.particles.update(activeDt);
+    this.hud.update(activeDt);
     if(activeDt>0)this.audio.update(activeDt,this.player.health,{
       hush:this.dread.hush>0||this.dread.events.active==='deadAir',
       fire:this.ward&&!this.region.suppressed?Math.max(0,1-Math.hypot(this.player.x-106,this.player.z-8)/9):0,
@@ -3135,7 +3149,7 @@ export class Game {
       this.debugEnabled = !this.debugEnabled;
       this.hud.setDebugVisible(this.debugEnabled);
     }
-    if (!this.debugEnabled) return;
+    if (!this.debugEnabled || this.daily) return;
     if (this.input.pressed('F1')) {
       const fwd = this.player.camera.getWorldDirection(new THREE.Vector3());
       this.zombies.spawn('shambler', this.player.x + fwd.x * 10, this.player.z + fwd.z * 10, 1, 1);
@@ -3181,6 +3195,9 @@ export class Game {
   dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.resize);
+    this.lights.dispose();
+    document.removeEventListener('visibilitychange',this.onVisibility);
+    window.removeEventListener('blur',this.onBlur);
     document.removeEventListener('pointerlockchange',this.onPointerLock);
     this.panel.close();
     this.input.dispose();

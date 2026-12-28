@@ -48,3 +48,25 @@ it('SaveStore round-trips through the localStorage fallback and deletes', async 
   expect(await s.delete(1)).toBe(true);
   expect(await s.read(1)).toBeUndefined();
 });
+
+import {CampaignSave,type Checkpoint} from '../../src/core/CampaignSave';
+
+it('retires only the completed attempt and its location backup',async()=>{
+  const data=new Map<string,string>();
+  vi.stubGlobal('localStorage',{
+    getItem:(k:string)=>data.get(k)??null,
+    setItem:(k:string,v:string)=>data.set(k,v),
+    removeItem:(k:string)=>data.delete(k),
+  });
+  try{
+    const outpost=new CampaignSave(),mercy=new CampaignSave(true),store=new SaveStore();
+    const save={wave:5,attempt:'run',op:{}} as Checkpoint;
+    outpost.write(save);
+    mercy.write(save);
+    mercy.finish('silence','other',0);
+    expect(await store.read(1)).toEqual(save);
+    mercy.finish('silence','run',0);
+    expect(await store.read(1)).toBeUndefined();
+    expect(await store.read(0)).toEqual(save);
+  }finally{vi.unstubAllGlobals();}
+});

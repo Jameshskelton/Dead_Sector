@@ -227,3 +227,16 @@ test('opens the weapon workbench and campaign dossier from the keyboard',async({
   await expect(title).toHaveText('Recovered files');
   expect(errors).toEqual([]);
 });
+
+test('Saint Mercy starts and remains paused after focus loss until resumed',async({page})=>{
+  const errors=collectErrors(page);
+  await page.goto('/?map=hospital');
+  await expect(page.locator('#location')).toHaveValue('hospital');
+  await page.click('#btn-start');
+  await expect(page.locator('#hud')).toBeVisible();
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+  await expect(page.locator('#menu-pause')).toBeVisible();
+  await page.click('#btn-resume');
+  await expect(page.locator('#menu-pause')).toBeHidden();
+  expect(errors).toEqual([]);
+});

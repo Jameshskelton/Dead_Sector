@@ -1108,6 +1108,8 @@ it('drops keyboard aim on pause, blur, sprint or a switch and allows Z for a hea
   tap();
   window.dispatchEvent(new Event('blur'));
   expect(game.input.aiming).toBe(false);
+  expect(game.phase).toBe('paused');
+  game.resume();
   tap();
   game.input.justPressed.add('ShiftLeft');
   tick();
@@ -1844,4 +1846,36 @@ it('reveals channel 317 only after linking the two campaign dossiers',()=>{
   a.remember(13);
   cards.children[5].click();
   expect(cards.children[6].children[1].textContent).toBe('Return address');
+});
+
+it('pauses on a hidden tab and clears damage and stale credits on a fresh run',()=>{
+  const {game,element}=setupGame();
+  Object.assign(document,{hidden:true});
+  document.dispatchEvent(new Event('visibilitychange'));
+  Object.assign(document,{hidden:false});
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(game.phase).toBe('paused');
+  game.resume();
+  const hud=game['hud'];
+  hud.showDamageDirection(90);
+  hud.showKillfeed('OLD','#fff');
+  hud.setPoints(2000);
+  hud.damageFlash();
+  expect(element('damage-directions').children).toHaveLength(1);
+  game.restart();
+  expect(element('damage-directions').children).toHaveLength(0);
+  expect(element('hud-killfeed').children.some(el=>el.textContent==='OLD')).toBe(false);
+  expect(element('hud-points-num').textContent).toBe(String(game.points));
+  expect(element('damage-vignette').classList.remove).toHaveBeenCalledWith('active');
+});
+
+it('keeps daily diagnostics readable without debug rewards',()=>{
+  const {game,tick}=setupGame();
+  game.startDaily();
+  const before=game.points;
+  game.input.justPressed.add('F3');
+  game.input.justPressed.add('F5');
+  tick();
+  expect(game['debugEnabled']).toBe(true);
+  expect(game.points).toBe(before);
 });

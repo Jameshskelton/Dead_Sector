@@ -149,7 +149,30 @@ export class HUD {
     this.lowHealthVignette.style.display = frac < 0.35 ? 'block' : 'none';
   }
 
+  private lastWeapon?:HUDWeaponSnapshot|null;
+  private staminaFill=$('stamina-fill');
+  private staminaLabel=$('stamina-label');
+  private stamina=-1;
+
+  resetFeedback(points:number){
+    this.clearCaption();
+    this.displayedPoints=points;
+    this.hitmarkerTimer=this.bannerTimer=this.vignetteTimer=0;
+    this.hitmarker.classList.remove('show','headshot');
+    this.damageVignette.classList.remove('active');
+    this.waveBanner.classList.remove('visible');
+    this.killfeed.replaceChildren();
+    this.damageDirections.replaceChildren();
+    this.pointsEl.querySelectorAll?.('.points-pop').forEach(el=>el.remove());
+  }
+
   setWeapon(snap: HUDWeaponSnapshot | null): void {
+    const prev=this.lastWeapon;
+    if(prev===null && snap===null)return;
+    if(prev && snap && prev.name===snap.name && prev.mag===snap.mag &&
+      prev.reserve===snap.reserve && prev.magMax===snap.magMax &&
+      prev.reloading===snap.reloading && prev.ads===snap.ads)return;
+    this.lastWeapon=snap?{...snap}:null;
     this.crosshair.classList.toggle('aimed', !!snap?.ads);
     write(this.weaponName,snap?.name ?? '—');
     write(this.ammoMag,String(snap?.mag ?? 0));
@@ -164,9 +187,11 @@ export class HUD {
   }
 
   setStamina(fraction:number,winded:boolean){
-    const bar=$('stamina-fill');
-    bar.style.transform='scaleX('+fraction+')';
-    write($('stamina-label'),winded?'WINDED':'SPRINT');
+    if(fraction!==this.stamina){
+      this.stamina=fraction;
+      this.staminaFill.style.transform='scaleX('+fraction+')';
+    }
+    write(this.staminaLabel,winded?'WINDED':'SPRINT');
   }
 
   setGrenades(n: number): void {
@@ -278,7 +303,7 @@ export class HUD {
   updateDebug(info: DebugInfo): void {
     const p=info.profile, a=p.average;
     this.debugOverlay.textContent = [
-      `V4.6  SEED ${info.seed}  |  ${info.raster}  |  FPS ${p.fps.toFixed(0)}  |  ${p.frames} frames`,
+      `V5.0.0  SEED ${info.seed}  |  ${info.raster}  |  FPS ${p.fps.toFixed(0)}  |  ${p.frames} frames`,
       `Frame ms  avg ${p.frameMs.toFixed(1)}  p95 ${p.p95.toFixed(1)}  p99 ${p.p99.toFixed(1)}  |  >33ms ${p.slow}`,
       `CPU ms  sim ${a.sim.toFixed(2)}  visuals ${a.visuals.toFixed(2)}  render ${a.render.toFixed(2)}  |  sim skipped ${p.droppedMs.toFixed(0)}ms total`,
       `Sim ms  player ${a.player.toFixed(2)}  weapons ${a.weapons.toFixed(2)}  zombies ${a.zombies.toFixed(2)}  flow ${a.flow.toFixed(2)}  waves ${a.waves.toFixed(2)}`,

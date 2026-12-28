@@ -44,3 +44,8 @@ describe('score persistence', () => {
     expect(loadScores()).toHaveLength(10);
   });
 });
+it('keeps valid scores when other rows are damaged',()=>{
+  const score=entry(3,9);
+  localStorage.setItem('deadsector.scores.v1',JSON.stringify([null,{...score,wave:'<b>'},score]));
+  expect(loadScores()).toEqual([score]);
+});
