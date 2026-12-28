@@ -50,7 +50,7 @@ import { saveScore } from './core/Settings';
 import { InputState } from './core/Input';
 import { exposedAt, links, OUTPOST_13, type BarricadeDef, type DoorDef, type StationDef } from './world/MapData';
 import { CollisionWorld, aabbFromWall, aabbFromDoor, aabbFromBarricade, type DynamicBox } from './world/Collision';
-import {serviceGates,lifts,purge,sprinkler,mercy,mercyCases,mercyPad,mercyMed,mercyPower,mercyChapters,mercyTapes} from './world/MercyData';
+import {serviceGates,lifts,purge,sprinkler,mercy,mercyCases,mercyLayout,wings,mercyPad,mercyMed,mercyPower,mercyChapters,mercyTapes} from './world/MercyData';
 import {buildMercy} from './world/Mercy';
 import {office} from './world/OfficeData';
 import {buildOffice} from './world/Office';
@@ -580,6 +580,10 @@ export class Game {
     }
     for (const b of map.barricades) {
       const box = aabbFromBarricade(b);
+      if(this.ward){
+        box.minY=floorAt(b.x,b.z);
+        box.maxY+=box.minY;
+      }
       this.collision.addDynamic({ ...box, id: b.id, active: true, breakable:true,material:'wood' });
       this.nav.markCost(box, BARRICADE_COST);
       const state={id:b.id,box:this.collision.dynamicBox(b.id)!,def:b,hp:b.maxHp,maxHp:b.maxHp,alive:true};
@@ -669,7 +673,7 @@ export class Game {
     }
     this.destruction.blast(pos,radius,damage);
     for (const [id,b] of this.barricades) {
-      if (b.alive && distanceToBox(pos,aabbFromBarricade(b.def))<=radius) this.handleBarricadeBreak(id,damage);
+      if (b.alive && distanceToBox(pos,b.box)<=radius) this.handleBarricadeBreak(id,damage);
     }
     for(const nest of this.zombies.fight.hitboxes()) {
       const n = nest.body[0];
@@ -886,6 +890,7 @@ export class Game {
   private rollLayout(){
     if(this.ward){
       this.stations=mercy.stations;
+      this.sites.relocate(mercyLayout(randomStream(this.runSeed^0x51a7)),floorAt);
       this.refreshGeometry();
       return;
     }
@@ -1625,7 +1630,7 @@ export class Game {
           Math.hypot(a.def.x-p.x,a.def.z-p.z)-Math.hypot(b.def.x-p.x,b.def.z-p.z)).slice(0,3);
         for(const b of gates){
           this.handleBarricadeBreak(b.id,b.def.maxHp*.55,true);
-          this.zombies.noise(new THREE.Vector3(b.def.x,0,b.def.z),'breach',this.collision);
+          this.zombies.noise(new THREE.Vector3(b.def.x,b.box.minY,b.def.z),'breach',this.collision);
         }
       }
       if(id==='fire'){
@@ -2372,7 +2377,7 @@ export class Game {
     status.color.setHex(this.grid.online ? 0x76ffcc : 0xff4828);
     for (const [i,lamp] of lamps.entries()) {
       if(this.ward&&!this.builtMap!.panels.get("fixture:"+i)?.visible){lamp.intensity=0;continue;}
-      lamp.color.setHex(this.ward ? (this.grid.online?0xb7fff4:0x91a8ae) : this.grid.online ? 0x97edff : 0xff5422);
+      lamp.color.setHex(this.ward ? (lit?(lamp.userData.wardColor??0xb7fff4):0x91a8ae) : this.grid.online ? 0x97edff : 0xff5422);
       lamp.intensity = lit ? 34 : 7;
     }
   }
@@ -2438,7 +2443,15 @@ export class Game {
           this.saveCheckpoint();
         });
       };
-      if(!this.region.pharmacy&&px>146.4&&pz>8.25&&pz<10.45){
+      for(const {side,phone,message} of wings){
+        if((px-phone.x)*side<0)continue;
+        const d=Math.hypot(px-phone.x,pz-phone.z);
+        if(d<1.8)consider(d,'[F] LISTEN · EXT 317',()=>{
+          this.broadcast(message);
+          this.zombies.noise(new THREE.Vector3(phone.x,floorAt(phone.x,phone.z)+1.5,phone.z),'door',this.collision);
+        });
+      }
+      if(!this.region.pharmacy&&px>146.4&&px<154&&pz>8.25&&pz<10.45){
         consider(0,'[F] SECURE DISPENSARY · ANTIVIRAL + TREATMENT',()=>{
           this.region.pharmacy=true;
           this.session.pack!.treat();
@@ -2824,7 +2837,7 @@ export class Game {
       this.collision.setDynamicActive(bid, false);
       this.refreshGeometry();
       this.hud.showKillfeed('BREACH · '+b.def.label,'#ff985f');
-      this.particles.impactSparks(cx, 1.2, cz, 0, 1, 0);
+      this.particles.impactSparks(cx, floorAt(cx,cz)+1.2, cz, 0, 1, 0);
       const breach=new THREE.Vector3(cx,floorAt(cx,cz),cz);
       this.zombies.noise(breach,'breach',this.collision);
       this.audio.play('barricade_break', {pos:breach.clone().setY(breach.y+1.2)});

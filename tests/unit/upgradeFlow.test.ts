@@ -1667,3 +1667,72 @@ it.each(['outpost','hospital'] as const)('places a watcher at an actual %s windo
   for(let i=0;i<10;i++)tick();
   expect(h['watcher']?.visible).toBe(false);
 });
+
+it('keeps all six Mercy departments and rolled supplies accessible without breaching any boards',async()=>{
+  const {game}=setupGame('hospital');
+  const {wings,mercyArea,mercyLayout}=await import('../../src/world/MercyData');
+  const {randomStream}=await import('../../src/core/SeededRandom');
+  const {nav}=game;
+  for(const b of game['barricadeBoxes'])nav.markSolid(b.box);
+  nav.markDirty();nav.computeFlow(128,37);
+  const accessible=({x,z}:{x:number;z:number})=>nav.dist[nav.cellIndex(x,z)]<IMPASSABLE;
+  for(const w of wings){
+    expect(mercyArea(w.z,w.x)).toContain(w.name);
+    expect(accessible(mercy.spawns.find(p=>p.x===w.x&&Math.abs(p.z-w.z)<8)!),w.name).toBe(true);
+    const x=w.phone.x+w.side;
+    expect(accessible({x,z:w.phone.z}),w.name).toBe(true);
+    game.player.position.set(x,w.level*4,w.phone.z);
+    const phone=game['getNearestInteraction']()!;
+    expect(phone.prompt).toContain('EXT 317');
+    phone.action();
+    expect(game.operation!.message).toBe(w.message);
+  }
+  const layout=(seed:number)=>mercyLayout(randomStream(seed));
+  expect(layout(1)).toEqual(layout(1));
+  expect(layout(1)).not.toEqual(layout(2));
+  for(let i=1;i<=64;i++){
+    const cases=layout(i);
+    for(const id of [0,5,7])expect(cases[id]).toEqual(mercyCases[id]);
+    for(const c of cases)expect(accessible(c),JSON.stringify(c)).toBe(true);
+  }
+});
+
+it('blocks and reopens Mercy shortcuts at their actual elevation and restores them on retry',()=>{
+  const {game}=setupGame('hospital');
+  for(const b of game['barricadeBoxes']){
+    const {x,z}=b.def,y=hospitalFloor(x,z);
+    const mesh=game['builtMap']!.barricadeMeshes.get(b.id)!;
+    const pass=()=>game.collision.clearSegment(x-1,y+.7,z,2,0,0);
+    expect(mesh.position.y).toBe(y);
+    expect(pass()).toBe(false);
+    game['handleBarricadeBreak'](b.id,200,true);
+    expect(mesh.visible).toBe(false);
+    expect(pass()).toBe(true);
+  }
+  game.restart();
+  for(const b of game['barricadeBoxes'])expect(b.box.active&&b.hp===b.def.maxHp).toBe(true);
+});
+
+it('routes a shambler through the upper mortuary boards and saves the breach and loot layout',()=>{
+  const {game}=setupGame('hospital');
+  game.start('operation',317);
+  const b=game['barricadeBoxes'].find(b=>b.def.label.startsWith('MORTUARY'))!;
+  const {x,z}=b.def;
+  const p=game.player.position.set(x+2,8,z);
+  game.nav.computeFlow(p.x,p.z);
+  const enemy=game.zombies.spawn('shambler',x-2,z)!;
+  enemy.mind.remember(p.x,p.z,35);
+  for(let i=0;i<900&&enemy.pos.x<x+.6;i++){
+    game.zombies.update(1/60,{playerX:p.x,playerY:8,playerZ:p.z,nav:game.nav,collision:game.collision,
+      barricadeBoxes:game['barricadeBoxes'],time:i/60});
+  }
+  expect(b.alive).toBe(false);
+  expect(enemy.pos.x).toBeGreaterThan(x+.5);
+  const supplies=()=>game['sites'].cases.map(c=>[c.x,c.z]);
+  const before=supplies();
+  game.wave=16;
+  game['saveCheckpoint']();
+  expect(game.continueCampaign()).toBe(true);
+  expect(b.box.active).toBe(false);
+  expect(supplies()).toEqual(before);
+});

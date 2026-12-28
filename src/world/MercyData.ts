@@ -45,7 +45,34 @@ export const mercyEndings={
 export const levels=['01  ADMISSIONS','02  WARD C','03  SURGERY','RF  AIR RESCUE'];
 export const landings=[32,8,-16,-42];
 export const rises=[20,-4,-28];
-export function mercyArea(z:number){
+// Each department links both sides of a partition. The north entrance
+// starts boarded. The south throat always stays open, including during outages.
+const extensions=[
+  'LAUNDRY / His uniform came down the chute while he was still wearing it.',
+  'RECORDS / I found your discharge form. The date is tomorrow. The cause is drowning.',
+  'RADIOLOGY / Those white lines in his chest are rotor blades. Count them.',
+  'CHAPEL / We stopped reading the names at midnight. The empty pews kept answering.',
+  'MORTUARY / Drawer three is open again. This time the handle is on the inside.',
+  'BLOOD BANK / Bag 317 is filling up. Nobody is connected to it.'
+];
+export const wings=['LAUNDRY','RECORDS','RADIOLOGY','CHAPEL','MORTUARY','BLOOD BANK'].map((name,i)=>{
+  const side=i%2?1:-1,level=Math.floor(i/2),z=landings[level];
+  return {name,side,level,z,phone:at(side*26.36,z+2.19),message:extensions[i],id:'mercy_'+i,x:X+side*30};
+});
+export function mercyLayout(random:()=>number){
+  const slots=mercyCases.slice();
+  // Preserve the three recording IDs and the ten-case economy across saves.
+  for(const [i,id] of [1,2,4,6,8].entries()){
+    const {x,z,side}=wings[i<4?i:4+Number(random()<.5)];
+    slots[id]={x:x+side*(random()<.5?-1.4:1.4),z:z+(random()<.5?-3.6:3.6)};
+  }
+  if(random()<.5)slots[3]=at(-12,37);
+  if(random()<.5)slots[9]=at(-10,-45);
+  return slots;
+}
+export function mercyArea(z:number,x=X){
+  const wing=wings.find(w=>Math.abs(z-w.z)<8&&(x-X)*w.side>26);
+  if(wing)return levels[wing.level].slice(0,2)+'  /  '+wing.name;
   const i=rises.findIndex(center=>Math.abs(z-center)<4);
   if(i>=0)return 'ASCENT  /  '+levels[i+1];
   return levels[Math.round(floorAt(X,z)/4)];
@@ -54,7 +81,16 @@ const walls:WallDef[]=[];
 function wall(x:number,z:number,w:number,d:number,h=4.1,y=floorAt(X,z)){
   walls.push({...at(x,z),w,d,h,y,mat:'concrete'});
 }
-for(const s of [-1,1]){wall(s*26,4,.42,72,12,0);wall(s*26,-42,.42,20,1.35,12);}
+for(const {side:s,z,level} of wings){
+  const y=level*4;
+  wall(34*s,z,.42,16,4.1,y);
+  for(const end of [-1,1]){
+    wall(30*s,z+end*7.88,8,.26,4.1,y);
+    wall(26*s,z+end*7.25,.42,1.5,4.1,y);
+  }
+  wall(26*s,z,.42,7,4.1,y);
+}
+for(const s of [-1,1])wall(s*26,-42,.42,20,1.35,12);
 wall(0,40,52,.42);wall(0,-52,52,.42,1.35);
 for(const z of rises){
   // Three independent routes, two stair flights and a central trolley incline.
@@ -92,9 +128,11 @@ const stations:StationDef[]=[
   rot:Number(x)===25?-Math.PI/2:Number(x)===-25?Math.PI/2:Number(z)>35?Math.PI:0,
   weapon:type==='wallbuy'?String(item):undefined,perk:type==='perk'?String(item):undefined,cost:Number(cost)}));
 export const mercy:MapData={
-  walls,stations,props:[],barricades:[],doors:[],lights:[],landmarks:[],
-  perimeter:{minX:X-26,maxX:X+26,minZ:-52,maxZ:40},playerStart:{...at(0,37),yaw:0},
-  spawns:landings.flatMap(z=>[-23,-16,16,23].flatMap(x=>[at(x,z-5),at(x,z+5)]))
+  walls,stations,props:[],
+  barricades:wings.map(({id,side,z,name})=>({id,...at(26*side,z-5),axis:'z',width:3,maxHp:110,label:name+' SHUTTER'})),
+  doors:[],lights:[],landmarks:[],
+  perimeter:{minX:X-34,maxX:X+34,minZ:-52,maxZ:40},playerStart:{...at(0,37),yaw:0},
+  spawns:landings.flatMap(z=>[-23,-16,16,23].flatMap(x=>[at(x,z-5),at(x,z+5)])).concat(wings.map(({x,z})=>({x,z:z-4})))
 };
 
 // The three main ascents are always usable. These openings shorten flanking routes.

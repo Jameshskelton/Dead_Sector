@@ -201,6 +201,20 @@ Press **F** at the admissions desk. Hold **M** to see the next objective. The bl
 
 At an extraction offer, press **X** to leave or **N** to stay. Reach the air ambulance pad and defend the inner ring for 90 seconds. The timer pauses outside the ring. Stay through wave 30 to face Patient Zero. Saint Mercy has its own checkpoint, ending archive and New Game Plus unlock.
 
+### Side wings and extension 317
+
+Each clinical floor has a west and east wing. The southern entrance stays open. Break the boards at the northern entrance to create a shortcut, or leave them up to slow the infected. Hold **M** to check the route. Amber marks intact boards and green marks a breach. Press **F** to rebuild with one salvage or **B** to reinforce with three.
+
+| Floor | West | East |
+| --- | --- | --- |
+| 01 · Admissions | Laundry | Records |
+| 02 · Ward C | Radiology | Chapel |
+| 03 · Surgery | Mortuary | Blood Bank |
+
+Five of the ten supply cases are in the side wings. Their positions depend on the run seed. Checkpoints keep the same layout, and the three story recordings stay in their original locations.
+
+Look for a red wall phone under an **EXT 317** plate in each wing. Press **F** to hear the last call from that department. Nearby infected can hear the phone, too. These calls are optional and separate from the three ending recordings.
+
 ### Hospital systems
 
 Hold **M** to find controls and press **F** to use them. The admissions ledger and live power enable surveillance, the restricted dispensary and a noisy freight lift. Each ride moves up one level. The roof returns you to admissions. The trolley ramp and both stairways stay open during outages.

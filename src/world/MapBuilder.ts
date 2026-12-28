@@ -438,10 +438,35 @@ function buildProp(p: PropDef, parent: THREE.Object3D): { group: THREE.Group; hx
   return { group, hx, hz };
 }
 
+export function buildBoards(scene:THREE.Scene,data:MapData,height=(_x:number,_z:number)=>0){
+  const barricadeMeshes=new Map<string,THREE.Group>();
+  const trim=new THREE.MeshLambertMaterial({color:0x242c2e});
+  // Each board is a damage stage. Rotate the assembly so the grain and
+  // stagger stay in the same local plane on both axes.
+  const wood=[0,1,2].map(i=>new THREE.MeshLambertMaterial({map:TX.boardTexture(i)}));
+  for(const b of data.barricades){
+    const g=new THREE.Group();
+    for(let i=0;i<5;i++){
+      const plank=addBox(g,wood[i%3],0,.22+i*.25,(i%2)*.038,b.width+.24,.191,.125);
+      if(i%2===0){
+        const strap=addBox(plank,trim,0,0,0,.96,.36,1.11);
+        strap.visible=false;
+      }
+      plank.rotation.z=[.06,-.07,.025,.085,-.045][i]*3.4/b.width;
+    }
+    g.rotation.y=b.axis==='z'?Math.PI/2:0;
+    g.position.set(b.x,height(b.x,b.z),b.z);
+    scene.add(g);
+    barricadeMeshes.set(b.id, g);
+  }
+
+  return barricadeMeshes;
+}
+
 export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltMap {
   const flickerLights: FlickerLight[] = [];
   const doorMeshes = new Map<string, THREE.Group>();
-  const barricadeMeshes = new Map<string, THREE.Group>();
+  const barricadeMeshes = buildBoards(scene,data);
   const stationGroups = new Map<string, THREE.Group>();
   const propColliders: BuiltMap['propColliders'] = [];
 
@@ -543,25 +568,6 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
       for(const section of sections)section.dispose();
     }
     doorMeshes.set(d.id, g);
-  }
-
-  // Each board is a damage stage. Rotate the assembly so the grain and
-  // stagger stay in the same local plane on both axes.
-  const wood=[0,1,2].map(i=>new THREE.MeshLambertMaterial({map:TX.boardTexture(i)}));
-  for(const b of data.barricades){
-    const g=new THREE.Group();
-    for(let i=0;i<5;i++){
-      const plank=addBox(g,wood[i%3],0,.22+i*.25,(i%2)*.038,b.width+.24,.191,.125);
-      if(i%2===0){
-        const strap=addBox(plank,trim,0,0,0,.96,.36,1.11);
-        strap.visible=false;
-      }
-      plank.rotation.z=[.06,-.07,.025,.085,-.045][i]*3.4/b.width;
-    }
-    g.rotation.y=b.axis==='z'?Math.PI/2:0;
-    g.position.set(b.x,0,b.z);
-    scene.add(g);
-    barricadeMeshes.set(b.id, g);
   }
 
   // Props

@@ -105,7 +105,10 @@ try {
   await startGame();
   for(const [name,x,z,yaw] of [
     ['18-admissions',128,37,0],['19-ward',126,13,.78],
-    ['20-theatre',133,-10,-.35],['21-roof',128,-33,0]
+    ['20-theatre',133,-10,-.35],['21-roof',128,-33,0],
+    ['22-laundry',98,37,0],['23-records',158,37,0],
+    ['24-radiology',98,13,0],['25-chapel',158,13,0],
+    ['26-mortuary',98,-11,0],['27-blood-bank',158,-11,0]
   ]){
     await pose({x,z,yaw,pitch:.04,emergency:.15,power:true});
     await page.screenshot({path:path.join(out,name+'.png')});

@@ -2,9 +2,9 @@ import {residue} from './Residue';
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {randomStream} from '../core/SeededRandom';
-import {buildStation,type BuiltMap} from './MapBuilder';
+import {buildBoards,buildStation,type BuiltMap} from './MapBuilder';
 import {mercyX as X,floorAt} from './Elevation';
-import {serviceGates,lifts,purge,sprinkler,mercy,mercyTasks,mercyMed,mercyPower,mercyPad,levels,landings,rises} from './MercyData';
+import {serviceGates,lifts,purge,sprinkler,mercy,mercyTasks,mercyMed,mercyPower,mercyPad,wings,levels,landings,rises} from './MercyData';
 
 const porcelain=0xcfcbb0, enamel=0x427c78, steel=0x637274, black=0x182427,
   rust=0x702920, amber=0xffb350, ice=0xb7fff4, red=0xff3f29;
@@ -50,6 +50,7 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     panel.position.set(X+x,y,z);
     if(back)panel.rotation.y=Math.PI;
     scene.add(panel);
+    return panel;
   }
   const wear=randomStream(609);
   const ceilingMap=surface(256,256,c=>{
@@ -90,6 +91,11 @@ export function buildMercy(scene:T.Scene):BuiltMap{
   });
   tile.wrapS=tile.wrapT=T.RepeatWrapping;tile.repeat.set(13,4);
   const terrazzo=new T.MeshPhongMaterial({map:tile,bumpMap:tile,bumpScale:.034,shininess:29,specular:0x49595a});
+  const wingTile=tile.clone(),wingGrid=ceilingMap.clone();
+  wingTile.repeat.x=wingGrid.repeat.x=2;
+  const wingFloor=terrazzo.clone(),wingCeiling=ceiling.clone();
+  wingFloor.map=wingFloor.bumpMap=wingTile;
+  wingCeiling.map=wingGrid;
   const stains=surface(128,128,c=>{
     c.fillStyle='#e5e1d4';c.fillRect(0,0,128,128);
     for(let i=0;i<180;i++){
@@ -157,14 +163,176 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     piece(black,x+.37,y+1.39,z-1.02,.54,.39,.2,paint,round);
     piece(0xffffff,x+.37,y+1.39,z-.915,.46,.31,.015,pulse);
   }
+  // Floor-level light and grime plates. Reuse the batcher for the whole
+  // hospital so each texture costs one draw regardless of the fixture count.
+  const plane=new T.PlaneGeometry();
+  function falloff(add:boolean){
+    const map=surface(96,96,c=>{
+      for(let i=48;i>0;i--){
+        c.fillStyle=add?'rgba(255,255,255,.043)':'rgba(0,0,0,.066)';
+        c.beginPath();c.arc(48,48,i,0,Math.PI*2);c.fill();
+      }
+    });
+    return new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,
+      opacity:add?.22:.84,blending:add?T.AdditiveBlending:T.NormalBlending});
+  }
+  const dark=falloff(false),pool=falloff(true);
+  function shade(x:number,y:number,z:number,w:number,d:number,tint=0){
+    piece(tint||0xffffff,x,y+(tint?.021:.017),z,w,d,1,tint?pool:dark,plane,-Math.PI/2);
+  }
+  // Oversized enamel department plates and hand-exposed chest films.
+  const film=new T.MeshBasicMaterial({map:surface(192,224,c=>{
+    c.fillStyle='#172e38';c.fillRect(0,0,192,224);
+    c.fillStyle='#92b7be';c.fillRect(4,4,184,216);
+    for(const s of [-1,1]){
+      c.fillStyle='#223f4a';c.beginPath();
+      c.ellipse(96+s*39,115,34,76,s*-.15,0,Math.PI*2);c.fill();
+      for(let j=0;j<11;j++){
+        c.strokeStyle='#cee8dd80';c.lineWidth=4;c.beginPath();
+        c.ellipse(96+s*32,59+j*12,43,20,s*.27,0,Math.PI);c.stroke();
+      }
+    }
+    c.fillStyle='#cfebdfb8';
+    for(let j=0;j<23;j++)c.fillRect(89,16+j*8,14,6);
+    c.font='bold 16px monospace';c.fillText('R    SMH / 317',12,208);
+    for(let j=0;j<1600;j++)c.fillRect(wear()*192,wear()*224,1,1);
+  })});
+  const colors=[0xe6b470,0x7cd3bf,0x87c9ee,0xf6ab59,0xbabbd8,0xef836a];
+  const torus=new T.TorusGeometry(.42,.076,6,24);
+  const glass=0x172e36,walnut=0x72432b;
+  for(const [n,{side:s,z,level,name}] of wings.entries()){
+    const y=4*level,x=30*s,tint=colors[n];
+    const solid=(u:number,v:number,w:number,h:number,d:number)=>{
+      props.push({x:X+u,z:v,hx:w/2,hz:d/2,top:h,rot:0});
+      shade(u,y,v,w+1.8,d+1.5);
+    };
+    // Portal frames stop above head height. Side passages keep their full width.
+    for(const end of [-1,1]){
+      const throat=z+end*5;
+      for(const edge of [-1,1]){
+        piece(steel,26*s,y+1.42,throat+edge*1.54,.59,2.84,.13);
+        piece(black,26*s,y+.32,throat+edge*1.54,.61,.64,.15);
+      }
+      piece(steel,26*s,y+3.34,throat,.56,1.15,3.22);
+      piece(tint,25.69*s,y+2.83,throat,.08,.065,2.97,lit);
+      const plaque=sign(name,25.7*s,y+3.29,throat,2.85);
+      plaque.rotation.y=-s*Math.PI/2;
+      piece(black,x,y+3.78,throat,2.52,.12,.54);
+      for(const k of [-1,1])piece(tint,x,y+3.69,throat+k*.13,2.35,.06,.072,tubes);
+      shade(x,y,throat,6,6,tint);
+      for(let i=0;i<6;i++)piece(tint,s*(24.4+i*.66),y+.011,throat,.46,.009,.14);
+    }
+    // Each call box repeats the last message left on extension 317.
+    const phone=wings[n].phone;
+    const px=phone.x-X;
+    piece(0x462522,px,y+1.53,phone.z,.28,.86,.46,paint,round);
+    piece(red,px+s*.15,y+1.53,phone.z,.085,.62,.095,paint,round);
+    for(const k of [-1,1])piece(rust,px+s*.2,y+1.53+k*.25,phone.z,.16,.15,.19,paint,round);
+    piece(amber,px,y+2.02,phone.z,.24,.09,.26,lit);
+    const ext=sign('EXT 317',px,y+2.39,phone.z,1.37);
+    ext.rotation.y=s*Math.PI/2;ext.scale.y=.58;
+    for(let j=0;j<18;j++){
+      const t=j/17;
+      piece(black,px+s*.17,y+1.23-.56*Math.sin(t*Math.PI),phone.z+.19*t,.019,.105,.023);
+    }
+    // A narrow window onto the city, safety mesh and a low iron radiator.
+    piece(black,33.76*s,y+2.24,z,.08,2.15,5.6);
+    for(let k=-3;k<=3;k++){
+      piece(k===-2?tint:0x49606b,33.7*s,y+2.26,z+k*.76,.025,1.93,.7,lit);
+      for(let j=0;j<4;j++)piece(glass,33.67*s,y+1.56+j*.45,z+k*.76,.04,.032,.71);
+    }
+    piece(steel,33.59*s,y+1.16,z,.52,.085,5.72);
+    for(let k=-12;k<=12;k++)piece(0x847e68,33.57*s,y+.57,z+k*.19,.4,.91,.145,paint,round);
+    solid(33.58*s,z,.44,1.2,5.58);
+    for(let k=-2;k<=2;k++)piece(tint,32.1*s,y+.026,z+k*.86,2.65,.006,.39,pool,cube,0,0,s*.2);
+    const captions=['LAST WASH   /   03:17','DISCHARGED   /   0','FILM 317   /   NO PULSE','LIGHT A CANDLE','DRAWER  03   /   EMPTY','TYPE O   /   HOLD'];
+    sign(captions[n],x,y+3.08,z-7.71,5.4);
+    if(n===0){
+      // Industrial washers. A single red sheet caught in the door seal.
+      for(const dx of [-2,0,2]){
+        piece(0x77908c,x+dx,y+1.08,z-6.87,1.85,2.16,1.4,paint,round);
+        piece(black,x+dx,y+1,z-6.15,1.21,.09,1.21,paint,drum,Math.PI/2);
+        piece(steel,x+dx,y+1,z-6.06,1.43,1.43,.72,paint,torus);
+        for(let k=-2;k<=2;k++)piece(k?ice:red,x+dx+k*.16,y+1.85,z-6.14,.1,.08,.05,lit);
+      }
+      solid(x,z-6.87,5.86,2.16,1.48);
+      piece(rust,x,y+.57,z-5.95,.51,1.11,.14,cloth,round,.16);
+      piece(steel,x,y+.65,z,2.32,1.03,1.31,paint,round);
+      for(let j=0;j<8;j++)piece(j%3?porcelain:0x88594a,x+wear()-.5,y+1.13+j*.063,z+wear()*.45-.22,1.31,.16,.76,cloth,round,0,.11,wear());
+      solid(x,z,2.32,1.55,1.31);
+    }else if(n===1){
+      for(const dz of [-1.35,1.35]){
+        for(const dx of [-1.49,1.49])piece(steel,x+dx,y+1.34,z+dz,.07,2.68,.74);
+        for(let r=0;r<6;r++){
+          piece(steel,x,y+.24+r*.45,z+dz,3.03,.06,.75);
+          for(let j=-9;j<=9;j++){
+            if(wear()<.14)continue;
+            const u=x+j*.15,v=y+.44+r*.45;
+            piece([walnut,0xb5a07a,0x535543,0x784338][j&3],u,v,z+dz,.13,.35,.57);
+            piece(porcelain,u,v+.06,z+dz+.29,.09,.11,.02);
+          }
+        }
+        solid(x,z+dz,3,2.7,.75);
+      }
+    }else if(n===2){
+      // Scanner with a hollow gantry, stainless sliding bed and film lightbox.
+      piece(0xd1d9c9,x,y+1.58,z,3.12,3.12,5.6,paint,torus);
+      piece(ice,x,y+1.58,z+.25,2.81,2.81,2.25,lit,torus);
+      piece(steel,x,y+.44,z+.71,.86,.88,2.78);
+      piece(porcelain,x,y+.98,z+.69,1.1,.19,3.1,paint,round);
+      solid(x,z,3.05,3.12,1.03);solid(x,z+1.35,1.1,1.08,1.8);
+      for(const dx of [-1.26,0,1.26])piece(0xe2ffff,x+dx,y+1.75,z-7.72,1.21,1.57,1,film,plane);
+    }else if(n===3){
+      for(const h of [false,true])piece(amber,x,y+(h?2.21:1.86),z-7.6,h?1.62:.23,h?.23:2.34,.15,lit);
+      for(const dz of [-2,0,2]){
+        piece(walnut,x,y+.47,z+dz,3.37,.17,.62);
+        piece(walnut,x,y+.82,z+dz+.27,3.36,.68,.1,paint,cube,.14);
+        for(const side of [-1,1])piece(walnut,x+side*1.57,y+.38,z+dz,.13,.76,.76);
+        solid(x,z+dz,3.37,1.14,.7);
+      }
+      piece(walnut,x,y+.45,z-6.46,3,.9,.91);
+      solid(x,z-6.46,3,1,.91);
+      for(let k=-7;k<=7;k++){
+        const h=.12+wear()*.24,u=x+k*.17,v=z-6.72+wear()*.5;
+        piece(porcelain,u,y+.9+h/2,v,.08,h,.08,paint,drum);
+        piece(amber,u,y+.95+h,v,.05,.11,.05,lit,drum);
+      }
+      shade(x,y,z-5.7,6,4,amber);
+    }else if(n===4){
+      for(let col=-1;col<=1;col++)for(let r=0;r<3;r++){
+        const u=x+col*1.72,v=y+.48+r*.9;
+        piece(black,u,v,z-7.58,1.72,.91,.29);
+        if(!col&&r===1)continue;
+        piece(steel,u,v,z-7.39,1.63,.81,.11);
+        piece(black,u,v,z-7.3,.5,.09,.12);
+        piece(porcelain,u+.54,v+.19,z-7.32,.29,.14,.04);
+      }
+      piece(steel,x,y+1,z-6.24,1.54,.1,2.62);
+      solid(x,z-6.24,1.54,1.05,2.62);
+      bed(x,y,z,true);
+    }else{
+      for(const dx of [-2,0,2]){
+        piece(steel,x+dx,y+1.36,z-7.1,1.87,2.72,1.1,paint,round);
+        piece(glass,x+dx,y+1.48,z-6.52,1.57,2.04,.07);
+        for(let j=-2;j<=2;j++)for(let r=0;r<4;r++){
+          const u=x+dx+j*.28,v=y+.71+r*.49;
+          piece(0x8e221b,u,v,z-6.43,.23,.34,.1,paint,round);
+          piece(porcelain,u,v+.06,z-6.365,.16,.1,.04);
+          piece(red,u,v-.2,z-6.41,.26,.025,.065,lit);
+        }
+      }
+      solid(x,z-7.08,5.87,2.72,1.38);
+      bed(x,y,z,false);
+    }
+  }
   for(const w of mercy.walls){
     const y=w.y??0,x=w.x-X;
     const outside=w.z<=-32;
     piece(outside?steel:porcelain,x,y+w.h/2,w.z,w.w,w.h,w.d,outside?paint:plaster);
-    if(outside){
+    if(outside&&w.h>1.38&&w.d<3){
       for(let i=-3;i<=3;i++)piece(black,x,y+.88+i*.17,w.z+w.d/2,w.w*.81,.083,.07);
-    }else{
-      piece(enamel,x,y+.67,w.z,w.w+.025,1.34,w.d+.025,lower);
+    }else if(!outside){
+      piece([0x576f62,enamel,0x495b65][Math.min(2,Math.floor(y/4))],x,y+.67,w.z,w.w+.025,1.34,w.d+.025,lower);
       piece(0xd4ac51,x,y+1.36,w.z,w.w+.04,.07,w.d+.04);
       piece(black,x,y+.09,w.z,w.w+.06,.18,w.d+.06);
     }
@@ -173,6 +341,10 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     const y=i*4,roof=i===3;
     piece(roof?0x586066:0xffffff,0,y-.105,z,52,.21,roof?20:16,roof?paint:terrazzo);
     if(roof)continue;
+    for(const s of [-1,1]){
+      piece(0xd3d8c4,30*s,y-.105,z,8,.21,16,wingFloor);
+      piece(0x959687,30*s,y+4,z,8,.23,16,wingCeiling);
+    }
     piece(0xb4b9ac,0,y+4,z,52,.23,16,ceiling);
     // Each bed bay has a sealed observation window, headwall and service rail.
     for(const side of [-1,1])for(const end of [-1,1]){
@@ -272,8 +444,8 @@ export function buildMercy(scene:T.Scene):BuiltMap{
       const a=random()*6.28,r=random()*1.02;
       piece(0x5c2a27,3+r*Math.sin(a),y+.014,z+2+r*Math.cos(a),.05+random()*.25,.004,.08+random()*.21,paint,drum);
     }
-    sign(levels[i],0,y+3.16,z+1,4);
-    sign(levels[i],0,y+3.16,z-1,4,true);
+    if(i!==0)sign(levels[i],0,y+3.16,z+1,4);
+    sign(levels[i],0,y+3.16,i===0?30.66:z-1,4,true);
     for(const x of [-19.5,0,19.5]){
       const flight=rises[i];
       const stair=x!==0;
@@ -292,6 +464,103 @@ export function buildMercy(scene:T.Scene):BuiltMap{
       sign('↑ '+levels[i+1],x,y+3.17,flight+4.18,4);
       sign('↓ '+levels[i],x,y+7.12,flight-4.16,4,true);
     }
+  }
+  // Intake portico. The hands are stopped at the same minute as the calls.
+  const dial=new T.MeshBasicMaterial({map:surface(256,256,c=>{
+    c.fillStyle='#d9ca99';c.beginPath();c.arc(128,128,127,0,Math.PI*2);c.fill();
+    c.textAlign='center';c.font='bold 27px serif';c.fillStyle='#221f1c';
+    for(let i=0;i<60;i++){
+      const a=i*Math.PI/30;
+      if(i%5===0)c.fillText(String(i/5||12),128+90*Math.sin(a),137-90*Math.cos(a));
+      c.save();c.translate(128,128);c.rotate(a);c.fillRect(-2,-120,4,i%5?6:14);c.restore();
+    }
+    for(const [a,len] of [[3.283*Math.PI/6,67],[17*Math.PI/30,98]]){
+      c.save();c.translate(128,128);c.rotate(a);c.fillRect(-4,-len,8,len+14);c.restore();
+    }
+    c.fillStyle='#763b25';c.fillRect(121,121,14,14);
+  }),transparent:true,alphaTest:.5});
+  piece(0x253b39,0,3.47,31,11.42,.79,.62);
+  for(const y of [3.1,3.76])piece(0xcaa769,0,y,31.34,11.49,.045,.08);
+  piece(black,0,3.03,31.39,1.54,.28,1.54,paint,drum,Math.PI/2);
+  piece(0xae8855,0,3.03,31.54,1.64,1.64,1,paint,torus);
+  piece(0xffecc1,0,3.03,31.58,1.35,1.35,1,dial,plane);
+  sign('SAINT   MERCY',-3,3.43,31.36,4.18);
+  sign('EMERGENCY   +',3,3.43,31.36,4.18);
+  for(const s of [-1,1]){
+    const u=s*5.25;
+    props.push({x:X+u,z:31,hx:.44,hz:.44,top:3.85,rot:0});
+    piece(0xb1a88a,u,1.67,31,.8,3.34,.8,plaster,drum);
+    for(const h of [.21,1.07,3.04])piece(enamel,u,h,31,.91,h===.21?.42:.13,.91,paint,drum);
+    for(let k=-3;k<=3;k++)
+      piece(0x6e705f,u+.4*Math.sin(k*.38),2.04,31+.4*Math.cos(k*.38),.04,1.84,.04);
+    shade(u,0,31,3,3);
+    // Green glass transoms in the stairwell wall, with a few panes blacked out.
+    for(let j=0;j<7;j++){
+      const x=s*(6.5+j*1.45);
+      piece(black,x,2.17,24.04,1.45,2.87,.105);
+      for(let k=0;k<3;k++)piece((j+k)%5===0?0x223739:0x547771,x,.98+k*.94+.25,24.103,1.33,.83,.031,lit);
+    }
+    piece(steel,s*10.85,.68,24.19,10.2,.09,.32);
+  }
+  // Overhead rails carry the triage line into a broken nurses' station.
+  for(const [i,z] of landings.slice(0,3).entries()){
+    const y=i*4;
+    for(const side of [-1,1]){
+      for(const edge of [-1,1]){
+        const x=side*8,dz=z+edge*(i?1.71:2.65);
+        shade(x,y,dz,i?2.48:4.9,i?3.28:1.87);
+        // The same colored stripe runs from each stair landing to its ward.
+        piece([0xcdb47a,0x569993,0xa95343][i],side*11.02,y+.008,z+edge*5.73,19.28,.008,.13);
+      }
+      if(i===2){
+        // Counterweighted operating lights, nested rims and sterile handles.
+        const x=side*8;
+        piece(steel,x+.62,y+3.16,z,1.42,.13,.19);
+        piece(steel,x+1.3,y+3.46,z,.18,.77,.18,paint,drum);
+        piece(black,x,y+2.56,z,1.97,1.97,.77,paint,torus,Math.PI/2);
+        piece(porcelain,x,y+2.44,z,.12,.33,.12,paint,drum);
+        shade(x,y,z,5.46,5.61,0xffdb95);
+        for(let k=0;k<3;k++)piece(0xb7f5ff,side*(6.88+k*1.09),y+2.11,z+2.97,1.02,1.34,1,film,plane,0,0,Math.PI);
+      }
+    }
+    // Ribbed returns above the trolley ramp. Leave the aiming line open.
+    for(const k of [-1,1]){
+      const x=2.73*k;
+      for(let j=0;j<5;j++){
+        const v=3-j*.23;
+        piece(steel,x,y+v,rises[i]+4.08,.34,.16,.12);
+        piece(j===4?red:ice,x,y+v,rises[i]+4.154,.29,.054,.03,lit);
+      }
+    }
+    for(const dx of [-22,-11,0,11,22])shade(dx,y,z,6,6.5,0x95b7ac);
+  }
+  const deskX=-3.8;
+  props.push({x:X+deskX,z:8,hx:1.64,hz:.76,top:1.2,rot:0});
+  shade(deskX,4,8,5,3.1);
+  piece(enamel,deskX,4.58,8,3.16,1.16,1.37,paint,round);
+  piece(porcelain,deskX,5.17,8,3.38,.12,1.58,paint,round);
+  for(let j=0;j<19;j++)piece(steel,deskX-1.4+j*.155,4.63,8.689,.053,.84,.035);
+  for(const s of [-1,1]){
+    piece(steel,deskX+s*1.47,6.55,8,.06,2.68,.06);
+    piece(black,deskX+s*.67,5.52,8,.84,.59,.68,paint,round);
+    piece(s>0?0xffffff:0x488788,deskX+s*.67,5.53,8.35,.68,.44,.02,pulse);
+    for(let j=0;j<5;j++)piece(j===4?rust:porcelain,deskX+s*1.21,5.31+j*.013,8.42,.31,.012,.48,paint,cube,0,0,wear()*.49);
+  }
+  sign('NIGHT NURSE  /  C',deskX,6.98,8.06,3.16);
+  // Wing fixtures share the breakable lighting circuit. Append them to keep
+  // existing fixture IDs valid when continuing a pre-expansion checkpoint.
+  for(const [i,w] of wings.entries()){
+    const y=w.level*4;
+    const fixture=new T.Group();
+    fixture.position.set(w.x,y+3.73,w.z);
+    const bulb=new T.Mesh(cube,tubes);
+    bulb.scale.set(2.25,.07,.29);fixture.add(bulb);
+    piece(black,w.x-X,y+3.81,w.z,2.51,.08,.5);
+    panels.set('fixture:'+lamps.length,fixture);
+    const light=new T.PointLight(colors[i],11,10,1.65);
+    light.userData.wardColor=colors[i];
+    light.position.set(w.x,y+3.27,w.z);
+    lamps.push(light);scene.add(light,fixture);
   }
   // Reception switchboard, unclaimed keys and an off-hook handset.
   props.push({x:X+3.7,z:29,hx:2.02,hz:.68,top:1.22,rot:0});
@@ -406,6 +675,50 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     piece(black,x,y+2.89,p.z+side*.87,2.56,.56,.24);
     sign('LIFT  /  '+(i===3?'↓ 01':'↑ '+['02','03','RF'][i]),x,y+2.9,p.z+side*.73,2.4,i===3);
   }
+  // A recessed landing target, scuffed paint and concentric drainage slots.
+  const landing=new T.MeshPhongMaterial({map:surface(512,512,c=>{
+    c.fillStyle='#333b3c';c.fillRect(0,0,512,512);
+    for(let i=0;i<9;i++){
+      c.fillStyle='#192323';c.fillRect(i*64,0,2,512);c.fillRect(0,i*64,512,2);
+    }
+    for(const r of [229,189]){
+      c.strokeStyle=r===229?'#d4aa52':'#d6d7b7';c.lineWidth=r===229?6:14;
+      c.beginPath();c.arc(256,256,r,0,Math.PI*2);c.stroke();
+    }
+    c.fillStyle='#b33826';c.fillRect(200,90,112,332);c.fillRect(90,200,332,112);
+    c.fillStyle='#e6e3c4';c.fillRect(181,156,36,200);c.fillRect(295,156,36,200);c.fillRect(181,239,150,34);
+    for(let i=0;i<16500;i++){
+      c.fillStyle=i%4?'#11192045':'#e4dccb26';
+      c.fillRect(wear()*512,wear()*512,wear()*5,wear()*3);
+    }
+  }),shininess:45,specular:0x535f69});
+  piece(0xffffff,0,12.009,-42,10.5,10.5,1,landing,plane,-Math.PI/2);
+  for(const s of [-1,1]){
+    for(let j=0;j<16;j++){
+      const z=-50+j*1.1;
+      piece(black,s*17.2,12.012,z,.65,.021,1.07);
+      for(let k=-2;k<=2;k++)piece(steel,s*17.2,12.024,z+k*.2,.62,.022,.073);
+    }
+    for(let j=0;j<8;j++){
+      const x=s*(2+j*3);
+      piece(steel,x,13.85,-51.96,.065,1.14,.065);
+      piece(red,x,14.46,-51.96,.13,.17,.13,lit,drum);
+    }
+    for(let j=0;j<3;j++)piece(steel,s*12.5,13.58+j*.39,-51.96,25,.04,.04);
+    // Strapped medical freight over the pad's existing two cover blocks.
+    for(const [u,z,w,d,h] of [[6,-48,4.2,1.8,1.8],[8,-36,3,2,1.5]]){
+      const x=s*u;
+      shade(x,12,z,w+2,d+2);
+      piece(0x475c56,x,12+h+.031,z,w+.05,.06,d+.05);
+      for(const side of [-1,1]){
+        piece(0x403729,x+side*w*.34,12+h/2,z,.14,h+.16,d+.085);
+        for(const end of [-1,1])
+          piece(0xc6b67d,x+side*w*.34,12.66,z+end*(d/2+.06),.22,.24,.06);
+      }
+      for(const end of [-1,1])for(const a of [.13,.68])
+        piece(porcelain,x,12+h*.55,z+end*(d/2+.04),a,.81-a,.035);
+    }
+  }
   // Landing lights, aviation mast and a ring of rain-dark apartment towers.
   const beacon=new T.PointLight(red,0,17);
   beacon.position.set(mercyPad.x,14,mercyPad.z);scene.add(beacon);
@@ -461,5 +774,5 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     scene.add(group);stationGroups.set(s.id,group);
   }
   return {scene,stationGroups,propColliders:props,panels,doorMeshes:new Map(),
-    barricadeMeshes:new Map(),roofs:[],flickerLights:[],expansion:{beacon,status,lamps}};
+    barricadeMeshes:buildBoards(scene,mercy,floorAt),roofs:[],flickerLights:[],expansion:{beacon,status,lamps}};
 }
