@@ -5,10 +5,13 @@ import type { ZombieSystem } from '../entities/Zombies';
 import type { ParticleSystem } from './Particles';
 
 export const plans = [
-  {name:'Razor wire',scrap:1,cost:350,color:'#78f4dc',uses:40,detail:'Slows and cuts ordinary infected within 1.6 m. Holds for 40 hits.'},
-  {name:'Proximity mine',scrap:2,cost:500,color:'#ff925f',uses:1,detail:'Detonates on contact. Blasts enemies within 4.5 m and breaks cover.'},
+  {name:'Barbed wire',scrap:2,cost:350,color:'#78f4dc',uses:40,detail:'Slows and cuts ordinary infected within 1.6 m. Holds for 40 hits.'},
+  {name:'Tripwire explosive',scrap:4,cost:500,color:'#ff925f',uses:1,detail:'Detonates on contact. Blasts enemies within 4.5 m and breaks cover.'},
   {name:'Sentry',scrap:3,cost:1250,color:'#ffda72',uses:60,detail:'Tracks the nearest visible infected within 14 m. Carries 60 rounds.'},
   {name:'Signal lure',scrap:1,cost:250,color:'#83caff',uses:6,detail:'Six radio pulses, three seconds apart. Draws infected that have lost sight of you.'},
+  {name:'Noise trap',scrap:1,cost:0,color:'#ffd385',uses:8,detail:'Rings when an infected comes within 5 m. Eight warnings.'},
+  {name:'Portable floodlight',scrap:3,cost:0,color:'#fff5d1',uses:90,detail:'Battery lamp. Runs for 90 combat seconds, including blackouts.'},
+  {name:'Electrified barrier',scrap:5,cost:0,color:'#92d9ff',uses:30,detail:'Slows and shocks infected at close range. Requires grid power.'},
 ];
 const cube=new THREE.BoxGeometry();
 const steel=new THREE.MeshStandardMaterial({color:0x415052});
@@ -23,7 +26,22 @@ function model(kind:number) {
     root.add(part);
     return part;
   }
-  if(kind===0) {
+  if(kind===6||kind===1||kind===4){
+    for(const x of [-.59,.59])box(x,.29,0,.06,.58,.07);
+    box(0,.22,0,1.2,.015,.015,true);
+    if(kind===6)for(const y of [.36,.5])box(0,y,0,1.2,.024,.024,true);
+    if(kind===4)for(const x of [-.26,0,.26])box(x,.14,0,.08,.17,.075,true);
+    if(kind===1)box(.5,.13,0,.21,.25,.15);
+  }else if(kind===5){
+    box(0,.08,0,.55,.16,.42);
+    box(0,.7,0,.06,1.3,.06);
+    box(0,1.38,0,.54,.32,.18);
+    box(0,1.38,-.1,.46,.24,.04,true);
+    const light=new THREE.SpotLight(0xffebc5,72,14,.76,.52,1.6);
+    light.position.set(0,1.38,-.15);
+    light.target.position.set(0,.45,-6);
+    root.add(light,light.target);
+  }else if(kind===0) {
     for(const x of [-0.55,0.55]) box(x,0.25,0,0.08,0.5,0.08);
     for(const side of [-1,1]) box(0,0.26,0,1.2,0.035,0.035,true).rotation.z=side*0.32;
     for(let i=-2;i<=2;i++) box(i*0.2,0.25,0,0.035,0.33,0.035).rotation.z=0.5;
@@ -103,24 +121,40 @@ export class Defenses extends THREE.Group {
     this.units.push({mesh,kind,uses:plans[kind].uses,cooldown:0});
   }
 
-  update(dt:number,horde:ZombieSystem,world:CollisionWorld,fx:ParticleSystem,explode:(p:THREE.Vector3)=>void,jammed=false,pulse?:(p:THREE.Vector3)=>void,engaged=true){
+  wear(x:number,z:number,radius:number){
+    for(const unit of this.units){
+      const p=unit.mesh.position;
+      if(Math.hypot(p.x-x,p.z-z)>radius)continue;
+      unit.uses=Math.max(1,unit.uses-Math.ceil(plans[unit.kind].uses*.3));
+    }
+  }
+
+  update(dt:number,horde:ZombieSystem,world:CollisionWorld,fx:ParticleSystem,explode:(p:THREE.Vector3)=>void,jammed=false,pulse?:(p:THREE.Vector3)=>void,engaged=true,powered=true,alarm?:(p:THREE.Vector3)=>void){
     for(let i=this.units.length-1;i>=0;i--){
       const u=this.units[i];
-      if((jammed&&u.kind===2)||(!engaged&&u.kind===3))continue;
+      if(u.kind===6){
+        u.mesh.children.forEach(m=>{if((m as THREE.Mesh).material===lamps[6])m.visible=powered;});
+        if(!powered)continue;
+      }
+      if((jammed&&u.kind===2)||(!engaged&&(u.kind===3||u.kind===5)))continue;
       if((u.cooldown-=dt)>0) continue;
       u.cooldown=0.15;
       const p=u.mesh.position;
-      if(u.kind===3){
+      if(u.kind===5){
+        u.cooldown=1;
+      }else if(u.kind===3){
         u.cooldown=3;
         horde.noise(p,'generator',world);
         pulse?.(p);
       }else{
-        const target=horde.nearestVisible(p,u.kind===2?14:1.6,world,u.kind===0);
+        const target=horde.nearestVisible(p,u.kind===2?14:u.kind===4?5:1.6,world,u.kind===0,u.kind===1?u.mesh.rotation.y:undefined);
         if(!target) continue;
-        if(u.kind===1) explode(p);
+        if(u.kind===4){alarm?.(p);u.cooldown=4;}
+        else if(u.kind===1) explode(p);
         else {
-          if(u.kind===0){
-            target.speedMod=0.32;
+          if(u.kind===0||u.kind===6){
+            target.speedMod=u.kind===6?.12:.32;
+            if(u.kind===6)fx.impactSparks(p.x,p.y+.4,p.z,0,1,0);
             target.speedModTimer=1.1;
             u.cooldown=0.45;
           } else {
@@ -130,7 +164,7 @@ export class Defenses extends THREE.Group {
             fx.tracer(p.x,p.y+0.84,p.z,q.x,q.y+0.85,q.z,0xffda72);
             u.cooldown=0.22;
           }
-          horde.damage(target.id,u.kind===0?24:52,false,p.x,p.z);
+          horde.damage(target.id,u.kind===0?24:u.kind===6?95:52,false,p.x,p.z);
         }
       }
       if(--u.uses===0){this.remove(u.mesh);this.units.splice(i,1);}

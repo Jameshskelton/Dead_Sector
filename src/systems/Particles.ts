@@ -356,18 +356,7 @@ export class ParticleSystem {
     }
     publish(this.tracerGeo,lines*2);
 
-    // Decals fade
-    for (let i = this.decals.length - 1; i >= 0; i--) {
-      const d = this.decals[i];
-      d.life += dt;
-      if (d.life > 25) {
-        d.mesh.visible = false;
-        this.decals.splice(i, 1);
-      } else if (d.life > 15) {
-        (d.mesh.material as THREE.MeshBasicMaterial).opacity = 0.7 * (1 - (d.life - 15) / 10);
-      }
-    }
-
+    // Ground stains persist until displaced by the quality-limited pool.
     // Lights decay
     for (const slot of this.lightPool) {
       if (slot.life <= 0) continue;

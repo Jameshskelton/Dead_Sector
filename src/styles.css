@@ -462,3 +462,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline:3px so
   font:bold 13px/1.4 var(--font); color:#ffdda1; background:#100e0be8;
   border-inline:2px solid currentColor; text-shadow:1px 1px #000;
 }
+
+#gameover-stats { width:min(680px,92vw); grid-template-columns:1fr 1fr; align-items:baseline; gap:4px 16px; }
+#gameover-stats .go-value { font-size:16px; text-align:right; overflow-wrap:anywhere; }
+#gameover-stats .go-label { font-size:12px; letter-spacing:1px; }
+#gameover-stats .go-value:nth-child(2) { font-size:32px; color:#a7edce; }
+#upgrade-list:has(> :nth-child(7)) .upgrade-card { min-height:0; padding:14px; gap:8px; }
+#daily:not([hidden]) { color:#94eed5; border-color:#4a766a; }

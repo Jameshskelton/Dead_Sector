@@ -38,6 +38,7 @@ export interface WeaponEvents {
 }
 
 export interface Shot {
+  round?:{hit:boolean};
   point?:THREE.Vector3;
   blast?:boolean;
   surface?:THREE.Object3D;
@@ -134,6 +135,7 @@ export class WeaponSystem {
   private owned: OwnedWeapon[] = [];
   private currentIndex = 0;
   private fireTimer = 0;
+  private round={hit:false};
   private reloadTimer = 0;
   private reloadDuration = 1;
   private burst = 0;
@@ -270,21 +272,38 @@ export class WeaponSystem {
     if (existing) {
       // Refill ammo instead
       existing.mag = this.scaledMagSize(existing);
-      existing.reserve = Math.min(this.supply(existing.def.reserveMax), existing.reserve + this.supply(existing.def.magSize * 2));
+      existing.reserve = Math.min(this.supply(existing.def.reserveMax), existing.reserve + this.supply(existing.def.magSize*2*this.rarity(existing.def.id)));
       return false;
     }
     const def = WEAPONS[weaponId];
     if (!def) return false;
-    this.owned.push({ def, mag: def.magSize, reserve: this.supply(Math.floor(def.reserveMax * 0.5)), tier });
+    this.owned.push({ def, mag: def.magSize, reserve: this.supply(Math.floor(def.reserveMax * .5*this.rarity(def.id))), tier });
     this.switchTo(this.owned.length - 1);
     return true;
   }
 
+  private rarity(id:string){
+    return ['plasma','marksman','lmg','hammer'].includes(id)?.35:id==='shotgun'?.67:1;
+  }
+
+  // Issue loose reserves, never bypass a magazine change.
+  issue(magazines:number,selectedOnly=false){
+    const w=this.current?.def.magSize?this.current:selectedOnly?undefined:this.owned.find(g=>g.def.magSize);
+    if(!w)return 0;
+    const room=this.supply(w.def.reserveMax)-w.reserve;
+    const rounds=Math.min(room,Math.max(1,this.supply(w.def.magSize*magazines*this.rarity(w.def.id))));
+    if(rounds<=0)return 0;
+    w.reserve+=rounds;
+    return rounds;
+  }
+
+  get canIssue(){
+    const w=this.current;
+    return !!w&&w.def.magSize>0&&w.reserve<this.supply(w.def.reserveMax);
+  }
+
   recoverAmmo() {
-    const w = this.current?.def.magSize ? this.current : this.owned.find(g => g.def.magSize);
-    if(!w || w.reserve>=this.supply(w.def.reserveMax))return false;
-    w.reserve = Math.min(this.supply(w.def.reserveMax),w.reserve + Math.max(1,this.supply(Math.ceil(this.scaledMagSize(w)/2))));
-    return true;
+    return this.issue(.5)>0;
   }
 
   private scaledMagSize(w: OwnedWeapon): number {
@@ -375,7 +394,7 @@ export class WeaponSystem {
     this.switchTimer -= dt;
     this.meleeTimer -= dt;
     if (!input.mouse.left) this.burst = 0;
-    this.slideTarget *= Math.max(0, 1 - dt * 14);
+    this.slideTarget = Math.max(0,this.slideTarget-dt*12);
     this.kick *= Math.exp(-dt * profile.recovery);
 
     // A loaded shell can be fired without finishing the entire tube.
@@ -486,6 +505,7 @@ export class WeaponSystem {
 
     const rig = this.rigs.get(w.def.id)!;
     const muzzle = rig.muzzle.getWorldPosition(new THREE.Vector3());
+    this.round={hit:false};
     this.events.onFire(w.def.soundId, origin, baseDir, w.def.id);
     this.events.onMuzzleFlash(muzzle, baseDir, (w.branch ? branchColor(w.branch) : w.def.tracerColor));
 
@@ -526,7 +546,7 @@ export class WeaponSystem {
     if (bestHit && bestT < maxDist) {
       const damage = w.def.damage * dmgMult * rangeFactor(w.def.model,travel+bestT) * (bestHit.isHead ? w.def.headshotMult : 1);
       this.events.onHit(bestHit.id, damage, bestHit.isHead, end,
-        {point:end,surface:bestHit.surface,branch:w.branch,low:w.mag < this.scaledMagSize(w)/4,dir});
+        {round:this.round,point:end,surface:bestHit.surface,branch:w.branch,low:w.mag < this.scaledMagSize(w)/4,dir});
     } else {
       if(!wallHit.normal)return;
       const normal=wallHit.normal;
@@ -565,7 +585,7 @@ export class WeaponSystem {
       proj.vel.copy(dir).multiplyScalar(w.def.projectileSpeed!);
       proj.life = 3;
       proj.impact = {
-        shot:{branch:w.branch,low:w.mag < this.scaledMagSize(w)/4,dir},
+        shot:{round:{hit:false},branch:w.branch,low:w.mag < this.scaledMagSize(w)/4,dir},
         damage:w.def.damage*(reforgeStats(w.tier)?.damageMult ?? 1)*this.damageMult,
         head:w.def.headshotMult,
       };
@@ -702,7 +722,7 @@ export class WeaponSystem {
     const sway = 1 - this.adsT;
     pos.x += this.swayX*sway;
     pos.y += (this.swayY+bob)*sway;
-    const kick = this.kick * (player.reducedMotion ? .3 : 1);
+    const kick = this.kick * (1.13-.37*Math.sin(Math.PI*this.kick)) * (player.reducedMotion ? .3 : 1);
     pos.z += kick * .045;
 
     // Switch animation: dip down
@@ -755,7 +775,7 @@ export class WeaponSystem {
     const locked = pistol && empty && (this.reloadTimer <= 0 || progress < .83);
     const cycle = 1 - Math.max(0, this.fireTimer) * w.def.rpm * this.fireRateMult / 60;
     const pump = smooth(cycle,.15,.42) - smooth(cycle,.45,.73);
-    this.slideOffset = THREE.MathUtils.damp(this.slideOffset,this.slideTarget,38,dt);
+    this.slideOffset = THREE.MathUtils.damp(this.slideOffset,this.slideTarget,this.slideTarget>this.slideOffset?92:45,dt);
     rig.slide.position.z = tube ? pump*.089 : locked ? .048 : this.slideOffset*(pistol?.062:.014);
 
     poseReload(rig,kind,w.def.id,progress,empty,repeat,more,

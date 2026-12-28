@@ -15,7 +15,7 @@ const overcast = new THREE.Color(0x78878a);
 const midnight = new THREE.Color(0x34454d);
 
 export class Storm {
-  readonly lamp = new THREE.SpotLight(0xfff4df, 0, 26, 0.415, 0.81, 1.55);
+  readonly lamp = new THREE.SpotLight(0xfff4df, 0, 30, 0.37, 0.75, 1.55);
   private rain = new THREE.BufferAttribute(new Float32Array(1800 * 6), 3);
   private streaks = new THREE.LineSegments(
     new THREE.BufferGeometry().setAttribute('position', this.rain),
@@ -128,8 +128,8 @@ export class Storm {
     this.sun.color.lerpColors(sunset, moonlight, t);
     this.sun.intensity = 1.65 - t * 1.05;
     this.fill.color.lerpColors(overcast, midnight, t);
-    this.fill.intensity = 1.02 - 0.38 * t;
-    this.lamp.intensity = THREE.MathUtils.damp(this.lamp.intensity, this.enabled ? 90 : 0, 32, dt);
+    this.fill.intensity = .96 - .41 * t;
+    this.lamp.intensity = THREE.MathUtils.damp(this.lamp.intensity, this.enabled ? 110 : 0, 32, dt);
     if (!this.enabled && this.lamp.intensity < 0.01) this.lamp.intensity = 0;
 
 

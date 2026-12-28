@@ -49,6 +49,7 @@ export interface ZombieCallbacks {
   onSmash?: (pos: THREE.Vector3, radius:number, damage:number) => void;
   onSpit: (from: THREE.Vector3, to: THREE.Vector3) => void;
   onGroan: (pos: THREE.Vector3, type:string) => void;
+  onTrail?:(pos:THREE.Vector3)=>void;
   onFootstep: (pos: THREE.Vector3, sprint: boolean) => void;
   onBurn?: (pos:THREE.Vector3)=>void;
   onScream: (pos: THREE.Vector3) => void;
@@ -76,6 +77,7 @@ export interface Zombie {
   trauma:Trauma;
   marks:THREE.Mesh[];
   deathTime: number;
+  fallLimit?: number;
   killByHeadshot: boolean;
   killByMelee: boolean;
   groanTimer: number;
@@ -350,6 +352,13 @@ export class ZombieSystem {
   }
 
   // A radio pulse gives stragglers a single location, never a live lock.
+  awaken(source:THREE.Vector3){
+    for(const z of this.zombies)if(z.active&&z.state==='dormant'){
+      z.mind.remember(source.x,source.z,15);
+      this.wake(z);
+    }
+  }
+
   rally(source:THREE.Vector3){
     for(const z of this.zombies){
       if(!z.active||z.def.isBoss||z.state==='dying'||z.mind.sight)continue;
@@ -443,6 +452,7 @@ export class ZombieSystem {
     const prone=z.state==='dormant'||z.state==='rising';
     z.state = 'dying';
     z.stateTimer = 0;
+    z.fallLimit=undefined;
     z.deathTime = prone ? .7 : 0;
     z.killByHeadshot = wasHeadshot;
     z.killByMelee = isMelee;
@@ -484,10 +494,15 @@ export class ZombieSystem {
     this.sepGrid.clear();
   }
 
-  nearestVisible(p:THREE.Vector3,range:number,world:CollisionWorld,skipBoss:boolean) {
+  nearestVisible(p:THREE.Vector3,range:number,world:CollisionWorld,skipBoss:boolean,wireYaw?:number) {
     let best:Zombie | undefined;
     for(const z of this.zombies) {
       if(!z.active || z.state==='dying' || (skipBoss && z.def.isBoss)) continue;
+      if(wireYaw!==undefined){
+        const dx=z.pos.x-p.x,dz=z.pos.z-p.z;
+        if(Math.abs(dx*Math.sin(wireYaw)+dz*Math.cos(wireYaw))>.55 ||
+           Math.abs(dx*Math.cos(wireYaw)-dz*Math.sin(wireYaw))>.95)continue;
+      }
       const d=z.pos.distanceTo(p);
       if(d>=range || !world.clearSegment(p.x,p.y+0.85,p.z,z.pos.x-p.x,z.pos.y-p.y,z.pos.z-p.z)) continue;
       best=z;
@@ -674,21 +689,36 @@ export class ZombieSystem {
     // --- Dying state: fall + sink ---
     if (z.state === 'dying') {
       z.deathTime += dt;
-      if(z.deathTime<0.45 && z.staggerVel.lengthSq()>0.001){
+      if(z.deathTime<0.25 && z.staggerVel.lengthSq()>0.001){
         z.pos.addScaledVector(z.staggerVel,dt);
         this.resolveZombieCollision(z,collision);
         this.bump(z,collision);
         z.staggerVel.multiplyScalar(Math.exp(-8*dt));
       }
-      const t = Math.min(1, z.deathTime / 0.7);
-      const ease = t * t;
       const fallen=z.def.isCrawler || injury.collapse>.5;
-      const forward=injury.forward>0?1:-1;
-      z.parts.root.rotation.set(fallen?1.14+.41*ease:forward*1.5*ease,z.yaw,-injury.lateral*.32*ease);
-      z.parts.root.position.set(z.pos.x, z.pos.y + 0.16 * ease, z.pos.z);
-      if (z.deathTime > 2.6) {
-        z.parts.root.position.y -= (z.deathTime - 2.6) * 0.8;
-        if (z.deathTime > 3.6) {
+      const sign=injury.forward>0?1:-1;
+      const t=Math.min(1,z.deathTime/.76);
+      const ease=t*t*(3-2*t), buckle=Math.sin(Math.PI*Math.min(1,t*2));
+      const yaw=z.yaw+sign*injury.lateral*.61;
+      // Sample after the initial stumble so the shoulder stops short of the wall.
+      if(!fallen && z.fallLimit===undefined && z.deathTime>=.25){
+        const {dist}=collision.raycast({x:z.pos.x,y:z.pos.y+.7,z:z.pos.z},
+          {x:Math.sin(yaw)*sign,y:0,z:Math.cos(yaw)*sign},2.2*z.def.scale);
+        z.fallLimit=Math.asin(THREE.MathUtils.clamp((dist-.16)/(1.96*z.def.scale),.08,1));
+      }
+      const angle=fallen?1.55:z.fallLimit??1.55;
+      const slump=(1-angle/1.57)*ease;
+      const {root,head,legL,legR}=z.parts;
+      root.rotation.set(fallen?1.14+.41*ease:sign*angle*ease,fallen?z.yaw:z.yaw+(yaw-z.yaw)*ease,0);
+      root.position.set(z.pos.x,z.pos.y+(.17*ease-.86*slump-.105*buckle)*z.def.scale,z.pos.z);
+      if(!fallen){
+        legL.rotation.x=-sign*(1.48*slump+.42*buckle);
+        legR.rotation.x=-sign*(1.32*slump+.24*buckle);
+        head.rotation.x=.46*slump+.24*buckle;
+      }
+      if (z.deathTime > 4) {
+        root.position.y -= (z.deathTime - 4) * 1.5;
+        if (z.deathTime > 5) {
           z.active = false;
           z.parts.root.visible = false;
         }
@@ -1043,6 +1073,7 @@ export class ZombieSystem {
       z.footTimer -= dt;
       if (z.footTimer <= 0) {
         z.footTimer = 0.45 / (speed * 0.4);
+        if(z.hp<z.maxHp*.32)this.callbacks.onTrail?.(z.pos);
         this.callbacks.onFootstep(z.pos, speed > 2.5);
       }
     }

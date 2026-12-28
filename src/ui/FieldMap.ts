@@ -12,7 +12,7 @@ export class FieldMap {
   private readout = document.getElementById('grid-status')!;
   private previous = '';
 
-  update(x:number, z:number, yaw:number, power:PowerGrid, held:boolean, locked:(id:string)=>boolean, target?:{x:number;z:number},stations:StationDef[]=[],pickups:PowerUpManager['pickups']=[],cases:{x:number;z:number;items:unknown[];pried?:boolean}[]=[],indoors=false,ward=false) {
+  update(x:number, z:number, yaw:number, power:PowerGrid, held:boolean, locked:(id:string)=>boolean, target?:{x:number;z:number},stations:StationDef[]=[],pickups:PowerUpManager['pickups']=[],cases:{x:number;z:number;items:unknown[];pried?:boolean}[]=[],indoors=false,ward=false,cache?:{x:number;z:number},distress?:{x:number;z:number}) {
     const objective = power.online ? 'ONLINE  /  TRIP W' + power.tripWave :
       power.commissioned ? 'TRIPPED  /  RESET AT MED OR ANNEX' : 'OFFLINE  /  START AT ANNEX';
     const label = ward?mercyArea(z)+'    [M] ROUTES\n'+(power.online?objective:power.commissioned?'RESET AT WARD C OR INTAKE':'POWER AT INTAKE'):indoors?officeLabel(x,z).toUpperCase()+'    [M] FLOOR PLAN\nORBIT SYSTEMS  /  1966':(exposedAt(x,z)?'EXPOSED / ':'')+(passageAt(x,z)?.label??sectorAt(x,z)).toUpperCase()+'    [M] MAP\n'+objective;
@@ -123,9 +123,12 @@ export class FieldMap {
     if(!indoors&&!ward)for(const l of links)pin(l.x-1.21,(l.n+l.s)/2,'!',power.online?'#7affe2':'#ff845f');
     for(const st of stations)if(st.type==='wallbuy')pin(st.x,st.z,'W','#ffd47c');
     for(const c of cases){
+      if(c===cache||c===distress)continue;
       if(c.items.length)pin(c.x,c.z,'S','#9fffea');
       else if(c.pried===false)pin(c.x,c.z,'P','#ffcd76');
     }
+    if(distress)pin(distress.x,distress.z,'?','#ff9064');
+    if(cache)pin(cache.x,cache.z,'A','#ffe589');
     for(const pu of pickups)pin(pu.pos.x,pu.pos.z,'◆','#80ffd4');
     if (target) {
       c.strokeStyle='#65ffcd';

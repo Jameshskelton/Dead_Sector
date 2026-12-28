@@ -10,6 +10,7 @@ import { links, OUTPOST_13, type MapData, type PropDef, type StationDef } from '
 import * as TX from './Textures';
 
 export interface FlickerLight {
+  fixture: THREE.Mesh;
   light: THREE.PointLight;
   phase: number;
   speed: number;
@@ -551,6 +552,10 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
     const g=new THREE.Group();
     for(let i=0;i<5;i++){
       const plank=addBox(g,wood[i%3],0,.22+i*.25,(i%2)*.038,b.width+.24,.191,.125);
+      if(i%2===0){
+        const strap=addBox(plank,trim,0,0,0,.96,.36,1.11);
+        strap.visible=false;
+      }
       plank.rotation.z=[.06,-.07,.025,.085,-.045][i]*3.4/b.width;
     }
     g.rotation.y=b.axis==='z'?Math.PI/2:0;
@@ -594,7 +599,8 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
     light.position.set(l.x, l.y, l.z);
     scene.add(light);
     const lens = new THREE.MeshBasicMaterial({ color: l.color });
-    addBox(scene, lens, l.x, l.y + 0.12, l.z, 0.74, 0.09, 0.18).castShadow = false;
+    const fixture=addBox(scene, lens, l.x, l.y + 0.12, l.z, 0.74, 0.09, 0.18);
+    fixture.castShadow = false;
     if (l.y < 3.6) addBox(scene, ceiling, l.x, l.y + 0.29, l.z, 0.86, 0.27, 0.25);
     else {
       const pole = new THREE.Mesh(sharedGeo.cyl, ceiling);
@@ -606,7 +612,7 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
     light.userData.floodlight = l.y >= 4.5;
     light.userData.baseColor = new THREE.Color(l.color);
     {
-      flickerLights.push({
+      flickerLights.push({fixture,
         light,
         phase: Math.random() * Math.PI * 2,
         speed: l.flicker ? 6 + Math.random() * 6 : 0,

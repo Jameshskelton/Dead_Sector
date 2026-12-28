@@ -198,12 +198,16 @@ it('starts an early pickup and banks the bonus only after 90 seconds inside the 
   game.weapons.current!.reserve=0;
   game.input.justPressed.add('KeyF');
   tick();
-  expect(game.weapons.current!.reserve).toBe(game.weapons.current!.def.reserveMax);
+  expect(game.weapons.current!.reserve).toBe(game.weapons.current!.def.magSize*2);
   game.weapons.current!.reserve=5;
   tick();
   expect(game.weapons.current!.reserve).toBe(5);
   expect(op.extraction).toBe('assault');
-  game['updateWaves'](80);
+  expect(game['assaultStage']).toBe(1);
+  game['updateWaves'](31);
+  expect(game['assaultStage']).toBe(2);
+  game['updateWaves'](49);
+  expect(game['assaultStage']).toBe(3);
   game.player.position.set(0,0,0);
   game['updateWaves'](20);
   expect(op.remaining).toBeCloseTo(10,1);
@@ -619,6 +623,7 @@ it('uses a 5% cutoff, selects all six rewards and caps drops until expiry',()=>{
   }
   loot.onKill(0,-4);
   loot.onKill(0,4);
+  expect(loot.activeCount).toBe(1);
   loot.onKill(0,0);
   expect(loot.activeCount).toBe(2);
   loot.update(45,0,0,()=>{});
@@ -1234,6 +1239,7 @@ it('a shambler tears down a boarded entrance, crosses it, and leaves a rebuildab
   game.player.position.set(0,0,-30);
   game['repairBarricade'](b.id);
   expect(b.alive).toBe(false);
+  if(game['session'].pack)game['session'].pack.items.scrap=1;
   game.player.position.set(0,0,-31.5);
   const interaction=game['getNearestInteraction']()!;
   expect(interaction.prompt).toContain('REBUILD');
@@ -1497,4 +1503,97 @@ it('jams sentries and releases them with their ammunition intact',()=>{
   step(false);
   expect(zombie.hp).toBeLessThan(hp);
   expect(defenses.snapshot()[0].uses).toBe(59);
+});
+
+it('limits each station per chapter and rations heavy rounds independently',()=>{
+  const {game}=setupGame();
+  game.wave=1;
+  game.points=10000;
+  const station=game['stations'].find(s=>s.type==='ammo')!;
+  const pistol=game.weapons.current!;
+  pistol.reserve=0;
+  game.weapons.addWeapon('lmg');
+  const gun=game.weapons.current!;
+  gun.reserve=0;
+  game['useStation'](station,true);
+  expect(gun.reserve).toBe(70);
+  expect(pistol.reserve).toBe(0);
+  gun.reserve=0;
+  game['useStation'](station,true);
+  gun.reserve=0;
+  const points=game.points;
+  game['useStation'](station,true);
+  expect(game.points).toBe(points);
+  expect(gun.reserve).toBe(0);
+  expect(game['stock']('other')).toBe(2);
+  game.wave=4;
+  game['startWave']();
+  expect(game['stock'](station.id)).toBe(2);
+  game.wave=12;
+  game['startWave']();
+  expect(game['stock'](station.id)).toBe(1);
+});
+
+it('repeats the UTC challenge layout and selects a reachable emergency objective',()=>{
+  const {game}=setupGame('outpost',false);
+  game.career.kit=2;
+  const run=()=>{
+    game.startDaily(new Date('2026-12-27T00:00Z'));
+    expect(game.weapons.current!.def.id).toBe('m9');
+    expect(game.activeModifiers).toContain('one-life');
+    expect(game.difficulty).toBe('hard');
+    game.wave=2;
+    game['startWave']();
+    const point=game['cachePoint'];
+    expect(point).toBeDefined();
+    expect(game['nav'].dist[game['nav'].cellIndex(point.x,point.z)]).toBeLessThan(IMPASSABLE);
+    return game['sites'].cases.map(c=>[c.x,c.z,c===point]);
+  };
+  const first=run();
+  expect(run()).toEqual(first);
+});
+
+for(const map of ['outpost','hospital'] as const)it('breaks and resets a ceiling light in '+map,()=>{
+  const {game}=setupGame(map);
+  const scene=game['builtMap']!;
+  const light=map==='outpost'?scene.flickerLights[0].light:scene.expansion.lamps[0];
+  game['destruction'].hit('fixture:0',10);
+  game['updateVisuals'](1/60);
+  expect(light.intensity).toBe(0);
+  game.start();
+  game['updateVisuals'](1/60);
+  expect(light.intensity).toBeGreaterThan(0);
+});
+
+it('charges for reinforcement, saves it and loses the steel on a breach',()=>{
+  const {game}=setupGame();
+  game.wave=2;
+  const b=game['barricades'].get('bar_north')!;
+  game['session'].pack!.items.scrap=3;
+  game['repairBarricade'](b.id,true);
+  expect(game['session'].pack!.items.scrap).toBe(0);
+  expect(game.report.constructed).toBe(1);
+  expect(b.hp).toBe(2*b.def.maxHp);
+  game['saveCheckpoint']();
+  expect(game.continueCampaign()).toBe(true);
+  expect(b.maxHp).toBe(2*b.def.maxHp);
+  game['handleBarricadeBreak'](b.id,b.hp,true);
+  expect(b.maxHp).toBe(b.def.maxHp);
+  expect(game.report.lost).toBe(1);
+});
+
+it('keeps battery light and alarm running during an outage and resumes shock on power',()=>{
+  const {game}=setupGame();
+  const defenses=game['defenses'],alarm=vi.fn();
+  defenses.deploy(6,new Vector3(0,0,-1.8),0);
+  defenses.deploy(5,new Vector3(2,0,-1.8),0);
+  defenses.deploy(4,new Vector3(-2,0,-1.8),0);
+  const target=game.zombies.spawn('shambler',0,-2.3)!;
+  const step=(power:boolean)=>defenses.update(.1,game.zombies,game.collision,game['particles'],vi.fn(),false,undefined,true,power,alarm);
+  step(false);
+  expect(alarm).toHaveBeenCalledOnce();
+  expect(defenses.snapshot().map(u=>u.uses)).toEqual([30,89,7]);
+  step(true);
+  expect(target.speedMod).toBe(.12);
+  expect(defenses.snapshot()[0].uses).toBe(29);
 });

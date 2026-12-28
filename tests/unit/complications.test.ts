@@ -57,3 +57,21 @@ it('allows the player to escape radio tracking and restores the last event',()=>
   expect(saved.events.last).toBe('signal');
   expect(saved.events.current).toBeUndefined();
 });
+
+it('draws all fifteen incidents and keeps daily selection independent of loadout',()=>{
+  const seen=new Set();
+  for(let seed=0;seed<400;seed++){
+    const event=new Complications();
+    const state={...ready,wave:17,exterior:true,sleepers:true};
+    event.start(seed,17,'nightmare');
+    if(event.update(14,state))seen.add(event.current);
+    event.start(seed,17,'hard',true);
+    event.update(14,{...state,daily:true});
+    const scheduled=event.current;
+    expect(scheduled).toBeDefined();
+    event.start(seed,17,'hard',true);
+    event.update(14,{...ready,wave:17,daily:true,sentry:false,boards:false,camp:0});
+    expect(event.current).toBe(scheduled);
+  }
+  expect(seen.size).toBe(15);
+});

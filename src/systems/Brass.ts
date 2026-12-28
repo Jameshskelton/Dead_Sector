@@ -1,3 +1,4 @@
+import type {CollisionWorld} from '../world/Collision';
 import { floorAt } from '../world/Elevation';
 import * as THREE from 'three';
 
@@ -45,16 +46,23 @@ export class Brass {
     this.mesh.count = Math.min(this.cursor, this.pool.length);
   }
 
-  update(dt: number) {
+  update(dt: number,world?:CollisionWorld) {
     if (!dt||!this.moving) return;
     for (let i = 0; i < this.mesh.count; i++) {
       const {body, velocity, age} = this.pool[i];
       if (age > 2) continue;
       this.pool[i].age += dt;
       velocity.y -= dt * 9.81;
-      body.position.addScaledVector(velocity, dt);
-      body.rotation.set(age * 14, age * 10, age * 22);
-      const ground = floorAt(body.position.x,body.position.z) + 0.024;
+      const p=body.position,x=p.x,z=p.z;
+      p.addScaledVector(velocity,dt);
+      if(world){
+        const hit=world.resolve(p.x,p.y,p.z,.014,.03,x,z);
+        if(hit.x!==p.x)velocity.x*=-.48;
+        if(hit.z!==p.z)velocity.z*=-.48;
+        p.x=hit.x;p.z=hit.z;
+      }
+      body.rotation.set(age*(14+i%7),age*10,age*(22-i%5));
+      const ground = floorAt(body.position.x,body.position.z) + 0.011;
       if (body.position.y < ground) {
         body.position.y = ground;
         velocity.multiplyScalar(0.42);

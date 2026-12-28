@@ -121,7 +121,7 @@ async function boot(): Promise<void> {
     $('load-death').hidden=stats.escaped||!op||game!.activeModifiers.includes('one-life')||!game!.campaign.read();
     $('epilogue').textContent='';
     const transfer=$('btn-transfer');
-    transfer.hidden=!op||!stats.escaped;
+    transfer.hidden=!op||!stats.escaped||!!game!.daily;
     transfer.textContent=ward?'RETURN TO OUTPOST 13':'TRANSFER TO SAINT MERCY';
     transfer.onclick=()=>{
       url.searchParams.set('map',ward?'outpost':'hospital');
@@ -131,8 +131,8 @@ async function boot(): Promise<void> {
       const [title,text]=endings[op.ending(stats.escaped)];
       $('outcome').textContent=title.toUpperCase();
       $('epilogue').textContent=text+'  /  '+game!.campaign.seen.size+' of 5 endings'+
-        (stats.escaped&&op.zeroDead?' · NEW GAME PLUS AVAILABLE':'')+
-        (stats.escaped?' / '+game!.dispatchReport:'');
+        (stats.escaped&&op.zeroDead&&!game!.daily?' · NEW GAME PLUS AVAILABLE':'')+
+        (stats.escaped&&game!.dispatchReport?' / '+game!.dispatchReport:'');
     }
     $('outcome').classList.toggle('danger',!stats.escaped);
     const mm = Math.floor(stats.duration / 60);
@@ -148,9 +148,25 @@ async function boot(): Promise<void> {
       ['CAREER XP',String(game!.career.xp)],
       ['TIME SURVIVED', `${mm}:${ss}`],
     ];
+    const r=game!.report;
+    const grade=r.grade(stats.wave,stats.kills,stats.headshots,stats.escaped,stats.escaped&&!!op?.zeroDead);
+    const pct=(n:number,total:number)=>total?Math.round(n/total*100)+'%':'—';
+    rows.unshift(['SURVIVAL GRADE',grade]);
+    if(game!.daily)rows.push(['DAILY · UTC',game!.daily]);
+    rows.push(['ACCURACY',pct(r.hits,r.shots)],['HEADSHOT KILLS',pct(stats.headshots,stats.kills)],
+      ['ROUNDS / KILL',stats.kills?(r.shots/stats.kills).toFixed(2):'—'],['DAMAGE TAKEN',String(Math.round(r.damage))],
+      ['BEST UNHURT STREAK',String(r.best)],['LOWEST SURVIVING HP',String(Math.ceil(r.lowest))],
+      ['BARRICADES BUILT / LOST',r.constructed+' / '+r.lost],['SUPPLIES SCAVENGED',String(r.collected)],
+      ['IN DARKNESS',Math.round(r.dark)+'s'],['PEAK STRESS',pct(r.stress,1)]);
+    if(op){
+      const region=game!.regionOutcome;
+      rows.push(['DECISIONS',[...r.decisions,region.rescued?'Vale rescued':'Vale left behind',
+        region.decoded?'Archive decoded':'',op.tapes.length+' recordings'].filter(Boolean).join(' · ')]);
+    }
     if (game!.operation) rows.push(['MISSION XP BANKED',String(stats.banked)],['MISSION XP LOST',String(stats.lost)]);
+    const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
     gameoverStats.innerHTML =
-      rows.map(([l, v]) => `<div class="go-label">${l}</div><div class="go-value">${v}</div>`).join('') +
+      rows.map(([l, v]) => `<div class="go-label">${l}</div><div class="go-value">${escape(v)}</div>`).join('') +
       (best && best.wave >= stats.wave
         ? `<div class="go-best">BEST RUN: WAVE ${best.wave} — ${best.kills} KILLS</div>`
         : `<div class="go-best">NEW BEST: WAVE ${stats.wave}!</div>`);
@@ -227,6 +243,10 @@ async function boot(): Promise<void> {
       endless:office?operationBrief:'Survive as long as possible. Press B to build defenses anywhere on clear level ground.',
     } as Record<string,string>)[mode.value] ?? operationBrief;
   };
+  const daily=$<HTMLButtonElement>('daily');
+  daily.hidden=office||ward;
+  daily.textContent='DAILY · HARD / ONE LIFE / M9';
+  daily.onclick=()=>game!.startDaily();
   const seed=$<HTMLInputElement>('run-seed');
   seed.oninput=()=>seed.setCustomValidity('');
   start.addEventListener('click',()=>{
@@ -242,7 +262,7 @@ async function boot(): Promise<void> {
     game!.start(plus?'operation':mode.value as Game['mode'],value,plus);
   });
   for(const id of ['continue-run','load-death'])$(id).onclick=()=>game!.continueCampaign();
-  $('btn-replay').addEventListener('click',()=>game!.start(game!.mode,game!.runSeed,game!.plus,false,{difficulty:game!.difficulty,modifiers:game!.activeModifiers}));
+  $('btn-replay').addEventListener('click',()=>game!.start(game!.mode,game!.runSeed,game!.plus,false,{difficulty:game!.difficulty,modifiers:game!.activeModifiers,daily:game!.daily}));
   $('btn-settings').addEventListener('click', () => setPanels('settings'));
   $('btn-controls').addEventListener('click', () => setPanels('controls'));
   $('btn-scores').addEventListener('click', () => {

@@ -16,6 +16,7 @@ export function buildMercy(scene:T.Scene):BuiltMap{
   const cube=new T.BoxGeometry(),round=new RoundedBoxGeometry(1,1,1,2,.13);
   const drum=new T.CylinderGeometry(.5,.5,1,16);
   const paint=new T.MeshPhongMaterial({shininess:19,specular:0x24272b});
+  const panels=new Map<string,T.Group>();
   const tubes=new T.MeshBasicMaterial();
   const lit=new T.MeshBasicMaterial();
   const batch=new Map<T.Material,Map<T.BufferGeometry,{matrix:T.Matrix4;color:number}[]>>();
@@ -217,7 +218,18 @@ export function buildMercy(scene:T.Scene):BuiltMap{
       for(const dz of [-5,0,5]){
         piece(black,x,y+3.8,z+dz,2.45,.11,.52);
         const dead=random()<.19;
-        for(const edge of [-.13,.13])piece(dead?0x393e39:ice,x,y+3.73,z+dz+edge,2.28,.05,.09,tubes);
+        if(dz===0){
+          const pair=new T.Group();
+          pair.position.set(X+x,y+3.73,z);
+          for(const edge of [-.13,.13]){
+            const tube=new T.Mesh(cube,tubes);
+            tube.position.z=edge;
+            tube.scale.set(2.28,.05,.09);
+            pair.add(tube);
+          }
+          panels.set('fixture:'+lamps.length,pair);
+          scene.add(pair);
+        }else for(const edge of [-.13,.13])piece(dead?0x393e39:ice,x,y+3.73,z+dz+edge,2.28,.05,.09,tubes);
       }
       const light=new T.PointLight(ice,11,11,1.65);
       light.position.set(X+x,y+3.32,z);lamps.push(light);scene.add(light);
@@ -328,7 +340,7 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     for(let k=0;k<3;k++)piece(enamel,x,y+.21+k*.31,z+.3,.92,.27,.05);
     sign(t.label.slice(5).toUpperCase(),x,y+2.09,z,2.65);
   }
-  const panels=new Map<string,T.Group>();
+
   // Steel service frames, enamel shutters and the charred linen trolley.
   for(const gate of serviceGates){
     const x=gate.x-X,z=gate.z,y=floorAt(gate.x,z);

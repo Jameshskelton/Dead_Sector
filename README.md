@@ -1,8 +1,20 @@
-# Dead Sector v4.9.4 — Signal Lost
+# Dead Sector v4.9.5 — Signal Lost
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
 A single-player survival FPS built with Three.js, TypeScript and Vite. Fight through a military research facility, a brightly lit 1960s office or an abandoned hillside hospital. Play in a desktop browser with a keyboard and mouse.
+
+## V4.9.5 — The last flight
+
+**Daily Challenge** starts everyone at Outpost 13 with the Patrol M9, Hard difficulty and One Life. The date changes at midnight UTC. The layout and scheduled threats repeat for that day. Safety checks can delay or cancel an incident. Daily runs leave your campaign checkpoint and regional dispatch alone.
+
+**Read the debrief** after death or extraction. Accuracy counts a round once even if multiple pellets hit. Headshot percentage uses kills. Rounds per kill includes all kills, including traps and melee. Any health loss ends the unhurt streak. Darkness counts grid outages and blackouts. The report also tracks damage, lowest surviving HP, construction, losses, supplies, peak stress and campaign decisions. Grades run from F to S+. The top grade requires a completed final extraction.
+
+**Plan the last ten waves.** Noise carries more weight on waves 6–10. From wave 11 infected hit boards harder. Expect dimmer lighting and airborne hazards on waves 16–20. From wave 21 watch for coordinated attacks and wear on defenses every other wave. Wave 26 brings a new supply objective and a higher incident chance. Defeat Patient Zero on wave 30 and get to the roof.
+
+**Hold the pad.** Calling pickup issues a single limited reserve for the selected weapon. In the first 30 seconds the infected converge. At 60 seconds remaining, attacks spread to more approaches and nearby equipment takes damage. At 30 seconds remaining the helicopter draws the fastest reinforcements. Leaving the ring pauses only the countdown.
+
+The infected have narrower faces, asymmetrical wounds, torn uniforms and directional falls that account for nearby walls. Wounded infected leave blood trails. Brass rebounds from obstacles, and broken fixtures go dark. Bullet marks, blood and debris use capped pools so older marks give way to newer ones.
 
 ## V4.9.1 — Difficulty and survival
 
@@ -35,7 +47,7 @@ Watch both ends of an obstacle. Groups can split across equally short paths and 
 
 ## V4.9.3 — Dread Director 2.0
 
-Starting at wave 3, either campaign can roll one complication per ordinary wave. Story, Normal, Hard and Nightmare have a 28%, 55%, 78% and 93% chance respectively. The seed sets the roll. How you play affects which threats qualify. The Director watches for camping and repeated laps, and can split incoming groups between entrances without adding zombies.
+Starting at wave 3, either campaign can roll one complication per ordinary wave. Story, Normal, Hard and Nightmare have a 28%, 55%, 78% and 93% chance respectively. From wave 26 the chance rises by 20 percentage points, capped at 100%. The seed sets the roll. How you play affects which threats qualify. The Director watches for camping and repeated laps, and can split incoming groups between entrances without adding zombies.
 
 A warning gives you four seconds to react before an effect lasts up to twelve seconds. Safe areas, critical health, low ammunition and severe stress cancel the threat. Boss waves and extraction are protected.
 
@@ -46,12 +58,24 @@ A warning gives you four seconds to react before an effect lasts up to twelve se
 | Heightened hearing | Crouch and use melee. Hearing range increases by 70%. |
 | Interference | Cover your sentry while it goes offline. Wire, mines and lures keep working. |
 | Board surge | Defend nearby entrances against stronger strikes. |
+| Rolling blackout | Switch on your flashlight. Battery floodlights keep running. |
+| The fog | Expect about ten metres of visibility. |
+| Dead air | Music and ambience fade out. Listen for footsteps. |
+| Mass breach | Check up to three entrances for damage. |
+| Contaminated sector | Leave the nine-metre release zone before seven seconds of exposure. |
+| Supply failure | Ammo stations are offline. Look for cases. |
+| The migration | A group of ordinary infected crosses the sector. |
+| Electrical fire | Go around the flames. The director checks for an open bypass before placement. |
+| False rescue | Investigate **?** at your own risk. The transmission can attract the horde. |
+| The awakening | Dormant infected rise. Check your retreat. |
 
-## V4.9.4 — Scavenging and resupply
+## V4.9.4–5 — Scavenging and resupply
 
 After emptying a campaign case, release **F**, then hold **F** for 2.5 seconds to pry out one salvage. The noise starts immediately. Stay in reach and leave a space in your pack. **P** marks cases with salvage on the field map. In **I**, two salvage make a dressing or one pouch of loose rounds. You can also spend parts in the construction menu.
 
-Ammo stations share a price across the map. The first refill costs 500 points. Each repeat in the same wave adds 150 on Normal, 250 on Hard or 350 on Nightmare, up to three increases. Story stays at 500. The next wave resets the price. Full magazines, reserves and grenade belt prevent a wasted purchase.
+Ammo stations share a price across the map. The first refill costs 500 points. Each repeat in the same wave adds 150 on Normal, 250 on Hard or 350 on Nightmare, up to three increases. Story stays at 500. The next wave resets the price. Equip the gun you want to supply. A purchase adds up to two magazines of reserve, scaled by difficulty. Heavy and precision weapons receive 35% of the normal magazine allowance, shotguns 67%. A full reserve prevents purchase. Each campaign station has two issues per four-wave chapter, dropping to one from wave 13.
+
+Hold **M** and look for **A**. Reach the marked case and press **F** for up to three magazines and three salvage, subject to available capacity. The emergency cache is separate from the regular contents. New locations can appear from wave 3 when supplies run low.
 
 ### How stress works
 
@@ -222,20 +246,25 @@ F3 shows the active internal resolution. The world buffer scales down in 12.5% s
 
 Settings now include reduced motion, reduced flashes and a larger outlined crosshair. Reduced motion defaults to the browser preference and disables camera bob and idle weapon sway. Reduced flashes suppresses muzzle flashes, temporary blast lighting and lamp flicker. Combat effects and damage indicators remain visible.
 
-The top counter displays seconds until the next wave during breaks. The ammo readout gives a text warning at 20% or below. Mines deal full damage within their 1.6 m trigger radius. Calling pickup on the helipad refills weapon ammunition once.
+The top counter displays seconds until the next wave during breaks. The ammo readout gives a text warning at 20% or below. Tripwires trigger when infected cross the wire. Their blast deals full damage within 1.6 m.
 
 ## Field construction and new modes
 
-Press **B** facing clear level ground. Choose with **1–4** or click a card, or press **Esc** to cancel. Each device deploys 1.8 m ahead. Six may be active. They allow movement through the placement area and expire when spent or on restart.
+Face an entrance frame and press **B** to reinforce it or **F** to repair or rebuild it. On clear level ground press **B**, then select a device by number or click. Press **Esc** to cancel. Devices deploy 1.8 m ahead and use one of six slots.
 
-| Build | Cost | Effect |
+| Defense | Campaign cost | Effect |
 | --- | --- | --- |
-| Razor wire | 350 | Cuts and slows one nearby non-boss enemy at a time for up to 40 hits |
-| Proximity mine | 500 | One grenade blast, including damage to nearby cover |
-| Sentry | 1,250 | Fires 60 rounds at visible enemies within 14 m |
-| Signal lure | 250 | Six radio pulses three seconds apart while a wave is active. Break line of sight to draw searchers away. |
+| Wooden barricade | 1 salvage | Restore or rebuild an entrance |
+| Reinforced barricade | 3 salvage | Double maximum durability until breached |
+| Barbed wire | 2 salvage | Cut and slow ordinary infected for 40 hits |
+| Tripwire explosive | 4 salvage | One blast, including damage to cover |
+| Noise trap | 1 salvage | Eight directional alerts within 5 m |
+| Portable floodlight | 3 salvage | 90 combat seconds of battery light |
+| Electrified barrier | 5 salvage | 30 shocks while powered |
+| Sentry | 1,250 points | 60 shots at visible enemies within 14 m |
+| Signal lure | 250 points | Six pulses draw searching enemies |
 
-In campaigns choose **5** to toggle half-price builds. Wire and lures cost one salvage, mines two and sentries three in addition to the reduced price. Face a device within 2.6 m and press **B** to service or dismantle it. One salvage restores up to half its original uses before it expires. Dismantling frees the slot and returns up to 25% of the list price based on remaining uses.
+In campaigns choose **5** to halve the point cost of sentries or lures by spending three or one salvage respectively. Outside campaigns, wire costs 350 points and tripwires cost 500 points. Face a device within 2.6 m and press **B** to service or dismantle it. One salvage restores up to half its original uses before it expires. Dismantling frees the slot and returns up to 25% of the list price based on remaining uses.
 
 **Siege** starts with 2,000 points. Survive ten waves with 40% more enemies and stronger attacks on barricades for 250 base bonus XP. **Nightmare · endless** locks Nightmare difficulty and adds 65 starting HP and rolling blackouts. Choosing Nightmare difficulty in a campaign preserves the campaign starting health.
 
@@ -320,13 +349,13 @@ Each new seed rolls positions for explosive drums, crates, stacked crates and sa
 
 Hold **M** to scout. **W** marks a wall weapon and **◆** marks a live pickup. Each run has six wall weapons, one each in the barracks, armory, lab, hospital, motor pool and bunker. The 750-point MP5 always starts in the armory or barracks. Read the rack to see the weapon and price, then press **F** from the front.
 
-Each zombie kill has a 5% chance to drop a random power-up on reachable ground near the body. Up to two can be active at once. Uncollected drops expire after 45 seconds. Walk over a pickup to activate it.
+After a drop, the next kill skips the roll. Each eligible zombie kill has a 5% chance to drop a random power-up on reachable ground near the body. Up to two can be active at once. Uncollected drops expire after 45 seconds. Walk over a pickup to activate it.
 
 ## Restoring power at Outpost 13
 
 Hold M to locate the bunker south of the courtyard. Spend 1,200 points at the bunker door and 900 at the west annex. Press F at the striped breaker inside the annex. The east shutter opens permanently for the run. The grid powers perks, reforging, brighter lighting and hospital triage. Guns, ammo and the mystery crate work on backup power.
 
-After six waves the grid trips. Reset it for free at the annex or the northeast hospital terminal. With power online, triage heals you and refills four grenades once per wave.
+After six waves the grid trips. Reset it for free at the annex or the northeast hospital terminal. With power online, triage restores health and treats wounds and infection once per wave.
 
 Reach the hospital through the north lab exit. Both the garage and southeast depot roofs have east and west access ramps. Follow the south perimeter for the two sunken maintenance runs. Zombies can use every ramp.
 

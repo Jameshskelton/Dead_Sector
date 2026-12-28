@@ -7,7 +7,7 @@ import * as THREE from 'three';
 export type PowerUpKind = 'resupply' | 'double_credits' | 'critical_mass' | 'shockwave' | 'repair' | 'adrenaline';
 
 export const POWERUP_INFO: Record<PowerUpKind, { name: string; color: number; duration: number }> = {
-  resupply: { name: 'Full Resupply', color: 0x44aaff, duration: 0 },
+  resupply: { name: 'Field Resupply', color: 0x44aaff, duration: 0 },
   double_credits: { name: 'Double Credits', color: 0xffcc22, duration: 30 },
   critical_mass: { name: 'Critical Mass', color: 0xff4422, duration: 0 },
   shockwave: { name: 'Shockwave', color: 0x88ccff, duration: 0 },
@@ -73,7 +73,9 @@ export class PowerUpManager {
   }
 
   /** Roll once per confirmed kill, keeping the reward close to the body. */
+  skipKill=false;
   onKill(x:number,z:number){
+    if(this.skipKill){this.skipKill=false;return;}
     if(this.active.length>=MAX_ACTIVE || this.random()>=DROP_CHANCE)return;
     const nav=this.nav;
     const col=Math.floor((x-nav.minX)/CELL_SIZE),row=Math.floor((z-nav.minZ)/CELL_SIZE);
@@ -99,6 +101,7 @@ export class PowerUpManager {
     const y=floorAt(x,z);
     group.position.set(x,y+.35,z);
     this.scene.add(group);
+    this.skipKill=true;
     this.active.push({kind,mesh:group,pos:new THREE.Vector3(x,y,z),time:0});
   }
 
@@ -135,6 +138,7 @@ export class PowerUpManager {
   }
 
   clear(): void {
+    this.skipKill=false;
     for (const pu of this.active) this.recycle(pu);
     this.active = [];
   }

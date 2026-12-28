@@ -88,7 +88,7 @@ function decay(face:boolean){
 }
 const skinMap=decay(true), grime=decay(false);
 const materials=new Map<number,T.MeshLambertMaterial>();
-const eye=new T.MeshLambertMaterial({color:0xfff4d2,emissive:0xc8c1a4,emissiveIntensity:.105});
+const eye=new T.MeshLambertMaterial({color:0xfff4d2,emissive:0xc8c1a4,emissiveIntensity:.062});
 function material(color:number,face:boolean){
   const key=color+(face?0x1000000:0);
   let m=materials.get(key);
@@ -135,17 +135,17 @@ export function buildCorpse(kind:string,variant:number){
   const head=add(root,skull,skin,0,1.8,.042,brute?1.14:1,1,1);
   const side=variant%2?1:-1;
   const bald=scream||brute||role==='patient'||runner;
-  const gap=scream?.102:[.002,.013,.025,.006,0,.034][variant%6];
+  const gap=scream?.102:[.002,.009,.018,.005,0,.021][variant%6];
   const sunken=variant%3===2;
   head.scale.z*=sunken?.94:1.035;
-  head.scale.x*=role==='patient'?.9:role==='foreman'?1.09:1;
+  head.scale.x*=role==='patient'?.9:role==='foreman'?1.02:.94;
   head.scale.y*=role==='clerk'?1.07:role==='guard'?.96:1;
   // Hollow orbits, hanging mandible and a crooked row of broken incisors.
   for(const s of [-1,1]){
     add(head,shard,skin,s*.146,-.018,-.018,.044,.085,.047,s*.2);
-    add(head,shard,black,s*.061,.009,.129,.074,s===side?.043:.034,.031,s*.035);
+    add(head,shard,black,s*.061,.009,.129,.066,s===side?.037:.029,.031,s*.035);
     if(s!==side||variant%3!==1)
-      add(head,shard,-1,s*.061,.008,.145,.029,.012,.013,s*.2);
+      add(head,shard,-1,s*.061,.008,.145,.023,.011,.013,s*.2);
     if(s!==side||variant%3!==2)
       add(head,shard,skin,s*.067,.036,.126,.105,.028,.038,s*(variant%3-.8)*.105);
     add(head,shard,s===side&&variant%3!==1?gore:skin,s*.083,-.031,.105,.087,.044,.049,s*.42);
@@ -154,7 +154,7 @@ export function buildCorpse(kind:string,variant:number){
   }
   add(head,shard,skin,0,-.014,.146,.048,.092,.061,0,-.28);
   add(head,shard,black,0,-.041,.167,.037,.018,.016);
-  add(head,shard,black,0,-.102-gap*.5,.122,scream?.136:.108,.047+gap,.056,-.07);
+  add(head,shard,black,0,-.102-gap*.5,.122,scream?.136:.098,(scream?.047:.032)+gap,.056,-.07);
   const jaw=add(head,shard,skin,side*.009,-.144-gap,.108,.152,.077,.092,side*.12);
   for(const i of [-2,-1,0,1,2]){
     if(i===variant%5-2||(!scream&&gap<.01&&Math.abs(i)>1)) continue;
@@ -200,6 +200,14 @@ export function buildCorpse(kind:string,variant:number){
   if(civilian&&role!=='patient'){
     for(const s of [-1,1])add(torso,shard,cloth,s*.085,.298,.134,.119,.161,.051,-s*.64);
     for(let j=0;j<4;j++)add(torso,strip,boot,-.012,.189-j*.088,.166,.016,.016,.017);
+  }
+  if(civilian){
+    // Torn shirttail, exposed cheek tissue and a split seam on the worn side.
+    const hem=role==='patient'?.27:role==='clerk'?.09:.15;
+    add(torso,shard,cloth,side*.142,-.335,.112,.192,hem,.069,-side*.29);
+    add(torso,strip,scab,side*.128,-.268,.142,.029,.123,.021,-side*.18);
+    add(head,shard,scab,side*.096,-.046,.121,.049,.052,.019,side*.35);
+    add(head,shard,gore,side*.088,-.054,.131,.021,.032,.011,side*.31);
   }
   const band=(color:number,y:number,h:number)=>add(torso,muscle,color,0,y,0,.535,h,.392);
   if(helmet||civilian&&role==='guard'){

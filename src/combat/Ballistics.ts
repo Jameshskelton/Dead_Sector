@@ -30,7 +30,7 @@ export class ImpactMarks extends T.InstancedMesh {
   private stamp=new T.Object3D();
   private axis=new T.Vector3(0,0,1);
   constructor(){
-    super(new T.CircleGeometry(.038,7),new T.MeshBasicMaterial({color:0x191612}),96);
+    super(new T.CircleGeometry(.038,7),new T.MeshBasicMaterial({color:0x191612}),192);
     this.frustumCulled=false;
     this.count=0;
   }
@@ -40,8 +40,8 @@ export class ImpactMarks extends T.InstancedMesh {
     this.stamp.quaternion.setFromUnitVectors(this.axis,n);
     this.stamp.updateMatrix();
     this.setMatrixAt(this.cursor,this.stamp.matrix);
-    this.cursor=(this.cursor+1)%96;
-    this.count=Math.min(96,this.count+1);
+    this.cursor=(this.cursor+1)%this.instanceMatrix.count;
+    this.count=Math.min(this.instanceMatrix.count,this.count+1);
     this.instanceMatrix.needsUpdate=true;
   }
   reset(){this.count=this.cursor=0;}

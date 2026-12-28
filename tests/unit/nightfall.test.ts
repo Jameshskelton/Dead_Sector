@@ -49,7 +49,7 @@ it('caps casing instances and clears them on restart', () => {
   for (let i = 0; i < 130; i++) brass.update(1/60);
   const mesh = scene.getObjectByName('brass') as THREE.InstancedMesh;
   expect(mesh.count).toBe(48);
-  expect(mesh.instanceMatrix.array[13]).toBeCloseTo(0.024);
+  expect(mesh.instanceMatrix.array[13]).toBeCloseTo(.011,3);
   brass.reset();
   expect(mesh.count).toBe(0);
 });
