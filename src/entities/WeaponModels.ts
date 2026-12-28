@@ -134,6 +134,34 @@ function digit(parent: THREE.Object3D, material: THREE.Material, pad: THREE.Mate
 }
 
 /**
+ * Two-segment arm: forearm then sleeve, chained at an elbow blob and pitched
+ * downward (positive angle dips -Y) so the arm dives to the bottom corner of
+ * the frame instead of running straight off the gun axis and floating.
+ * 'z' arms run rearward (+Z), 'x' arms run outward (-X). Radii are
+ * [near joint, far end] per segment.
+ */
+function arm(parent: THREE.Object3D, ox: number, oy: number, oz: number, dir: 'z' | 'x',
+  angles: number[], parts: Array<{ mat: THREE.Material; len: number; near: number; far: number; name: string }>): void {
+  let joint = new THREE.Group();
+  joint.position.set(ox, oy, oz);
+  if (dir === 'z') joint.rotation.x = angles[0]; else joint.rotation.z = angles[0];
+  parent.add(joint);
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (dir === 'z') limb(joint, p.mat, 0, 0, p.len / 2, p.far, p.near, p.len * 1.1, 'z', p.name);
+    else limb(joint, p.mat, -p.len / 2, 0, 0, p.near, p.far, p.len * 1.1, 'x', p.name);
+    if (i < parts.length - 1) {
+      const next = new THREE.Group();
+      next.position.set(dir === 'z' ? 0 : -p.len, dir === 'z' ? 0 : 0, dir === 'z' ? p.len : 0);
+      if (dir === 'z') next.rotation.x = angles[i + 1] - angles[i]; else next.rotation.z = angles[i + 1] - angles[i];
+      joint.add(next);
+      joint = next;
+      blob(joint, p.mat, 0, 0, 0, 0.055, 0.055, 0.05, 'elbow');
+    }
+  }
+}
+
+/**
  * Right hand built in the grip's own frame: the caller copies the grip mesh's
  * position and rake onto the hand group, so the palm sits on the grip axis and
  * the fingers wrap the grip cross-section (front-top edge → down the front
@@ -144,14 +172,13 @@ function buildGripHand(hand: THREE.Group, glove: THREE.Material, pad: THREE.Mate
   blob(hand, glove, -0.033, -0.01, -0.01, 0.028, 0.04, 0.045, 'thenar');
   blob(hand, glove, 0.036, -0.01, 0.01, 0.026, 0.042, 0.048, 'hypothenar');
   blob(hand, pad, 0, -0.01, -0.04, 0.036, 0.04, 0.012, 'palm-pad');
-  // Arm: wrist blob → gloved forearm → elbow → jacket sleeve running back
-  // along the grip rake until it exits the camera frame (no floating cuff).
+  // Arm dives down-back from the wrist to the bottom-right of the frame.
   blob(hand, glove, 0, -0.005, 0.06, 0.042, 0.045, 0.04, 'wrist');
-  limb(hand, glove, 0, -0.005, 0.11, 0.047, 0.04, 0.13);
   limb(hand, cuff, 0, -0.005, 0.075, 0.047, 0.045, 0.045, 'z', 'glove-cuff');
-  blob(hand, jacket, 0, -0.005, 0.17, 0.055, 0.055, 0.05, 'elbow');
-  limb(hand, jacket, 0, -0.005, 0.28, 0.065, 0.055, 0.28, 'z', 'sleeve');
-  limb(hand, jacket, 0, -0.005, 0.42, 0.068, 0.068, 0.05, 'z', 'sleeve-cuff');
+  arm(hand, 0, -0.005, 0.06, 'z', [0.5, 0.8], [
+    { mat: glove, len: 0.13, near: 0.04, far: 0.047, name: 'forearm' },
+    { mat: jacket, len: 0.3, near: 0.05, far: 0.062, name: 'sleeve' },
+  ]);
   const fingers: Array<[number, number[], number[], number, number]> = [
     [-0.028, [-0.45, -0.75, -0.55], [0.045, 0.038, 0.027], 0.1, 0.0115],
     [-0.009, [-0.5, -0.8, -0.6], [0.047, 0.04, 0.029], 0.03, 0.0125],
@@ -159,7 +186,7 @@ function buildGripHand(hand: THREE.Group, glove: THREE.Material, pad: THREE.Mate
     [0.028, [-0.42, -0.7, -0.5], [0.04, 0.03, 0.021], -0.12, 0.0105],
   ];
   for (const [x, curls, lens, yaw, r] of fingers)
-    digit(hand, glove, pad, x, 0.032, -0.045, yaw, curls, lens, r);
+    digit(hand, glove, pad, x, 0.045, -0.045, yaw, curls, lens, r);
   // Thumb along the left edge of the grip, emerging from the thenar mound.
   digit(hand, glove, pad, -0.038, -0.01, -0.02, 1.15, [-0.3, -0.5], [0.04, 0.033], 0.0135);
 }
@@ -169,14 +196,13 @@ function buildSupportHand(support: THREE.Group, glove: THREE.Material, pad: THRE
   blob(support, glove, 0, 0, 0, 0.048, 0.038, 0.065, 'palm');
   blob(support, glove, 0, -0.002, 0.06, 0.042, 0.032, 0.03, 'heel');
   blob(support, pad, 0, -0.036, 0, 0.04, 0.012, 0.055, 'palm-pad');
-  // Arm: wrist → gloved forearm → elbow → jacket sleeve running off to -X,
-  // out of frame, so the support hand is anchored to the player body.
+  // Arm dives down-left from the wrist to the bottom-left of the frame.
   blob(support, glove, -0.06, -0.008, 0.02, 0.05, 0.045, 0.05, 'wrist');
-  limb(support, glove, -0.12, -0.012, 0.02, 0.047, 0.04, 0.14, 'x');
   limb(support, cuff, -0.075, -0.012, 0.02, 0.047, 0.045, 0.045, 'x', 'glove-cuff');
-  blob(support, jacket, -0.19, -0.015, 0.02, 0.055, 0.055, 0.05, 'elbow');
-  limb(support, jacket, -0.34, -0.018, 0.02, 0.065, 0.055, 0.34, 'x', 'sleeve');
-  limb(support, jacket, -0.51, -0.02, 0.02, 0.068, 0.068, 0.05, 'x', 'sleeve-cuff');
+  arm(support, -0.06, -0.008, 0.02, 'x', [0.5, 0.8], [
+    { mat: glove, len: 0.14, near: 0.04, far: 0.047, name: 'forearm' },
+    { mat: jacket, len: 0.34, near: 0.05, far: 0.062, name: 'sleeve' },
+  ]);
   const fingers: Array<[number, number[], number[], number, number]> = [
     [-0.03, [0.5, 0.7, 0.55], [0.045, 0.038, 0.027], 0.1, 0.0115],
     [-0.01, [0.55, 0.78, 0.6], [0.047, 0.04, 0.029], 0.03, 0.0125],
@@ -557,7 +583,9 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
   // its handle rings sit at y ~-0.01, z -0.03..0.11 with a -0.08 rake.
   const gripMesh = group.getObjectByName('grip') as THREE.Mesh | undefined;
   if (gripMesh) {
-    hand.position.copy(gripMesh.position);
+    // Lift slightly so the top of the hand stays in frame at hip height;
+    // fingers then wrap the upper grip and the arm dives to the bottom corner.
+    hand.position.set(gripMesh.position.x, gripMesh.position.y + 0.04, gripMesh.position.z - 0.01);
     hand.rotation.x = gripMesh.rotation.x;
   } else {
     hand.position.set(0, -0.01, 0.02);

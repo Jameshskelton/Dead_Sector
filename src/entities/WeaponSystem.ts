@@ -688,7 +688,7 @@ export class WeaponSystem {
     const bob = player.grounded && !player.reducedMotion ? Math.sin(this.stride) * 0.004 * Math.min(1, speed / 5) : 0;
 
     // Position: hip vs ADS
-    const hipPos = new THREE.Vector3(0.16, -0.19, -0.32);
+    const hipPos = new THREE.Vector3(0.155, -0.15, -0.30);
     const profile = handling(w.def.model,w.def.id);
     // Translate the optical axis onto the camera ray. Aimed kick travels along it.
     const adsPos = new THREE.Vector3(0,0,-profile.eye);

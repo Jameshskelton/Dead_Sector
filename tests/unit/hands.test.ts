@@ -20,7 +20,7 @@ it('grip hand has 4 three-segment fingers + 2-segment thumb, with spherical join
   // Arm runs from wrist to off-frame: elbow + jacket sleeve (no floating cuff).
   expect(countByName(hand, 'sleeve')).toBe(1);
   expect(countByName(hand, 'elbow')).toBe(1);
-  expect(countByName(hand, 'sleeve-cuff')).toBe(1);
+  expect(countByName(hand, 'forearm')).toBe(1);
 });
 
 it('support hand is articulated and shotgun shell is preserved', () => {
@@ -39,7 +39,9 @@ it('hands are anchored to the grip and handguard meshes', () => {
   const rig = buildWeaponModel('rifle');
   const grip = rig.group.getObjectByName('grip') as THREE.Mesh;
   const hand = rig.group.children.find(c => c.children.some(g => g.name === 'palm'))!;
-  expect(hand.position.toArray()).toEqual(grip.position.toArray());
+  expect(hand.position.x).toBe(grip.position.x);
+  expect(hand.position.y).toBeCloseTo(grip.position.y + 0.04);
+  expect(hand.position.z).toBeCloseTo(grip.position.z - 0.01);
   expect(hand.rotation.x).toBe(grip.rotation.x);
   const fore = rig.group.getObjectByName('handguard') as THREE.Mesh;
   expect(rig.support!.position.x).toBeCloseTo(fore.position.x - 0.01);
