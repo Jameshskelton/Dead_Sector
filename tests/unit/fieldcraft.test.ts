@@ -71,3 +71,14 @@ it('replays seeded stock and leaves overflow in the case',()=>{
   sites.reset(false,runStreams(145).loot);
   expect(sites.visible).toBe(false);
 });
+
+it('keeps salvage when crafting fails and frees one space on success',()=>{
+  const pack=new FieldPack();
+  pack.take('scrap');
+  expect(pack.craftAmmo()).toBe(false);
+  pack.take('scrap');
+  const before=pack.used;
+  expect(pack.craftAmmo()).toBe(true);
+  expect(pack.used).toBe(before-1);
+  expect(pack.items.ammo).toBe(1);
+});

@@ -133,3 +133,17 @@ it('gives a trapped player on their last rounds more breathing room',()=>{
   expect(d.interval).toBeGreaterThan(pace);
   expect(d.cap).toBeLessThan(cap);
 });
+
+it('recognizes a repeated route, eases pressure on injury and forgets between waves',()=>{
+  const d=new Director(()=>.5);
+  d.start(4,safe);
+  for(const [x,z] of [[0,0],[10,0],[10,10],[0,10],[0,0]])d.update(2,{...safe,x,z});
+  expect(d.looping).toBe(false);
+  d.update(2,{...safe,x:10});
+  expect(d.looping).toBe(true);
+  expect(d.spread).toBe(true);
+  d.update(.1,danger);
+  expect(d.looping).toBe(false);
+  d.start(5,safe);
+  expect(d.looping).toBe(false);
+});

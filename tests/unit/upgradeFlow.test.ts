@@ -1411,3 +1411,90 @@ it.each([
   expect(game.activeModifiers).toEqual([]);
   expect(game.weapons.current!.reserve).toBe(reserve);
 });
+
+it('requires a continuous noisy pry and saves its one-time reward',()=>{
+  const {game,tick}=setupGame();
+  game.start('operation',1842);
+  game.wave=1;
+  const c=game['sites'].cases[0];
+  game.player.position.set(c.x,0,c.z+1.3);
+  tick();
+  game['getNearestInteraction']()!.action();
+  const before=game['session'].pack!.items.scrap;
+  const noise=vi.spyOn(game.zombies,'noise');
+  const hold=(dt:number)=>{
+    game.input.keys.add('KeyF');
+    game.input.justPressed.add('KeyF');
+    game['handleInteraction'](dt);
+    game.input.justPressed.clear();
+  };
+  hold(2);
+  expect(noise).toHaveBeenCalledWith(expect.any(Vector3),'generator',game.collision);
+  game.input.keys.clear();
+  game['handleInteraction'](.1);
+  hold(1);
+  expect(c.pried).toBe(false);
+  game['handleInteraction'](1.6);
+  expect(c.pried).toBe(true);
+  expect(game.continueCampaign()).toBe(true);
+  expect(game['sites'].cases[0].pried).toBe(true);
+  expect(game['session'].pack!.items.scrap).toBe(before+1);
+});
+
+it('raises repeated supply prices, preserves them on continue and resets on next wave',()=>{
+  const {game}=setupGame();
+  game.wave=2;
+  game.points=5000;
+  const station=game['stations'].find(s=>s.type==='ammo')!;
+  game['useStation'](station,true);
+  expect(game.points).toBe(4500);
+  expect(game.continueCampaign()).toBe(true);
+  expect(game['ammoPrice']).toBe(650);
+  game['useStation'](station,true);
+  expect(game.points).toBe(3850);
+  game['useStation'](station,true);
+  expect(game.points).toBe(3850);
+  game['startWave']();
+  expect(game['ammoPrice']).toBe(500);
+});
+
+it('builds with salvage, pulses a lure, services it and dismantles without profit',()=>{
+  const {game,element}=setupGame();
+  game.points=1000;
+  const pack=game['session'].pack!;
+  pack.items.scrap=2;
+  const choose=(i:number)=>element('upgrade-list').children[i].click();
+  game['buildDefense']();
+  choose(4);
+  choose(3);
+  expect(game.points).toBe(875);
+  expect(pack.items.scrap).toBe(1);
+  const units=game['defenses'];
+  const pulse=vi.fn();
+  units.update(.1,game.zombies,game.collision,game['particles'],vi.fn(),true,pulse);
+  expect(pulse).toHaveBeenCalledOnce();
+  expect(units.snapshot()[0].uses).toBe(5);
+  game['buildDefense']();
+  choose(0);
+  expect(pack.items.scrap).toBe(0);
+  expect(units.snapshot()[0].uses).toBe(6);
+  game['buildDefense']();
+  choose(0);
+  expect(units.children).toHaveLength(0);
+  expect(game.points).toBe(937);
+});
+
+it('jams sentries and releases them with their ammunition intact',()=>{
+  const {game}=setupGame();
+  const defenses=game['defenses'];
+  defenses.deploy(2,new Vector3(0,0,-1.8),0);
+  const zombie=game.zombies.spawn('shambler',0,-3)!;
+  const hp=zombie.hp;
+  const step=(jammed:boolean)=>defenses.update(.2,game.zombies,game.collision,game['particles'],vi.fn(),jammed);
+  step(true);
+  expect(zombie.hp).toBe(hp);
+  expect(defenses.snapshot()[0].uses).toBe(60);
+  step(false);
+  expect(zombie.hp).toBeLessThan(hp);
+  expect(defenses.snapshot()[0].uses).toBe(59);
+});

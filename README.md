@@ -1,4 +1,4 @@
-# Dead Sector v4.9.2 — Signal Lost
+# Dead Sector v4.9.4 — Signal Lost
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
@@ -33,7 +33,27 @@ Ordinary infected share the same wave budget and hitboxes. From wave 2, follower
 
 Watch both ends of an obstacle. Groups can split across equally short paths and fan out wider when you stand still. Falling boards draw nearby searchers toward an opening. Break sight and move quietly to leave them searching your last known position.
 
-## The Dread Director
+## V4.9.3 — Dread Director 2.0
+
+Starting at wave 3, either campaign can roll one complication per ordinary wave. Story, Normal, Hard and Nightmare have a 28%, 55%, 78% and 93% chance respectively. The seed sets the roll. How you play affects which threats qualify. The Director watches for camping and repeated laps, and can split incoming groups between entrances without adding zombies.
+
+A warning gives you four seconds to react before an effect lasts up to twelve seconds. Safe areas, critical health, low ammunition and severe stress cancel the threat. Boss waves and extraction are protected.
+
+| Warning | Response |
+| --- | --- |
+| Radio feedback | Move six metres from the warning position to stop repeated noise pulses. |
+| Cross attack | Watch other approaches as the remaining wave arrives faster. |
+| Heightened hearing | Crouch and use melee. Hearing range increases by 70%. |
+| Interference | Cover your sentry while it goes offline. Wire, mines and lures keep working. |
+| Board surge | Defend nearby entrances against stronger strikes. |
+
+## V4.9.4 — Scavenging and resupply
+
+After emptying a campaign case, release **F**, then hold **F** for 2.5 seconds to pry out one salvage. The noise starts immediately. Stay in reach and leave a space in your pack. **P** marks cases with salvage on the field map. In **I**, two salvage make a dressing or one pouch of loose rounds. You can also spend parts in the construction menu.
+
+Ammo stations share a price across the map. The first refill costs 500 points. Each repeat in the same wave adds 150 on Normal, 250 on Hard or 350 on Nightmare, up to three increases. Story stays at 500. The next wave resets the price. Full magazines, reserves and grenade belt prevent a wasted purchase.
+
+### How stress works
 
 In both campaigns, the director tracks injuries, ammunition, nearby infected, combat, exploration, weather and light. Stress carries across waves. You might hear a phantom alarm draw infected down a hallway, lose power, or catch a glimpse of the pilot. When you're overwhelmed the director can hold reinforcements and fade the score and ambience for six seconds. Existing enemies keep moving. Ambushes draw from the current wave and obey the normal spawn visibility checks.
 
@@ -206,13 +226,16 @@ The top counter displays seconds until the next wave during breaks. The ammo rea
 
 ## Field construction and new modes
 
-Press **B** facing clear level ground. Choose with **1–3** or click a card, or press **Esc** to cancel. Each device deploys 1.8 m ahead. Six may be active. They allow movement through the placement area and expire when spent or on restart.
+Press **B** facing clear level ground. Choose with **1–4** or click a card, or press **Esc** to cancel. Each device deploys 1.8 m ahead. Six may be active. They allow movement through the placement area and expire when spent or on restart.
 
 | Build | Cost | Effect |
 | --- | --- | --- |
 | Razor wire | 350 | Cuts and slows one nearby non-boss enemy at a time for up to 40 hits |
 | Proximity mine | 500 | One grenade blast, including damage to nearby cover |
 | Sentry | 1,250 | Fires 60 rounds at visible enemies within 14 m |
+| Signal lure | 250 | Six radio pulses three seconds apart while a wave is active. Break line of sight to draw searchers away. |
+
+In campaigns choose **5** to toggle half-price builds. Wire and lures cost one salvage, mines two and sentries three in addition to the reduced price. Face a device within 2.6 m and press **B** to service or dismantle it. One salvage restores up to half its original uses before it expires. Dismantling frees the slot and returns up to 25% of the list price based on remaining uses.
 
 **Siege** starts with 2,000 points. Survive ten waves with 40% more enemies and stronger attacks on barricades for 250 base bonus XP. **Nightmare · endless** locks Nightmare difficulty and adds 65 starting HP and rolling blackouts. Choosing Nightmare difficulty in a campaign preserves the campaign starting health.
 

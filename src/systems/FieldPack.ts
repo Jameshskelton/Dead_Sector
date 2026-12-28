@@ -2,9 +2,9 @@ export const supplies = {
   dressing: {name:'Dressing',size:1,detail:'Stop bleeding and heal 20 HP.'},
   kit: {name:'Trauma kit',size:2,detail:'Heal fully, splint a leg and stop bleeding.'},
   serum: {name:'Antiviral',size:1,detail:'Clear infection from a bite.'},
-  ammo: {name:'Loose rounds',size:1,detail:'Recover half a magazine in reserve.'},
+  ammo: {name:'Loose rounds',size:1,detail:'Recover reserve rounds scaled by difficulty.'},
   frag: {name:'Fragmentation grenade',size:2,detail:'Move a grenade to your belt.'},
-  scrap: {name:'Salvage',size:1,detail:'Craft one dressing from two salvage.'},
+  scrap: {name:'Salvage',size:1,detail:'Use 2 for a dressing. Other options include ammunition, construction and repairs.'},
 };
 export type Supply=keyof typeof supplies;
 type Patient={health:number;maxHealth:number;grenades:number};
@@ -50,6 +50,12 @@ export class FieldPack {
   take(id:Supply){
     if(this.used+supplies[id].size>this.capacity)return false;
     this.items[id]++;
+    return true;
+  }
+  craftAmmo(){
+    if(this.items.scrap<2)return false;
+    this.items.scrap-=2;
+    this.items.ammo++;
     return true;
   }
   use(id:Supply,p:Patient,ammo:()=>boolean){

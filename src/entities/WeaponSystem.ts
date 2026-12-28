@@ -292,6 +292,11 @@ export class WeaponSystem {
   }
 
   /** Full ammo resupply (power-up / ammo pack on all weapons). */
+  get needsAmmo(){
+    return this.owned.some(w=>w.def.magSize>0&&
+      (w.mag<this.scaledMagSize(w)||w.reserve<this.supply(w.def.reserveMax)));
+  }
+
   resupplyAll(): void {
     for (const w of this.owned) {
       w.mag = this.scaledMagSize(w);

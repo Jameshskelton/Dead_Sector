@@ -69,10 +69,35 @@ export class Director {
   pressure = 0;
   stress=0;
   hush=false;
+  pincer=false;
   elapsed = 0;
   camp = 0;
   private wave = 0;
   private phaseTime = 0;
+  private trail:{x:number;z:number}[]=[];
+  private sampleIn=0;
+  private retracing=0;
+  private splitUntil=0;
+  get looping(){return this.elapsed<this.splitUntil&&this.pressure<.55;}
+
+  // Require two consecutive returns after leaving the area. Small circles
+  // inside one room are covered separately by the camping timer.
+  private watchRoute(dt:number,s:Situation){
+    this.sampleIn-=dt;
+    if(this.sampleIn>0)return;
+    this.sampleIn=2;
+    let away=false,returned=false;
+    for(let i=this.trail.length-1;i>=0;i--){
+      const point=this.trail[i];
+      const d=(point.x-s.x)**2+(point.z-s.z)**2;
+      if(d>64)away=true;
+      if(away&&d<12.25){returned=true;break;}
+    }
+    this.retracing=returned?this.retracing+1:0;
+    if(this.retracing>=2)this.splitUntil=this.elapsed+7;
+    if(this.trail.length>=15)this.trail.shift();
+    this.trail.push({x:s.x,z:s.z});
+  }
   private reliefCooldown = 0;
   private lastHealth = 1;
   private lastKills = 0;
@@ -85,6 +110,8 @@ export class Director {
   private pendingShot = false;
 
   start(wave:number, player:Situation) {
+    this.pincer=false;
+    this.trail.length=this.sampleIn=this.retracing=this.splitUntil=0;
     this.encounter = encounterFor(wave,this.encounter,this.random());
     this.wave = wave;
     this.elapsed = this.camp = this.reliefCooldown = this.injury = this.momentum = 0;
@@ -110,6 +137,7 @@ export class Director {
 
   update(dt:number, s:Situation) {
     this.elapsed += dt;
+    this.watchRoute(dt,s);
     this.phaseTime += dt;
     this.reliefCooldown -= dt;
     if (Math.hypot(s.x-this.origin.x,s.z-this.origin.z) > 6) {
@@ -146,7 +174,7 @@ export class Director {
     const pace = this.phase === 'peak' ? 0.27 : this.phase === 'assault' ? 0.48 : 0.86;
     const precision = this.shotCount >= 10 && this.hitCount/this.shotCount >= 0.65;
     const skill = Math.min(0.32,this.momentum*0.035 + (precision ? 0.08 : 0))*(1-this.pressure);
-    const tempo = this.encounter === 'Horde' ? 0.8 : 1;
+    const tempo = this.pincer ? .65 : this.encounter === 'Horde' ? 0.8 : 1;
     return Math.max(0.18,pace*tempo*(1+this.pressure*0.85-skill)/(1+Math.min(0.5,this.wave*0.02)));
   }
 
@@ -156,7 +184,7 @@ export class Director {
     return Math.max(6,Math.round(base*(1-this.pressure*0.46)));
   }
 
-  get spread() { return this.camp >= 14 || this.encounter === 'Stampede' || this.phase === 'peak'; }
+  get spread() { return this.pincer || this.looping || this.camp >= 14 || this.encounter === 'Stampede' || this.phase === 'peak'; }
   get targetDistance() { return this.pressure > 0.55 ? 43 : this.phase === 'build' ? 34 : 24; }
   get weather() {
     if (this.encounter !== 'Whiteout' && this.encounter !== 'Blackout') return 0;

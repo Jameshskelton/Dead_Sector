@@ -1,3 +1,4 @@
+import {Complications} from './Complications';
 import {randomStream} from '../core/SeededRandom';
 import type {Situation} from './Director';
 
@@ -6,6 +7,7 @@ export type Beat='blackout'|'radio'|'scream'|'ambush'|'alarm'|'silence';
 
 // A separate stream keeps the mood track independent of loot and wave composition.
 export class Dread {
+  readonly events=new Complications();
   private rng;
   stress=0;
   exploration=0;
@@ -24,10 +26,11 @@ export class Dread {
   shot(){this.combat=5;}
   snapshot(){
     const {stress,exploration,combat,hush,delay,last,health,kills,x,z}=this;
-    return {stress,exploration,combat,hush,delay,last,health,kills,x,z,seed:this.rng.state()};
+    return {previous:this.events.last,stress,exploration,combat,hush,delay,last,health,kills,x,z,seed:this.rng.state()};
   }
   restore(data:ReturnType<Dread['snapshot']>){
-    const {seed,...state}=data;
+    const {seed,previous,...state}=data;
+    this.events.last=previous;
     Object.assign(this,state);
     this.rng.restore(seed);
   }
@@ -46,7 +49,7 @@ export class Dread {
       +(this.combat?.19:0)+(s.dark?.09:0)+s.weather*.08+(s.hazard?.16:0);
     const target=s.protected?0:Math.min(1,danger);
     this.stress=Math.min(1,this.stress+(target-this.stress)*(1-Math.exp(-dt/(target>this.stress?3:10)))+injury*.6);
-    if(s.protected||this.hush)return;
+    if(s.protected||this.hush||this.events.current)return;
     this.delay-=dt*(1+Math.min(.65,this.exploration/25));
     if(this.delay>0)return;
     const relief=this.stress>.68||s.health<.32||s.ammo<.35;

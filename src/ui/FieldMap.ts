@@ -12,7 +12,7 @@ export class FieldMap {
   private readout = document.getElementById('grid-status')!;
   private previous = '';
 
-  update(x:number, z:number, yaw:number, power:PowerGrid, held:boolean, locked:(id:string)=>boolean, target?:{x:number;z:number},stations:StationDef[]=[],pickups:PowerUpManager['pickups']=[],cases:{x:number;z:number;items:unknown[]}[]=[],indoors=false,ward=false) {
+  update(x:number, z:number, yaw:number, power:PowerGrid, held:boolean, locked:(id:string)=>boolean, target?:{x:number;z:number},stations:StationDef[]=[],pickups:PowerUpManager['pickups']=[],cases:{x:number;z:number;items:unknown[];pried?:boolean}[]=[],indoors=false,ward=false) {
     const objective = power.online ? 'ONLINE  /  TRIP W' + power.tripWave :
       power.commissioned ? 'TRIPPED  /  RESET AT MED OR ANNEX' : 'OFFLINE  /  START AT ANNEX';
     const label = ward?mercyArea(z)+'    [M] ROUTES\n'+(power.online?objective:power.commissioned?'RESET AT WARD C OR INTAKE':'POWER AT INTAKE'):indoors?officeLabel(x,z).toUpperCase()+'    [M] FLOOR PLAN\nORBIT SYSTEMS  /  1966':(exposedAt(x,z)?'EXPOSED / ':'')+(passageAt(x,z)?.label??sectorAt(x,z)).toUpperCase()+'    [M] MAP\n'+objective;
@@ -45,6 +45,7 @@ export class FieldMap {
         c.fillText(name,mercyX-41,landings[i]);
       }
       c.fillText('N ↑   SAINT MERCY',mercyX-41,-48);
+      c.fillText('S / SUPPLIES    P / PRY',mercyX,-48);
       c.fillText('STAIR / RAMP / STAIR',mercyX+42,-4);
       c.fillStyle='#ffc479';
       c.fillText('PWR',mercyPower.x,mercyPower.z);
@@ -108,7 +109,7 @@ export class FieldMap {
     c.fillText('+',hospital.x,hospital.z);
     c.font='bold 1.55px monospace';
     c.fillStyle='#d5dedc';
-    c.fillText('! / ALARM    W / WEAPON RACK    ◆ / POWER-UP'+(cases.some(c=>c.items.length)?'      S  /  SUPPLIES':''),0,-39);
+    c.fillText('! / ALARM    W / WEAPON RACK    ◆ / POWER-UP'+(cases.some(c=>c.items.length||c.pried===false)?'    S / SUPPLIES    P / PRY':''),0,-39);
     }
     const pin=(px:number,pz:number,symbol:string,color:string)=>{
       c.fillStyle='#0b151d';
@@ -121,7 +122,10 @@ export class FieldMap {
     }
     if(!indoors&&!ward)for(const l of links)pin(l.x-1.21,(l.n+l.s)/2,'!',power.online?'#7affe2':'#ff845f');
     for(const st of stations)if(st.type==='wallbuy')pin(st.x,st.z,'W','#ffd47c');
-    for(const c of cases)if(c.items.length)pin(c.x,c.z,'S','#9fffea');
+    for(const c of cases){
+      if(c.items.length)pin(c.x,c.z,'S','#9fffea');
+      else if(c.pried===false)pin(c.x,c.z,'P','#ffcd76');
+    }
     for(const pu of pickups)pin(pu.pos.x,pu.pos.z,'◆','#80ffd4');
     if (target) {
       c.strokeStyle='#65ffcd';

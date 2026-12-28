@@ -33,7 +33,7 @@ export class FieldSites extends T.Group {
     part(lid,tag,.12,.065,.025,0,-.012,.418);
     box.position.set(x+(Math.abs(z)>10?.23:-.02),Math.abs(z)>10?.592:.92,Math.abs(z)>10?z:z-.19);
     this.add(box);
-    return {tape:[0,5,7].indexOf(index),x:box.position.x,z:box.position.z,y:box.position.y+.32,lid,tag,stock,items:[] as Supply[]};
+    return {pried:false,tape:[0,5,7].indexOf(index),x:box.position.x,z:box.position.z,y:box.position.y+.32,lid,tag,stock,items:[] as Supply[]};
   });
   relocate(points:{x:number;z:number}[],height:(x:number,z:number)=>number){
     this.cases.forEach((c,i)=>{
@@ -45,10 +45,17 @@ export class FieldSites extends T.Group {
   reset(enabled:boolean,rng:()=>number){
     this.visible=enabled;
     for(const c of this.cases){
+      c.pried=!enabled;
       c.items=enabled?[c.stock,bonus[Math.floor(rng()*bonus.length)]]:[];
       c.lid.rotation.x=0;
       c.tag.visible=true;
     }
+  }
+  pry(c:FieldSites['cases'][number],pack:FieldPack){
+    if(c.items.length||c.pried||!pack.take('scrap'))return false;
+    c.pried=true;
+    c.lid.rotation.x=-2.35;
+    return true;
   }
   search(c:FieldSites['cases'][number],pack:FieldPack){
     const found:string[]=[];

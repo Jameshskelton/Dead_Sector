@@ -455,3 +455,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline:3px so
 #challenge-list span { grid-column:2; color:#c7c5b5; }
 #challenge-list strong { color:#f7ebd8; }
 #challenge-list input:checked + strong { color:#94eed5; }
+
+#incident:not(:empty) {
+  position:absolute; left:50%; top:12%; transform:translateX(-50%);
+  max-width:90vw; width:max-content; text-align:center; padding:6px 12px;
+  font:bold 13px/1.4 var(--font); color:#ffdda1; background:#100e0be8;
+  border-inline:2px solid currentColor; text-shadow:1px 1px #000;
+}

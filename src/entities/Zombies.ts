@@ -106,6 +106,7 @@ export class ZombieSystem {
   readonly fight: BossFight;
   dismemberment=true;
   perception=1;
+  hearingBoost=1;
   readonly grab=new Grab();
   readonly debris=new ImpactDebris();
   private zombies: Zombie[] = [];
@@ -333,7 +334,7 @@ export class ZombieSystem {
   noise(source:THREE.Vector3,sound:Sound,world:CollisionWorld){
     for(const z of this.zombies){
       if(!z.active||z.def.isBoss||z.state==='dying'||z.mind.sight)continue;
-      const strength=heard(z.pos,source,sound,world,this.perception);
+      const strength=heard(z.pos,source,sound,world,this.perception*this.hearingBoost);
       if(sound==='breach'&&z.state!=='dormant'&&z.mind.memory>0){
         // Peel nearby searchers toward an open breach without losing contact.
         const dx=source.x-z.pos.x,dz=source.z-z.pos.z;
