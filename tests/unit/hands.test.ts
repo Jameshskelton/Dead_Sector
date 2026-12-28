@@ -29,6 +29,18 @@ it('support hand is articulated and shotgun shell is preserved', () => {
   expect(rig.support!.userData.rest).toBeDefined();
 });
 
+it('hands are anchored to the grip and handguard meshes', () => {
+  const rig = buildWeaponModel('rifle');
+  const grip = rig.group.getObjectByName('grip') as THREE.Mesh;
+  const hand = rig.group.children.find(c => c.children.some(g => g.name === 'palm'))!;
+  expect(hand.position.toArray()).toEqual(grip.position.toArray());
+  expect(hand.rotation.x).toBe(grip.rotation.x);
+  const fore = rig.group.getObjectByName('handguard') as THREE.Mesh;
+  expect(rig.support!.position.x).toBeCloseTo(fore.position.x - 0.01);
+  expect(rig.support!.position.y).toBeCloseTo(fore.position.y - 0.05);
+  expect(rig.support!.position.z).toBeCloseTo(fore.position.z + 0.03);
+});
+
 it('knife uses the grip hand and no support hand', () => {
   const rig = buildWeaponModel('knife');
   expect(rig.support).toBeUndefined();
