@@ -17,6 +17,10 @@ it('grip hand has 4 three-segment fingers + 2-segment thumb, with spherical join
   expect(countByName(hand, 'palm')).toBe(1);
   expect(countByName(hand, 'thenar')).toBe(1);
   expect(countByName(hand, 'hypothenar')).toBe(1);
+  // Arm runs from wrist to off-frame: elbow + jacket sleeve (no floating cuff).
+  expect(countByName(hand, 'sleeve')).toBe(1);
+  expect(countByName(hand, 'elbow')).toBe(1);
+  expect(countByName(hand, 'sleeve-cuff')).toBe(1);
 });
 
 it('support hand is articulated and shotgun shell is preserved', () => {
@@ -26,6 +30,8 @@ it('support hand is articulated and shotgun shell is preserved', () => {
   expect(rig.shell!.visible).toBe(false);
   expect(countByName(rig.support!, 'joint')).toBe(9);
   expect(countByName(rig.support!, 'fingertip')).toBe(5);
+  expect(countByName(rig.support!, 'sleeve')).toBe(1);
+  expect(countByName(rig.support!, 'elbow')).toBe(1);
   expect(rig.support!.userData.rest).toBeDefined();
 });
 
