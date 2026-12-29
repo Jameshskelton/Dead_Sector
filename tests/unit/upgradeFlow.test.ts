@@ -2140,3 +2140,49 @@ it('switches actual Orbit ceiling instances and restores them on reset',()=>{
   game.start('endless',1842);
   expect(batch.instanceColor!.getX(index)).toBe(before);
 });
+
+it.each(['outpost','hospital','office'] as const)('provides a clear approach and matching interaction for every %s control',site=>{
+  const {game}=setupGame(site,false);
+  for(const seed of site==='outpost'?[3,42,317,1842,7529,9,6,46,18,234]:[1842]){
+    game.start(site==='office'?'endless':'operation',seed);
+    const world=game['collision'];
+    for(const def of game['terminalDefs']){
+      const yaw=def.yaw??0, dx=Math.sin(yaw),dz=Math.cos(yaw);
+      const x=def.x+dx*1.25,z=def.z+dz*1.25,y=hospitalFloor(x,z);
+      const standing=world.resolve(x,y,z,.32,1.7,x,z);
+      expect(standing,def.id).toEqual({x,z});
+      game.player.position.set(x,y,z);
+      game.player.yaw=yaw;
+      const label=def.kind==='camera'?'SWITCH SECURITY FEED':def.kind==='intercom'?'USE INTERCOM':def.label;
+      const action=game['getNearestInteraction']();
+      expect(action?.prompt,def.id).toContain(label);
+      if(def.kind==='shutter'){
+        action!.action();
+        expect(game['getNearestInteraction']()?.prompt,def.id).toContain('CLOSED');
+        continue;
+      }
+      const mount=world.raycast({x:def.x,y:y+1.25,z:def.z},{x:-dx,y:0,z:-dz},.35);
+      expect(mount.normal,def.id).toBeTruthy();
+      game.player.yaw+=Math.PI;
+      expect(game['getNearestInteraction']()?.prompt?.includes(label),def.id).not.toBe(true);
+      if(def.kind==='camera'){
+        expect(game['terminalMeshes'].has(def.id)).toBe(false);
+        game['monitors'].selectFeed(1);
+        action!.action();
+        expect(game['monitors']['feedIndex']).toBe(site==='office'?0:2);
+      }
+    }
+  }
+});
+
+it.each(['outpost','hospital','office'] as const)('fits the entire %s furniture footprint around other solids',site=>{
+  const {game}=setupGame(site);
+  const w=game['collision'];
+  const solids=[...w['statics'],...w['dynamics'].filter(a=>a.active)];
+  for(const p of game['physicalProps'].all){
+    const b=p.box;
+    const overlap=solids.find(a=>a!==b&&b.minX<a.maxX-.005&&b.maxX>a.minX+.005&&
+      b.minZ<a.maxZ-.005&&b.maxZ>a.minZ+.005&&b.maxY>a.minY+.005&&b.minY<a.maxY-.005);
+    expect(overlap,p.kind+' '+p.x+','+p.z).toBeUndefined();
+  }
+});

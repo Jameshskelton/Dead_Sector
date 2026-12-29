@@ -50,9 +50,9 @@ export function rollStations(random:()=>number){
 
 // Supply cases have persistent slot IDs in checkpoints. Rotate the seven
 // ordinary cases between wings, but keep each recording in its story room.
-export function rollCases(nav:NavigationGrid,stations:StationDef[],random:()=>number){
+export function rollCases(nav:NavigationGrid,stations:StationDef[],random:()=>number,access:readonly Point[]=[]){
   const spare=shuffle([armory,dorm,ward,bunker,lab,armory,bunker],random);
-  const protectedSpots=[...protectedPoints,...stations];
+  const protectedSpots=[...protectedPoints,...stations,...access];
   const positions:Point[]=[];
   for(let i=0;i<10;i++){
     const zone=i===0?dorm:i===5?ward:i===7?lab:spare.pop()!;

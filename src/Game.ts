@@ -722,44 +722,48 @@ export class Game {
       },
       onNavDirty: () => { this.propsNavDirty = true; },
     });
+    // Preserve plan order for checkpoint IDs. Keep the central lanes open.
     const plans: Array<{ kind: PropKind; x: number; z: number; yaw?: number }> = key === 'ward' ? [
-      { kind: 'wheelchair', x: -3.5, z: 25 }, { kind: 'wheelchair', x: 2, z: 25 },
-      { kind: 'trolley', x: -2, z: -23 }, { kind: 'trolley', x: 3.5, z: -23 },
-      { kind: 'exam_table', x: -2, z: 1 }, { kind: 'exam_table', x: 2, z: 1 },
-      { kind: 'filing_cabinet', x: -10, z: 25 }, { kind: 'metal_cabinet', x: 10, z: -33 },
-      { kind: 'trash_can', x: -10, z: 1 }, { kind: 'trash_can', x: 12, z: -23 },
-      { kind: 'equipment', x: -8, z: 37 }, { kind: 'lamp', x: 8, z: 37 },
-      { kind: 'chair', x: -6, z: 37 }, { kind: 'desk', x: 6, z: 37 },
+      // Admissions queue, surgical transfer bay and ward treatment rooms.
+      { kind: 'wheelchair', x: -7.4, z: 28.1, yaw: .12 }, { kind: 'wheelchair', x: -8.45, z: 28.1, yaw: -.18 },
+      { kind: 'trolley', x: 6.36, z: -21.35 }, { kind: 'trolley', x: 7.19, z: -21.35 },
+      { kind: 'exam_table', x: -9.3, z: 3.4 }, { kind: 'exam_table', x: 9.3, z: 3.4 },
+      { kind: 'filing_cabinet', x: 7.5, z: 39, yaw: Math.PI }, { kind: 'metal_cabinet', x: 9.4, z: -20.3, yaw: Math.PI },
+      { kind: 'trash_can', x: -10.3, z: 4 }, { kind: 'trash_can', x: 5.6, z: -20.2 },
+      { kind: 'equipment', x: 5.68, z: -20.94 }, { kind: 'lamp', x: 6.65, z: 38.9 },
+      { kind: 'chair', x: 5.65, z: 37.9, yaw: 3 }, { kind: 'desk', x: 5.5, z: 39, yaw: Math.PI },
     ] : key === 'office' ? [
-      { kind: 'chair', x: -8, z: 8 }, { kind: 'chair', x: 8, z: -8 },
-      { kind: 'desk', x: -4, z: 12 }, { kind: 'desk', x: 4, z: -12 },
-      { kind: 'filing_cabinet', x: -12, z: -12 }, { kind: 'metal_cabinet', x: 12, z: 12 },
-      { kind: 'bottle', x: -2, z: 0 }, { kind: 'bottle', x: 2, z: 4 },
-      { kind: 'lamp', x: 0, z: 8 }, { kind: 'equipment', x: 10, z: 4 },
-      { kind: 'trash_can', x: -10, z: 4 }, { kind: 'wheelchair', x: -6, z: -6 },
-      { kind: 'crate', x: -16, z: 0 },
+      // Two clerk stations, waiting area and abandoned deliveries by Records.
+      { kind: 'chair', x: -5.8, z: 7.45, yaw: -.22 }, { kind: 'chair', x: 5.8, z: -7.45, yaw: 2.86 },
+      { kind: 'desk', x: -5.8, z: 6.3 }, { kind: 'desk', x: 5.8, z: -6.3, yaw: Math.PI },
+      { kind: 'filing_cabinet', x: -4.25, z: 6.3 }, { kind: 'metal_cabinet', x: 4.25, z: -6.3, yaw: Math.PI },
+      { kind: 'bottle', x: -3.5, z: -3.46 }, { kind: 'bottle', x: -3.63, z: -3.23 },
+      { kind: 'lamp', x: -6.95, z: 6.35 }, { kind: 'equipment', x: 6.94, z: -6.35 },
+      { kind: 'trash_can', x: -4.1, z: 7.25 }, { kind: 'wheelchair', x: -6.54, z: -4, yaw: Math.PI },
+      { kind: 'crate', x: 22.7, z: 16.9 },
     ] : [
-      // Open floor only: barracks beds sit on z=-17/-25 rows and the
-      // z=-21 wall; props go in the gaps between beds, never inside walls.
-      { kind: 'chair', x: -8, z: -15 }, { kind: 'desk', x: -4, z: -15 },
-      { kind: 'chair', x: 0, z: -15 }, { kind: 'wheelchair', x: 4, z: -15 },
-      { kind: 'desk', x: 12, z: -15 }, { kind: 'hospital_bed', x: 8, z: -28 },
-      { kind: 'filing_cabinet', x: -12, z: -28 }, { kind: 'lamp', x: -4, z: -28 },
-      { kind: 'chair', x: 4, z: -28 }, { kind: 'metal_cabinet', x: 26, z: -6 },
-      { kind: 'exam_table', x: 18, z: 6 }, { kind: 'crate', x: -26, z: -2 },
-      { kind: 'crate', x: -30, z: -2 }, { kind: 'trash_can', x: -18, z: -2 },
-      { kind: 'crate', x: 2, z: 16 }, { kind: 'crate', x: -4, z: 18 },
-      { kind: 'trolley', x: 0, z: 24 }, { kind: 'desk', x: -36, z: 0 },
-      { kind: 'trolley', x: 30, z: -2 }, { kind: 'exam_table', x: 24, z: -2 },
-      { kind: 'bottle', x: 20, z: -2 }, { kind: 'trash_can', x: -4, z: 4 },
-      { kind: 'equipment', x: 3, z: -3 }, { kind: 'lamp', x: -4, z: -3 },
-      { kind: 'bottle', x: 5, z: 4 }, { kind: 'equipment', x: -8, z: -28 },
+      // Barracks duty desks flank the bunks. Medical equipment stays in the east wing.
+      { kind: 'chair', x: -10.9, z: -14.45, yaw: -.24 }, { kind: 'desk', x: -11, z: -13.35 },
+      { kind: 'chair', x: 10.86, z: -14.45, yaw: .19 }, { kind: 'wheelchair', x: 23.8, z: -17.6, yaw: -.2 },
+      { kind: 'desk', x: 11, z: -13.35 }, { kind: 'hospital_bed', x: 22.6, z: -17 },
+      { kind: 'filing_cabinet', x: -12, z: -28 }, { kind: 'lamp', x: -12.05, z: -13.45 },
+      { kind: 'chair', x: -35, z: -1.5, yaw: -.25 }, { kind: 'metal_cabinet', x: 18, z: -7 },
+      { kind: 'exam_table', x: 18, z: 5.8 }, { kind: 'crate', x: -25, z: -5.8 },
+      { kind: 'crate', x: -26.1, z: -5.8 }, { kind: 'trash_can', x: -36.45, z: -2.55 },
+      { kind: 'crate', x: -10.25, z: 15.85 }, { kind: 'crate', x: -9.25, z: 15.85 },
+      { kind: 'trolley', x: 19.1, z: 5.9 }, { kind: 'desk', x: -35.1, z: -2.55 },
+      { kind: 'trolley', x: 25.42, z: 3.12 }, { kind: 'exam_table', x: 25.42, z: 5.55 },
+      { kind: 'bottle', x: 19.8, z: 5.6 }, { kind: 'trash_can', x: 19.95, z: 6.35 },
+      { kind: 'equipment', x: -9.9, z: 16.75 }, { kind: 'lamp', x: -8.4, z: 15.9 },
+      { kind: 'bottle', x: 10, z: -13.6 }, { kind: 'equipment', x: 9.75, z: -13.45 },
     ];
     this.physicalProps.spawnPlan(plans.map(p => ({ ...p, x: p.x + ox })));
     // Environmental terminals: breakers, intercoms, cameras, extinguishers,
     // ventilation machinery and manual shutters.
-    this.terminalDefs = TERMINAL_PLANS[key].map(d => ({ ...d, x: d.x + ox }));
+    this.terminalDefs = TERMINAL_PLANS[key].map(d => d.kind==='camera'
+      ? {...d,...this.monitors.selector} : {...d,x:d.x+ox});
     for (const def of this.terminalDefs) {
+      if(def.kind==='camera')continue;
       const mesh = buildTerminalMesh(def, def.x);
       this.scene.add(mesh);
       this.terminalMeshes.set(def.id, mesh);
@@ -1111,7 +1115,11 @@ export class Game {
     for(const w of OUTPOST_13.walls)if(w.breach)this.nav.markSolid(aabbFromWall(w));
     for(const door of OUTPOST_13.doors)this.nav.markSolid(aabbFromDoor(door));
     if(this.session.pack){
-      const cases=rollCases(this.nav,this.stations,randomStream(this.runSeed^0x51a7));
+      // Keep supply prompts away from the operator standing at each control.
+      const access=this.terminalDefs.map(({x,z,yaw=0})=>({
+        x:x+1.25*Math.sin(yaw),z:z+1.25*Math.cos(yaw)
+      }));
+      const cases=rollCases(this.nav,this.stations,randomStream(this.runSeed^0x51a7),access);
       this.sites.relocate(cases,floorAt);
     }
     // Loose furniture spawns only after cases are rolled: a prop's collision
@@ -3107,9 +3115,9 @@ export class Game {
 
   private syncTerminal(def: TerminalDef){
     const state=this.terminals.state(def.id);
+    if(def.kind==='camera'){this.monitors.selectFeed(state.camIndex);return;}
     const mesh=this.terminalMeshes.get(def.id);
     if(!mesh)return;
-    if(def.kind==='camera')this.monitors.selectFeed(state.camIndex);
     if(def.kind==='breaker')this.officeFX?.setCircuit(def.id,state.on);
     if(def.kind==='extinguisher'){mesh.visible=!state.on;return;}
     const led=mesh.getObjectByName('led') as THREE.Mesh | undefined;
@@ -3146,7 +3154,7 @@ export class Game {
     const result = this.terminals.activate(def);
     if (!result) return;
     if(result.effect==='camera'){
-      const feed=this.monitors.selectFeed(state.camIndex);
+      const feed=this.monitors.nextFeed();
       state.camIndex=feed.index;
       result.caption=feed.label;
     }else this.syncTerminal(def);
@@ -3593,10 +3601,16 @@ export class Game {
         continue;
       }
       const d=Math.hypot(px-def.x,pz-def.z);
-      if(d>2.6)continue;
-      if(def.kind!=='shutter'&&!this.collision.clearSegment(px,this.player.position.y+1.25,pz,
-        def.x-px,floorAt(def.x,def.z)-this.player.position.y,def.z-pz))continue;
-      if(def.kind==='breaker')consider(d,`[F] ${def.label} · ${def.room} LIGHTS ${s.on?'ON':'OFF'}`,()=>this.activateTerminal(def));
+      if(d>2.1)continue;
+      // Only offer controls the player is looking toward. Shutters can
+      // be operated from either side, stopping the probe before the slats.
+      const yaw=def.yaw??0, dx=px-def.x, dz=pz-def.z;
+      if(def.kind!=='shutter'&&dx*Math.sin(yaw)+dz*Math.cos(yaw)<=0)continue;
+      if(dx*Math.sin(this.player.yaw)+dz*Math.cos(this.player.yaw)<.66*d)continue;
+      const probe=def.kind==='shutter'?Math.max(0,1-.2/Math.max(.2,d)):1;
+      if(!this.collision.clearSegment(px,this.player.position.y+1.25,pz,
+        -dx*probe,floorAt(def.x,def.z)-this.player.position.y,-dz*probe))continue;
+      if(def.kind==='breaker')consider(d,`[F] ${def.label} · LIGHTS ${s.on?'ON':'OFF'}`,()=>this.activateTerminal(def));
       else if(def.kind==='intercom')consider(d,'[F] USE INTERCOM',()=>this.activateTerminal(def));
       else if(def.kind==='camera')consider(d,'[F] SWITCH SECURITY FEED',()=>this.activateTerminal(def));
       else if(def.kind==='extinguisher')consider(d,'[F] TAKE FIRE EXTINGUISHER',()=>this.activateTerminal(def));

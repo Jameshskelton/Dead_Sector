@@ -8,7 +8,9 @@ export class OfficeEffects extends T.Group {
   // Switch existing fixture and light-pool instances without more GPU lights.
   private circuits=new Map<string,Array<{batch:T.InstancedMesh;index:number;color:number}>>();
   registerFixture(batch:T.InstancedMesh,index:number,x:number,z:number,color:number){
-    const id=z < -10 && Math.abs(x)<10 ? 'brk_boardroom' : x<0 ? 'brk_typing' : 'brk_accounts';
+    // The boardroom is the central south suite. The accounts and typing
+    // circuits share their respective rows with the adjoining offices.
+    const id=z>5 && Math.abs(x)<10 ? 'brk_boardroom' : z<0 ? 'brk_typing' : 'brk_accounts';
     const circuit=this.circuits.get(id)??[];
     circuit.push({batch,index,color});
     this.circuits.set(id,circuit);

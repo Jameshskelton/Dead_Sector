@@ -209,6 +209,12 @@ export class MonitorBank extends THREE.Group {
     add(this.led,-2.02,1.2,.2,.055,.055,.026);
     add(this.led,2.02,1.2,.2,.055,.055,.026);
 
+    // Raised feed selector on the leading edge, below the live CRT.
+    add(trim,0,1.014,-.63,.49,.055,.23);
+    add(panel,0,1.046,-.63,.43,.024,.17);
+    add(buttons,0,1.065,-.63,.19,.038,.107);
+    for(const x of [-.146,.146])add(bezel,x,1.064,-.63,.062,.034,.107);
+
     // CRT cases, deep bezels and top vents.
     for(const m of screenLayouts){
       add(trim,m.x,m.y,.22,m.cw+.16,m.ch+.16,.62);
@@ -312,6 +318,14 @@ export class MonitorBank extends THREE.Group {
       this.cameraRig.add(group);
     }
   }
+
+  get selector(){
+    const yaw=this.rotation.y+Math.PI;
+    // Interact just beyond the console collider, in front of the keypad.
+    return {x:this.position.x+.88*Math.sin(yaw),z:this.position.z+.88*Math.cos(yaw),yaw};
+  }
+
+  nextFeed(){return this.selectFeed(this.feedIndex+1);}
 
   selectFeed(index:number){
     this.feedIndex=index%this.feeds.length;
