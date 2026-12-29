@@ -47,8 +47,12 @@ export class CollisionWorld {
   }
 
   removeDynamic(id: string): void {
-    const idx = this.dynamics.findIndex((d) => d.id === id);
-    if (idx >= 0) this.dynamics.splice(idx, 1);
+    this.removeDynamics(new Set([id]));
+  }
+
+  removeDynamics(ids: ReadonlySet<string>): void {
+    this.dynamics = this.dynamics.filter(box=>!ids.has(box.id));
+    this.reindexDynamics();
   }
 
   dynamicCount(): number { return this.dynamics.length; }

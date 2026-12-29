@@ -313,6 +313,14 @@ export class MonitorBank extends THREE.Group {
     }
   }
 
+  selectFeed(index:number){
+    this.feedIndex=index%this.feeds.length;
+    this.switchClock=0;
+    this.feedClock=this.feedDuration();
+    this.drawOsd();
+    return {index:this.feedIndex,label:this.feeds[this.feedIndex].label};
+  }
+
   setQuality(preset:GraphicsPreset): void {
     const q=graphicsQuality(preset);
     this.liveRate=q.rate;

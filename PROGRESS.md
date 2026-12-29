@@ -1,6 +1,26 @@
 # PROGRESS
 
-## Current state — v5.6.1 “Improvised Survival” audit patch (implemented, verified)
+## V5.6.2 — Audit of the six commits from 5292852 through 2e00f65
+
+The initial 346 tests passed, but release packaging failed on a stale lockfile. The revised build passed 365 tests, type checking and production packaging. The new tests cover live input, checkpoint restoration, cooldowns, collision indexing, all 24 encounter lifecycles under both motion settings, terminal controls, map placement and 24 seeded deployments. Forced encounter tests check setup and cleanup. They do not measure how often players notice naturally triggered events.
+
+The most important gameplay fixes were the stalled anomaly timer, hospital coordinate offset, radio shortcut conflicts, stale acoustic paths, furniture leaking between runs, overlapping controls and doors bypassing progression. Orbit breakers now switch instanced fixtures and floor lighting. The portable extinguisher can reach fires away from its station. Camera controls select a real monitor feed.
+
+### Local performance sample
+
+Node CPU microbenchmark against 2e00f65 with one warm-up and seven measured batches of 1,000 ticks each. Simulation step 1/60 second. Medians rounded to tenths of a microsecond.
+
+| Work per tick | Before | After |
+| --- | ---: | ---: |
+| 60 repeated clear path queries and 16 simulated doors | 28.1 µs | 6.1 µs |
+| 16 stationary props, 70 nearby actors outside contact range and barricade list | 7.4 µs | 1.0 µs |
+| Mesh count for that scene, including debris | 73 | 17 |
+
+The synthetic acoustic probe uses a clear segment stub. These figures exclude full scene collision, active pushing, rendering and GPU frame times.
+
+### Remaining release check
+
+Chromium failed to start in the managed macOS environment before loading the game. Run `npm run test:release` after `npm run release`. Check the receiver pose and preset controls, glass impacts, hospital floor alignment, moving furniture, shutter clearance and the Orbit light banks in a real playthrough. Compare F3 frame times at the same seed, graphics quality, viewport and wave before publishing.
 
 ## V5.6.1 — Audit remediation (P1 fixes)
 

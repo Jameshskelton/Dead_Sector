@@ -1,3 +1,4 @@
+import { bakeHardware } from './PhysicalProps';
 import * as THREE from 'three';
 import { floorAt } from '../world/Elevation';
 
@@ -37,10 +38,10 @@ export const TERMINAL_PLANS: Record<'outpost' | 'office' | 'ward', TerminalDef[]
     { id: 'brk_lab', kind: 'breaker', x: 36, z: -4, label: 'LAB BREAKER', room: 'LABORATORY' },
     { id: 'brk_bunker', kind: 'breaker', x: -13, z: 24, label: 'BUNKER BREAKER', room: 'BUNKER' },
     { id: 'int_courtyard', kind: 'intercom', x: -9, z: 0, label: 'COURTYARD INTERCOM' },
-    { id: 'cam_console', kind: 'camera', x: 14, z: 2, label: 'SECURITY CONSOLE' },
-    { id: 'ext_gen', kind: 'extinguisher', x: -23, z: 14, label: 'FIRE EXTINGUISHER' },
+    { id: 'cam_console', kind: 'camera', x: 14, z: 1, label: 'SECURITY CONSOLE' },
+    { id: 'ext_gen', kind: 'extinguisher', x: -22, z: 13, label: 'FIRE EXTINGUISHER' },
     { id: 'mach_gen', kind: 'machinery', x: -24, z: 13, label: 'VENTILATION CONTROLS' },
-    { id: 'shutter_north', kind: 'shutter', x: -6.25, z: -12, label: 'NORTH SHUTTER', axis: 'x' },
+    { id: 'shutter_north', kind: 'shutter', x: -6.25, z: -13, label: 'NORTH SHUTTER', axis: 'x' },
   ],
   office: [
     { id: 'brk_typing', kind: 'breaker', x: -14, z: 8, label: 'TYPING POOL BREAKER', room: 'TYPING POOL' },
@@ -156,11 +157,28 @@ export function buildTerminalMesh(def: TerminalDef, worldX: number): THREE.Group
     housing.position.y = 2.3; g.add(housing);
     return g;
   }
+  // Freestanding, two-sided stations with a plinth and conduit to the floor.
+  function part(w:number,h:number,d:number,x:number,y:number,z:number,material:THREE.Material){
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+    mesh.position.set(x,y,z); g.add(mesh);
+  }
+  part(.48,.06,.33,0,.03,0,dark);
+  part(.15,1,.12,0,.51,0,steel);
+  part(.03,.93,.03,-.11,.5,0,dark);
+  const stripe=new THREE.MeshLambertMaterial({color:0xc19142});
+  part(.16,.06,.13,0,.8,0,stripe);
+  if(def.kind!=='extinguisher'){
+    for(let i=0;i<4;i++)part(.21,.012,.256,0,1.05+i*.036,0,steel);
+    part(.29,.13,.25,0,1.31,0,def.kind==='camera'?new THREE.MeshLambertMaterial({color:0x538477}):steel);
+    if(def.kind==='breaker')part(.065,.105,.29,0,1.31,0,stripe);
+    part(.47,.025,.135,0,1.54,0,stripe);
+  }
+  bakeHardware(g);
   const panel = new THREE.Mesh(new THREE.BoxGeometry(.5, .65, .12), steel);
   panel.position.y = 1.25; panel.name = 'panel'; panel.castShadow = true;
-  const led = new THREE.Mesh(new THREE.BoxGeometry(.08, .08, .03),
+  const led = new THREE.Mesh(new THREE.BoxGeometry(.057, .057, .27),
     new THREE.MeshBasicMaterial({ color: def.kind === 'extinguisher' ? 0xff4030 : 0xffb040 }));
-  led.position.set(.12, 1.42, -.08); led.name = 'led';
+  led.position.set(.12, 1.45, 0); led.name = 'led';
   const body = new THREE.Mesh(new THREE.BoxGeometry(.34, .55, .24), dark);
   body.position.y = 1.25;
   if (def.kind === 'extinguisher') {
@@ -169,6 +187,8 @@ export function buildTerminalMesh(def: TerminalDef, worldX: number): THREE.Group
     tank.position.y = 1.25; tank.name = 'panel';
     const hose = new THREE.Mesh(new THREE.CylinderGeometry(.015, .015, .4, 6), dark);
     hose.position.set(.14, 1.1, 0); hose.rotation.z = .5;
+    part(.14,.045,.07,0,1.56,0,dark);
+    part(.15,.135,.225,0,1.26,0,new THREE.MeshLambertMaterial({color:0xcac4a7}));
     g.add(tank, hose, led);
   } else {
     g.add(panel, body, led);

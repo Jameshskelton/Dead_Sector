@@ -1,3 +1,4 @@
+import { ANOMALIES } from '../../src/systems/Anomalies';
 import {exposedAt} from '../../src/world/MapData';
 import { Raycaster, Vector3 } from 'three';
 import {PowerUpManager,POWERUP_INFO} from '../../src/systems/PowerUps';
@@ -2018,4 +2019,124 @@ it('shows partially intact reinforcements on a fresh campaign and ignores them i
   game.startDaily();
   expect(b.hp).toBe(b.def.maxHp);
   expect(game.echoes.entries).toHaveLength(0);
+});
+
+it('advances the anomaly clock through the encounter and its cooldown',()=>{
+  const {game}=setupGame('outpost',false);
+  game.start('operation',1842);
+  game.wave=1;
+  game['updateAnomalies'](10);
+  expect(game['anomalyFx'].active).toBeTruthy();
+  game['updateAnomalies'](32);
+  expect(game['anomalyFx'].active).toBeFalsy();
+  expect(game['anomalies'].current).toBeFalsy();
+  game['updateAnomalies'](30);
+  const state=game['anomalies'].snapshot();
+  expect(state.elapsed).toBe(72);
+  expect(state.cd).toBe(80);
+});
+
+it('maps receiver controls in live play and stops battery drain when lowered',()=>{
+  const {game,tick}=setupGame();
+  const radio=game['portableRadio'];
+  const press=(key:string)=>{game.input.justPressed.add(key);tick();game.input.justPressed.clear();};
+  press('KeyL');
+  expect(game.weapons.radioRaised).toBe(true);
+  const first=radio.tuned;
+  press('BracketLeft');
+  expect(radio.presets).toContain(first);
+  press('Period');
+  expect(radio.tuned).not.toBe(first);
+  press('BracketRight');
+  expect(radio.tuned).toBe(first);
+  press('KeyV');
+  expect(radio.speaker).toBe(true);
+  press('KeyL');
+  const charge=radio.battery;
+  tick();
+  expect(radio.battery).toBe(charge);
+});
+
+it.each(['outpost','hospital','office'] as const)('resets %s furniture, links cameras and protects shutter occupants',site=>{
+  const {game}=setupGame(site);
+  const props=game['physicalProps'];
+  const bottle=props.all.find(p=>p.def.carryable)!;
+  props.pickUp(bottle,game.player.camera);
+  game['rollLayout']();
+  expect(props.carried).toBeNull();
+  expect(bottle.mesh.parent).toBeNull();
+  const camera=game['terminalDefs'].find(d=>d.kind==='camera')!;
+  game['activateTerminal'](camera);
+  expect(game['monitors']['feedIndex']).toBe(1);
+  const gate=game['terminalDefs'].find(d=>d.kind==='shutter')!;
+  game.player.position.set(gate.x,hospitalFloor(gate.x,gate.z),gate.z);
+  game['activateTerminal'](gate);
+  expect(game['shutterBoxes'].get(gate.id)?.active).toBe(false);
+});
+
+it.each(['outpost','hospital','office'] as const)('keeps %s furniture and terminals outside solid geometry',site=>{
+  const {game}=setupGame(site);
+  const w=game['collision'];
+  for(const p of game['physicalProps'].all){
+    expect(w.raycast({x:p.x,y:p.y+.25,z:p.z},{x:1,y:0,z:0},.04,p.id).normal,p.id).toBeNull();
+  }
+  for(const p of game['terminalDefs']){
+    expect(w.raycast({x:p.x,y:hospitalFloor(p.x,p.z)+1.2,z:p.z},{x:1,y:0,z:0},.04).normal,p.id).toBeNull();
+  }
+});
+
+it.each(['outpost','hospital','office'] as const)('can stage and retire every %s encounter with either motion setting',site=>{
+  const {game}=setupGame(site);
+  const fx=game['anomalyFx'], host=game['anomalyHost']();
+  for(const def of ANOMALIES.filter(a=>a.location===site)){
+    for(const reduced of [false,true]){
+      host.reducedMotion=host.reducedFlashes=()=>reduced;
+      fx.start(def,host);
+      for(let i=0;i<240&&fx.active;i++)fx.update(.25,host);
+      expect(fx.active,def.id).toBeUndefined();
+    }
+  }
+});
+
+it('keeps the physical layout stable across repeated deployments',()=>{
+  const {game}=setupGame('outpost',false);
+  for(let seed=1;seed<=24;seed++){
+    game.start('operation',seed);
+    const props=game['physicalProps'].all;
+    const collision=game['collision'];
+    expect(collision['dynamics'].filter(b=>b.id.startsWith('prop:')).length).toBe(props.length);
+    for(const p of props)
+      expect(collision.raycast({x:p.x,y:p.y+.25,z:p.z},{x:1,y:0,z:0},.04,p.id).normal,seed+' '+p.id).toBeNull();
+  }
+});
+
+it('resumes radio, breaker, lock and furniture state from the same checkpoint',()=>{
+  const {game}=setupGame('outpost',false);
+  game.start('operation',1842);
+  game.wave=3;
+  const radio=game['portableRadio'];
+  radio.battery=37;radio.tuned=121.1;radio.speaker=true;
+  const breaker=game['terminalDefs'].find(d=>d.kind==='breaker')!;
+  game['activateTerminal'](breaker);
+  game['doorHardware'].set('annex_door',14);
+  const prop=game['physicalProps'].all[0];
+  game['physicalProps'].damage(prop.id,8);
+  game['saveCheckpoint']();
+  expect(game.continueCampaign()).toBe(true);
+  expect(radio).toMatchObject({battery:37,tuned:121.1,speaker:true,raised:false});
+  expect(game['terminals'].state(breaker.id).on).toBe(false);
+  expect(game['doorHardware'].get('annex_door')).toBe(14);
+  expect(game['physicalProps'].all[0].hp).toBe(prop.hp);
+});
+
+it('switches actual Orbit ceiling instances and restores them on reset',()=>{
+  const {game}=setupGame('office');
+  const breaker=game['terminalDefs'].find(d=>d.kind==='breaker')!;
+  const circuit=game['officeFX']!['circuits'].get(breaker.id)!;
+  const {batch,index}=circuit[0];
+  const before=batch.instanceColor!.getX(index);
+  game['activateTerminal'](breaker);
+  expect(batch.instanceColor!.getX(index)).toBeLessThan(before);
+  game.start('endless',1842);
+  expect(batch.instanceColor!.getX(index)).toBe(before);
 });

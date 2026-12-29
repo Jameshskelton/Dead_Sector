@@ -1,4 +1,4 @@
-# Dead Sector v5.6.1 — Improvised Survival (audit patch)
+# Dead Sector v5.6.2 — Improvised Survival
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
@@ -59,18 +59,26 @@ Stay near a recording case to tune in. During waves, darkness and nearby infecte
 
 Each cut removes 22 exposure, stops that relay from emitting and adds 50 pending mission XP. Search the case separately for its original recording. Cut all three and extract for a location-specific addition to the epilogue. Existing ending requirements still apply. Earlier checkpoints start with zero exposure.
 
+### V5.6.2 — Campaign and interaction fixes
+
+- The anomaly clock keeps running after an encounter. Saint Mercy sightings use the correct floor and room. The same anomaly can only appear once per deployment.
+- Take an extinguisher from a station, then press **F** near a route fire. A successful use returns the extinguisher to its station. Switch cameras at a security terminal to change the monitor bank. Running ventilation masks nearby sounds for infected within ten metres.
+- Orbit breakers switch banks of fluorescent panels and their floor lighting. Hospital breakers respect grid power and broken fixtures. Shutters refuse to close on occupants.
+- New runs reset loose furniture and receiver charge. Checkpoints retain furniture damage, paid lock damage, radio tuning, battery charge and terminal settings. Guns can force paid locks. Generator gates and inside latches still require their normal unlock conditions.
+- Detailed furniture includes spoked wheels, bed rails, drawer pulls, labels and caster assemblies. Shared geometry keeps the opaque parts of each movable object in a single mesh.
+
 ### V5.4 — The Anomaly System
 
 The facility does things you cannot explain, and mostly when the waves are quiet. A dedicated Anomaly Director — seeded independently from the wave streams, integrated with Signal Exposure and the Dread Director — occasionally stages one of **24 handcrafted encounters** across the three maps: a helicopter that never lands, faces in barracks windows, a body that drags itself away, a hospital bed that fills when unobserved, a disconnected monitor that traces your pulse, typewriters typing in unison, a telephone that can be answered with **F**.
 
-- **Rarity tiers** — Uncommon, Rare, Extremely rare, and Unique persistent encounters gated by Signal Exposure (40%+ for uniques). A complete campaign sees roughly 4–8 significant anomalies; a per-run cap, global cooldown, per-encounter cooldowns and deprioritisation of recent sightings keep them strange rather than routine.
+- **Rarity tiers** — Uncommon, Rare, Extremely rare, and Unique persistent encounters gated by Signal Exposure (40%+ for uniques). A campaign can stage up to eight encounters with at least 70 seconds between starts. Orbit uses atmospheric encounters between waves without a Signal Exposure requirement.
 - **Never lethal, never blocking** — anomalies require a quiet moment, a healthy player, and line-of-sight or concealment conditions per encounter. They never interrupt objectives, extraction, bosses, or Daily Challenge balance (daily runs only draw from the Uncommon/Rare tiers on the seeded stream; Orbit Systems gets atmospheric-only encounters between waves).
 - **Discovery archive** — press **K**, then **Discovery archive**, to read what you have documented across all runs: location, date, Signal Exposure at first sighting, a survivor's observation and the evidence. Undiscovered encounters stay mysterious — no names or notifications appear during gameplay. Unique encounters are recorded once, permanently.
 - **Accessibility** — reduced motion substitutes stillness for movement (the helicopter holds, the wheelchair waits, the patient appears), reduced flashes steady the lights, and no anomaly uses rapid flashing.
 
 ### V5.5 — The Sound of the Sector
 
-Sound is now simulated, not just played. A cached acoustic path system — room zones with absorption, noise floors, and indoor/outdoor behaviour, plus door and floor transmission — drives **both** what you hear and what the infected hear. A shotgun in a closed office reaches fewer distant ears than the same shot in the courtyard; open doors expose machinery; reinforced doors muffle; broken glass opens the path again. Paths are cached per cell pair, budgeted per frame, and invalidated when a door state changes.
+Sound is now simulated, not just played. A cached acoustic path system — room zones with absorption, noise floors, and indoor/outdoor behaviour, plus door and floor transmission — drives **both** what you hear and what the infected hear. A shotgun in a closed office reaches fewer distant ears than the same shot in the courtyard; open doors expose machinery; reinforced doors muffle; broken glass opens the path again. Paths refresh after half a second or when geometry changes. Each simulation tick allows up to eight new paths.
 
 - **Portable radio** — press **L** (remappable) to raise a PS2-era receiver with an analog dial, signal and battery LEDs, a speaker grille, and a telescopic antenna. Tune with **,** and **.** , adjust volume with **-** and **=** , switch earpiece/external speaker with **V**, and power it with **O**. The external speaker is a real sound source: infected hear it. Battery drains with use.
 - **Frequency network** — 14 stations: military command, evacuation, hospital, maintenance, security, civilian broadcasts, a numbers station, research, weather, survivor distress, anomalous transmissions, the Orbit Systems PA, and two exposure-gated frequencies. Signal depends on power, location, battery and anomaly interference. At high Signal Exposure, transmissions distort, dead survivors answer, and previous deaths surface as coordinates.
@@ -81,10 +89,10 @@ Sound is now simulated, not just played. A cached acoustic path system — room 
 
 The sector is physical. Chairs, desks, crates, beds, cabinets and lamps push, pull, topple, carry, throw and break — with weight, friction, durability, material-specific noise, and bounded debris. Pushed furniture is a real obstruction: infected attack it like a barricade, and it can never seal a route forever, because it wears down.
 
-- **Physical objects** — push and drag furniture by walking into it, pick up small items, drop or throw them (glass shatters, plastic bounces, metal clangs — and the infected hear the impact through the acoustic system), shoot hardware off locked doors until they force open.
+- **Physical objects** — push and drag furniture by walking into it, pick up small items, drop or throw them (glass shatters, plastic bounces, metal clangs — and the infected hear the impact through the acoustic system), shoot hardware off paid doors until they force open.
 - **Improvised barricades** — light props cost movement through them, heavy ones block navigation, toppled props obstruct. Pushed props feed the shared navigation grid, so the infected route around — or break through — your fortifications.
 - **Functional environments** — breakers switch room lighting, intercoms broadcast to the floor, security cameras cycle feeds, extinguishers put out route fires, ventilation machinery runs, and manual shutters seal passages. Exposed wiring, leaking pipes and gas leaks warn nearby.
-- **Persistence** — prop positions, damage, destruction and terminal states survive checkpoints and restarts; a death records up to three pieces of environmental evidence for the Echo System.
+- **Persistence** — prop positions, damage, destruction and terminal states survive checkpoint reloads; a death records up to three pieces of environmental evidence for the Echo System.
 - **Performance** — sleeping props, distance gating, a 24-body active cap, instanced debris and throttled navigation refresh keep the world responsive at full zombie counts.
 
 ## V5.0.0 — Release foundation
@@ -105,7 +113,7 @@ npx playwright install chromium
 npm run test:release
 ```
 
-The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.6.1.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
+The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.6.2.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
 
 Before publishing, check all three locations, sound after the first click, Z aiming, checkpoint resume and a Daily retry. Compare F3 frame times with the same seed and graphics preset. Extract the ZIP at the root of a static site or subdirectory and serve it over HTTP or HTTPS. Keep index.html alongside assets, art and audio.
 
@@ -532,6 +540,12 @@ Reach the hospital through the north lab exit. Both the garage and southeast dep
 | T | Toggle flashlight |
 | M | Hold for field map (live play continues) |
 | F | Interact, buy, search or repair. Hold after searching to pry salvage. |
+| F near furniture | Hold to drag, or tap to pick up and drop. Left click throws eligible items. |
+| L | Raise or lower the receiver. Lower it before reloading or aiming down sights. |
+| Comma / period | Tune down or up. Hold to scan faster. |
+| [ / ] | Save a preset / cycle saved frequencies |
+| V / O with receiver raised | Toggle speaker / switch power |
+| Minus / equals with receiver raised | Lower / raise receiver volume |
 | H | Inspect weapon |
 | J | Weapon workbench and mastery |
 | K | Campaign dossier and archive · 7 for Lost transmissions |

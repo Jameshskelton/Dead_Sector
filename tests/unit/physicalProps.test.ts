@@ -241,3 +241,49 @@ describe('Terminals', () => {
     }
   });
 });
+
+it('selects the facing prop and rejects pickups through walls',()=>{
+  const {props}=harness();
+  props.spawn('crate',0,.45);
+  const bottle=props.spawn('bottle',0,-1);
+  expect(props.nearest(0,0,0)?.prop).toBe(bottle);
+  props.spawn('lamp',2.8,0);
+  expect(props.nearest(1,0,-Math.PI/2)).toBeNull();
+});
+
+it('keeps flying objects out of their own collision and restores pooled furniture',()=>{
+  const {props,idle}=harness();
+  props.spawnPlan([{kind:'bottle',x:0,z:-1},{kind:'wheelchair',x:-2,z:-1}]);
+  const camera=new THREE.PerspectiveCamera();
+  camera.position.y=1.6;
+  const chair=props.all[1].mesh.children[0] as THREE.Mesh;
+  expect(props.all[1].mesh.children).toHaveLength(1);
+  const p=props.all[0];
+  props.pickUp(p,camera);
+  props.throwProp(camera);
+  for(let i=0;i<10;i++)props.update(1/60,idle());
+  expect(p.box.active).toBe(false);
+  expect(p.z).toBeLessThan(-2);
+  props.reset();
+  expect((props.all[1].mesh.children[0] as THREE.Mesh).geometry).toBe(chair.geometry);
+});
+
+it('keeps shutter collisions indexed after filtering furniture on reset',()=>{
+  const {props,world}=harness();
+  props.spawnPlan([{kind:'chair',x:-8,z:-8}]);
+  world.addDynamic({id:'shutter',active:true,minX:-.5,maxX:.5,minZ:-1,maxZ:1,minY:0,maxY:2});
+  props.reset(()=>false);
+  expect(world.clearSegment(-1,1,0,2,0,0)).toBe(false);
+  expect(world.clearSegment(-9,1,-8,2,0,0)).toBe(true);
+});
+
+it('retains carried items when there is no space before a wall',()=>{
+  const {props,world}=harness();
+  const camera=new THREE.PerspectiveCamera();
+  camera.position.set(1.85,1.6,0);
+  camera.lookAt(3,1.6,0);
+  const p=props.spawn('crate',1,0)!;
+  props.pickUp(p,camera);
+  expect(props.drop(camera,world)).toBe(false);
+  expect(props.carried).toBe(p);
+});

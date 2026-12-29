@@ -1,3 +1,4 @@
+import {mercyX} from '../world/Elevation';
 // The Anomaly System (V5.4.0): a modular, seeded director for handcrafted
 // environmental encounters. Pure logic only — rendering and audio live in
 // AnomalyEffects; Game.ts only feeds context and records discoveries.
@@ -45,7 +46,7 @@ const d = (
   chapterMin: number, cooldown: number, duration: number, weight: number,
   conflict: string, anchor: { x: number; z: number },
   observation: string, evidence: string, extra: Partial<AnomalyDef> = {},
-): AnomalyDef => ({ id, location, tier, name, chapterMin, cooldown, duration, weight, conflict, anchor, observation, evidence, ...extra });
+): AnomalyDef => ({ id, location, tier, name, chapterMin, cooldown, duration, weight, conflict, anchor:location==='hospital'?{x:anchor.x+mercyX,z:anchor.z}:anchor, observation, evidence, ...extra });
 
 export const ANOMALIES: AnomalyDef[] = [
   // --- Outpost 13 ---------------------------------------------------------
@@ -159,12 +160,13 @@ export interface AnomalyContext {
 export function isEligible(def: AnomalyDef, ctx: AnomalyContext, now: number, lastFired: Map<string, number>, firedThisRun: Set<string>, archived: Set<string>, visible?: boolean): boolean {
   const inView = visible ?? ctx.inView;
   if (def.location !== ctx.location) return false;
+  if (firedThisRun.has(def.id)) return false;
   if (def.chapterMin > ctx.chapter) return false;
   if (def.tier === 'unique' && (firedThisRun.has(def.id) || archived.has(def.id))) return false;
   if (ctx.daily && def.tier !== 'uncommon' && def.tier !== 'rare') return false;
   if (ctx.daily && def.tier === 'rare' && ctx.wave < 6) return false;
   if (ctx.location === 'office' && !def.atmospheric) return false;
-  if (!ctx.campaign && def.tier === 'unique') return false;
+  if (!ctx.campaign && ctx.location!=='office' && def.tier === 'unique') return false;
   if (ctx.safeRoom) return false;
   if (ctx.health < 30) return false;
   if (ctx.waveActive && ctx.stress >= 0.35) return false;
@@ -173,13 +175,13 @@ export function isEligible(def: AnomalyDef, ctx: AnomalyContext, now: number, la
   if (def.needsDark && !ctx.dark) return false;
   if (def.needsVisible && !inView) return false;
   if (def.needsHidden && inView) return false;
-  if (ctx.exposure < TIER_EXPOSURE[def.tier]) return false;
+  if (ctx.campaign && ctx.exposure < TIER_EXPOSURE[def.tier]) return false;
   if ((lastFired.get(def.id) ?? -Infinity) + def.cooldown > now) return false;
   return true;
 }
 
 export function eligibleAnomalies(defs: AnomalyDef[], ctx: AnomalyContext, now: number, lastFired: Map<string, number>, firedThisRun: Set<string>, archived: Set<string>, visibleFor?: (def: AnomalyDef) => boolean): AnomalyDef[] {
-  return defs.filter(def => isEligible(def, ctx, now, lastFired, firedThisRun, archived, visibleFor?.(def)));
+  return defs.filter(def => def.location===ctx.location && isEligible(def, ctx, now, lastFired, firedThisRun, archived, visibleFor?.(def)));
 }
 
 /** Weighted pick; recently seen encounters are strongly deprioritised. */
@@ -256,10 +258,10 @@ export class AnomalyDirector {
    * Attempt to trigger one encounter. Returns the definition or undefined.
    * The caller must pass the context for the candidate anchor's visibility.
    */
-  tryTrigger(ctx: AnomalyContext, visibleFor?: (def: AnomalyDef) => boolean): AnomalyDef | undefined {
+  tryTrigger(ctx: AnomalyContext, visibleFor?: (def: AnomalyDef) => boolean, nearby?: (def:AnomalyDef)=>boolean): AnomalyDef | undefined {
     if (this.active || this.elapsed < this.globalCooldownUntil) return undefined;
     if (this.fired.size >= this.runLimit) return undefined;
-    const candidates = eligibleAnomalies(ANOMALIES, ctx, this.elapsed, this.lastFired, this.fired, this.seenArchive, visibleFor);
+    const candidates = eligibleAnomalies(ANOMALIES, ctx, this.elapsed, this.lastFired, this.fired, this.seenArchive, visibleFor).filter(def=>!nearby||nearby(def));
     const def = pickAnomaly(candidates, this.draw, this.recent);
     if (!def) return undefined;
     this.active = def;

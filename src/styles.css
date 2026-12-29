@@ -419,6 +419,7 @@ body:not(.large-reticle) #crosshair.aimed { opacity: 0; }
 }
 #sound-caption:empty { display:none; }
 #hud-radio {
+  white-space:pre-line; max-width:min(46vw,470px); box-shadow:inset 0 0 16px #202f2144;
   position:absolute; right:18px; top:24%;
   background:#0a0b0bed; color:#cfe3b0; border:1px solid #5c665c; border-left:3px solid #9de4ce;
   font:bold 13px monospace; letter-spacing:.08em; padding:7px 12px; text-align:right;

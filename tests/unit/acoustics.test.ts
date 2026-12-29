@@ -102,3 +102,19 @@ describe('shared hearing', () => {
     expect(zoneNoiseFloor(0, 0, true)).toBeGreaterThan(0.3);
   });
 });
+
+it('expires cached paths on simulation time and samples portals once per tick',()=>{
+  let open=true, polls=0;
+  const sound=new AcousticSystem(()=>open,()=>{polls++;return [];});
+  const route=()=>sound.path(P(0,1,0),P(5,1,0)).kind;
+  sound.update(.01);
+  expect(route()).toBe('clear');
+  open=false;
+  for(let i=0;i<50;i++)expect(route()).toBe('clear');
+  expect(polls).toBe(1);
+  sound.update(.51);
+  expect(route()).toBe('wall');
+  open=true;
+  sound.invalidate();
+  expect(route()).toBe('clear');
+});

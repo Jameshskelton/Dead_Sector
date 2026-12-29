@@ -28,24 +28,42 @@ const steelMat = new T.MeshLambertMaterial({ color: 0x5a605f });
 const coneMat = new T.MeshBasicMaterial({ color: 0xfff2c8, transparent: true, opacity: 0.13, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
 const smokeMat = new T.MeshBasicMaterial({ color: 0xcccccc, transparent: true, opacity: 0.25, depthWrite: false });
 
-function canvasMaterial(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void): T.MeshBasicMaterial {
-  if (typeof document === 'undefined') return new T.MeshBasicMaterial({ color: 0x333a3a });
-  const canvas = document.createElement('canvas');
-  canvas.width = w; canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (ctx) draw(ctx);
-  const tex = new T.CanvasTexture(canvas);
-  tex.colorSpace = T.SRGBColorSpace;
-  return new T.MeshBasicMaterial({ map: tex });
+// Repaint the same texture, including the live ECG, without allocating GPU
+// resources for each pulse. Each display owns one canvas and material.
+function repaint(material:T.MeshBasicMaterial,w:number,h:number,draw:(c:CanvasRenderingContext2D)=>void){
+  if(typeof document==='undefined')return;
+  if(!material.map){
+    const canvas=document.createElement('canvas');
+    canvas.width=w;canvas.height=h;
+    material.map=new T.CanvasTexture(canvas);
+    material.map.colorSpace=T.SRGBColorSpace;
+    material.color.setHex(0xffffff);
+    material.needsUpdate=true;
+  }
+  const canvas=material.map.image as HTMLCanvasElement;
+  const ctx=canvas.getContext('2d');
+  if(ctx){
+    ctx.save();
+    ctx.scale(canvas.width/w,canvas.height/h);
+    draw(ctx);
+    ctx.restore();
+  }
+  material.map.needsUpdate=true;
 }
 
-function silhouette(): T.Group {
-  const g = new T.Group();
-  const body = new T.Mesh(new T.CapsuleGeometry(0.16, 0.9, 3, 8), silhouetteMat);
-  body.position.y = 0.95;
-  const head = new T.Mesh(new T.SphereGeometry(0.13, 10, 8), silhouetteMat);
-  head.position.y = 1.68;
-  g.add(body, head);
+function silhouette():T.Group {
+  const g=new T.Group();
+  const limb=(x:number,y:number,w:number,h:number,angle=0)=>{
+    const mesh=new T.Mesh(new T.SphereGeometry(1,8,6),silhouetteMat);
+    mesh.position.set(x,y,0);mesh.scale.set(w,h,w*.88);mesh.rotation.z=angle;g.add(mesh);
+  };
+  limb(0,1.12,.22,.43,.08);
+  limb(0,1.42,.29,.11,.08);
+  limb(.045,1.59,.112,.18,-.23);
+  for(const side of [-1,1]){
+    limb(side*.26,1.09,.073,.41,.08*side);
+    limb(side*.11,.45,.094,.47,.042*side);
+  }
   return g;
 }
 
@@ -72,6 +90,13 @@ function wheelchairProp(): T.Group {
   for (const s of [-1, 1]) {
     const wheel = new T.Mesh(new T.TorusGeometry(0.3, 0.035, 6, 14), steelMat);
     wheel.position.set(s * 0.3, 0.3, 0);
+    wheel.rotation.y=Math.PI/2;
+    const hub=new T.Mesh(new T.CylinderGeometry(.045,.045,.09,8),steelMat);
+    hub.rotation.z=Math.PI/2;hub.position.copy(wheel.position);g.add(hub);
+    for(let i=0;i<5;i++){
+      const spoke=new T.Mesh(new T.BoxGeometry(.012,.57,.012),steelMat);
+      spoke.rotation.x=i*Math.PI/5;spoke.position.copy(wheel.position);g.add(spoke);
+    }
     g.add(wheel);
   }
   const foot = new T.Mesh(new T.BoxGeometry(0.5, 0.04, 0.22), dark);
@@ -86,6 +111,8 @@ export class AnomalyEffects extends T.Group {
   private def: AnomalyDef | undefined;
   private t = 0;
   private fired = new Set<number>();
+  private shaking?:T.Object3D;
+  private rotor=new T.Group();
   private answered = false;
   private cueTimer = 0;
   private traceTimer = 0;
@@ -126,7 +153,24 @@ export class AnomalyEffects extends T.Group {
     tail.position.set(0, 0.3, 3.6);
     const rotor = new T.Mesh(new T.BoxGeometry(9, 0.06, 0.28), dark);
     rotor.position.y = 1.35;
-    this.heli.add(fus, tail, rotor);
+    const cross=rotor.clone();cross.rotation.y=Math.PI/2;
+    this.rotor.add(rotor,cross);
+    this.heli.add(fus,tail,this.rotor);
+    const canopy=new T.Mesh(new T.SphereGeometry(.92,10,7),new T.MeshLambertMaterial({color:0x263740,emissive:0x0b161b}));
+    canopy.position.set(0,.15,-1.56);
+    const fin=new T.Mesh(new T.BoxGeometry(.18,1.65,.68),dark);
+    fin.position.set(0,.91,5.12);fin.rotation.x=.31;
+    this.heli.add(canopy,fin);
+    for(const side of [-1,1]){
+      const skid=new T.Mesh(new T.BoxGeometry(.12,.12,3.9),steelMat);
+      skid.position.set(side*.98,-1.38,0);this.heli.add(skid);
+      for(const z of [-1,1]){
+        const brace=new T.Mesh(new T.BoxGeometry(.1,.88,.11),steelMat);
+        brace.rotation.z=side*.38;brace.position.set(side*.83,-1,z);this.heli.add(brace);
+      }
+      const marker=new T.Mesh(new T.SphereGeometry(.085,6,4),new T.MeshBasicMaterial({color:side<0?0xdc4c36:0x6ba989}));
+      marker.position.set(side*1.1,.12,0);this.heli.add(marker);
+    }
     this.heli.add(this.heliLight);
     this.heliLight.position.set(0, -0.8, -1.2);
     this.heliLight.target.position.set(0, -12, -1.2);
@@ -187,7 +231,7 @@ export class AnomalyEffects extends T.Group {
   }
 
   private y(x: number, z: number): number {
-    return x > 0 && x < 90 && z > -45 && z < 45 ? floorAt(x, z) : 0;
+    return floorAt(x,z);
   }
 
   private at(prop: T.Object3D, x: number, z: number, yOff = 0, facePlayer = false, host?: AnomalyHost): void {
@@ -203,6 +247,9 @@ export class AnomalyEffects extends T.Group {
 
   start(def: AnomalyDef, host: AnomalyHost): void {
     this.hideAll();
+    for(const body of [...this.corpses,...this.silhouettes]){
+      body.rotation.set(0,0,0);body.scale.setScalar(1);
+    }
     this.def = def;
     this.t = 0;
     this.fired.clear();
@@ -212,8 +259,8 @@ export class AnomalyEffects extends T.Group {
     const a = def.anchor;
     switch (def.id) {
       case 'helicopter': {
-        this.heli.position.set(a.x - 46, 16, a.z + 6);
-        this.heli.rotation.y = Math.PI / 2;
+        this.heli.position.set(a.x - (host.reducedMotion()?10:46), 16, a.z + 6);
+        this.heli.rotation.y = -Math.PI / 2;
         this.heli.visible = true;
         if (!host.reducedFlashes()) this.heliLight.intensity = 55;
         host.play('thunder', new T.Vector3(a.x, 14, a.z), { volume: 0.4, ambient: true });
@@ -225,7 +272,7 @@ export class AnomalyEffects extends T.Group {
           this.at(this.silhouettes[i], x, z, 0.34, false, host);
           this.silhouettes[i].visible = true;
         }
-        host.play('footstep', new T.Vector3(a.x, 1.6, a.z), { volume: 0.5, ambient: true });
+        host.play('footstep', new T.Vector3(a.x, floorAt(a.x,a.z)+1.6, a.z), { volume: 0.5, ambient: true });
         break;
       case 'second-patrol':
         this.pack.visible = false;
@@ -236,10 +283,11 @@ export class AnomalyEffects extends T.Group {
       case 'wrong-time': {
         const death = host.stats().lastDeathAt;
         const mins = Math.floor(death / 60) % 60, hrs = Math.floor(death / 3600) % 24;
-        this.clockFace.material = canvasMaterial(256, 256, c => {
+        repaint(this.clockFace.material, 256, 256, c => {
           c.fillStyle = '#e6e0cc'; c.beginPath(); c.arc(128, 128, 124, 0, Math.PI * 2); c.fill();
           c.strokeStyle = '#14161a'; c.lineWidth = 8; c.beginPath(); c.arc(128, 128, 118, 0, Math.PI * 2); c.stroke();
           for (let j = 0; j < 12; j++) {
+            c.fillStyle='#14161a';
             const ang = j * Math.PI / 6;
             c.fillRect(128 + Math.sin(ang) * 100 - 4, 128 - Math.cos(ang) * 100 - 4, 8, 16);
           }
@@ -264,11 +312,11 @@ export class AnomalyEffects extends T.Group {
         }
         break;
       case 'return-signal':
-        host.play('radio', new T.Vector3(a.x, 1.6, a.z), { volume: 0.9 });
+        host.play('radio', new T.Vector3(a.x, floorAt(a.x,a.z)+1.6, a.z), { volume: 0.9 });
         host.caption(`DISPATCH: ${host.stats().wave} waves. ${host.stats().kills} kills. Still transmitting.`, 2);
         break;
       case 'missing-body':
-        this.at(this.corpses[0], a.x, a.z, 0, false, host);
+        this.at(this.corpses[0], a.x, a.z, .19, false, host);
         this.corpses[0].rotation.x = -Math.PI / 2;
         this.corpses[0].visible = true;
         break;
@@ -281,7 +329,7 @@ export class AnomalyEffects extends T.Group {
         break;
       }
       case 'wrong-floor':
-        this.liftSign.material = canvasMaterial(512, 160, c => {
+        repaint(this.liftSign.material, 512, 160, c => {
           c.fillStyle = '#111418'; c.fillRect(0, 0, 512, 160);
           c.fillStyle = '#ffb347'; c.font = 'bold 72px monospace'; c.fillText('04 · ???', 60, 110);
         });
@@ -293,16 +341,16 @@ export class AnomalyEffects extends T.Group {
         this.at(this.silhouettes[0], a.x, a.z, 0.55, true, host);
         this.silhouettes[0].scale.setScalar(0.8);
         this.silhouettes[0].visible = false; // appears only when unobserved
-        host.play('heartbeat', new T.Vector3(a.x, 1.2, a.z), { volume: 0.5, ambient: true });
+        host.play('heartbeat', new T.Vector3(a.x, floorAt(a.x,a.z)+1.2, a.z), { volume: 0.5, ambient: true });
         break;
       }
       case 'heart-monitor':
-        this.monitorScreen.material = canvasMaterial(128, 96, c => { c.fillStyle = '#061a12'; c.fillRect(0, 0, 128, 96); });
+        repaint(this.monitorScreen.material, 128, 96, c => { c.fillStyle = '#061a12'; c.fillRect(0, 0, 128, 96); });
         this.at(this.monitor, a.x, a.z, 1.05, true, host);
         this.monitor.visible = true;
         break;
       case 'ward':
-        host.play('heartbeat', new T.Vector3(a.x, 1.2, a.z), { volume: 0.8, ambient: true });
+        host.play('heartbeat', new T.Vector3(a.x, floorAt(a.x,a.z)+1.2, a.z), { volume: 0.8, ambient: true });
         break;
       case 'patient':
         this.at(this.corpses[0], a.x, a.z, 0, false, host);
@@ -311,7 +359,7 @@ export class AnomalyEffects extends T.Group {
         break;
       case 'intercom': {
         const s = host.stats();
-        host.play('radio', new T.Vector3(a.x, 1.6, a.z), { volume: 0.9 });
+        host.play('radio', new T.Vector3(a.x, floorAt(a.x,a.z)+1.6, a.z), { volume: 0.9 });
         host.caption(`INTERCOM: ${s.weapon} on your shoulder. ${s.deaths ? 'You have died before.' : 'You have not died yet.'} Stand still.`, 2);
         break;
       }
@@ -320,14 +368,14 @@ export class AnomalyEffects extends T.Group {
         this.wheelchair.visible = true;
         break;
       case 'surgery':
-        this.cone.position.set(a.x, 3.4, a.z);
+        this.cone.position.set(a.x, floorAt(a.x,a.z)+3.4, a.z);
         this.cone.visible = true;
-        host.play('grid_on', new T.Vector3(a.x, 1.6, a.z), { volume: 0.6 });
+        host.play('grid_on', new T.Vector3(a.x, floorAt(a.x,a.z)+1.6, a.z), { volume: 0.6 });
         this.at(this.note, a.x + 0.3, a.z + 0.2, 0.02);
         this.note.visible = true;
         break;
       case 'last-shift':
-        host.play('keys', new T.Vector3(a.x, 1.2, a.z), { volume: 0.8, ambient: true });
+        host.play('keys', new T.Vector3(a.x, floorAt(a.x,a.z)+1.2, a.z), { volume: 0.8, ambient: true });
         break;
       case 'occupied-chair':
         this.at(this.chair, a.x, a.z, 0, false, host);
@@ -340,7 +388,7 @@ export class AnomalyEffects extends T.Group {
         }
         break;
       case 'telephone':
-        host.play('phone', new T.Vector3(a.x, 1.2, a.z), { volume: 0.9 });
+        host.play('phone', new T.Vector3(a.x, floorAt(a.x,a.z)+1.2, a.z), { volume: 0.9 });
         break;
       case 'smoking-desk':
         this.at(this.ember, a.x, a.z, 0.94);
@@ -348,10 +396,10 @@ export class AnomalyEffects extends T.Group {
         this.emberLight.position.set(a.x, this.y(a.x, a.z) + 1.0, a.z);
         this.emberLight.intensity = 1.6;
         this.emberLight.visible = true;
-        host.play('pipe', new T.Vector3(a.x, 1.2, a.z), { volume: 0.4, ambient: true });
+        host.play('pipe', new T.Vector3(a.x, floorAt(a.x,a.z)+1.2, a.z), { volume: 0.4, ambient: true });
         break;
       case 'duplicate-employee':
-        this.screen.material = canvasMaterial(128, 160, c => {
+        repaint(this.screen.material, 128, 160, c => {
           c.fillStyle = '#d8cdb4'; c.fillRect(0, 0, 128, 160);
           c.fillStyle = '#8a8578'; c.beginPath(); c.arc(64, 62, 30, 0, Math.PI * 2); c.fill();
           c.fillRect(28, 100, 72, 60);
@@ -363,7 +411,7 @@ export class AnomalyEffects extends T.Group {
         host.caption('The same face, on every desk.', 2);
         break;
       case 'presentation':
-        this.screen.material = canvasMaterial(512, 320, c => {
+        repaint(this.screen.material, 512, 320, c => {
           c.fillStyle = '#0a0c0e'; c.fillRect(0, 0, 512, 320);
           c.fillStyle = '#d43a2a'; c.font = 'bold 34px monospace'; c.fillText('CLASSIFIED · LEVEL 4', 40, 60);
           for (let j = 0; j < 6; j++) c.fillRect(40, 90 + j * 32, 180 + (j * 37) % 120, 14);
@@ -374,12 +422,12 @@ export class AnomalyEffects extends T.Group {
         this.at(this.screen, a.x, a.z, 1.6, true, host);
         this.screen.scale.setScalar(1);
         this.screen.visible = true;
-        host.play('grid_on', new T.Vector3(a.x, 1.2, a.z), { volume: 0.5 });
+        host.play('grid_on', new T.Vector3(a.x, floorAt(a.x,a.z)+1.2, a.z), { volume: 0.5 });
         break;
       case 'overtime-shift':
         this.cone.position.set(a.x, 3.6, a.z);
         this.cone.visible = true;
-        host.play('pipe', new T.Vector3(a.x, 1.2, a.z), { volume: 0.35, ambient: true });
+        host.play('pipe', new T.Vector3(a.x, floorAt(a.x,a.z)+1.2, a.z), { volume: 0.35, ambient: true });
         break;
     }
   }
@@ -401,8 +449,8 @@ export class AnomalyEffects extends T.Group {
 
     switch (d.id) {
       case 'helicopter': {
-        if (reduced) { this.heli.position.x = Math.min(d.anchor.x + 46, this.heli.position.x + dt * 1.2); }
-        else this.heli.position.x += dt * 9;
+        if(!reduced)this.rotor.rotation.y+=dt*15;
+        if (!reduced) this.heli.position.x += dt * 5.2;
         this.heliLight.intensity = steady ? 30 : 45 + Math.sin(this.t * 7) * 15;
         if (this.heli.position.x > d.anchor.x + 48) this.hideAll();
         break;
@@ -436,7 +484,7 @@ export class AnomalyEffects extends T.Group {
         if (dist < 4) this.hideAll();
         break;
       case 'return-signal':
-        this.fireOnce(1, () => { if (this.t > 4) host.play('radio', new T.Vector3(d.anchor.x, 1.6, d.anchor.z), { volume: 0.7 }); });
+        if(this.t>4)this.fireOnce(1, () => { host.play('radio', new T.Vector3(d.anchor.x, floorAt(d.anchor.x,d.anchor.z)+1.6, d.anchor.z), { volume: 0.7 }); });
         break;
       case 'missing-body': {
         // The body is only removed once the player has turned away from it.
@@ -457,8 +505,10 @@ export class AnomalyEffects extends T.Group {
       }
       case 'knock': {
         const door = host.lockedDoor();
+        if(this.shaking&&this.shaking!==door?.mesh)this.shaking.rotation.z=0;
+        this.shaking=door?.mesh;
         if (door) {
-          if (door.mesh && !host.reducedMotion()) door.mesh.rotation.z = Math.sin(this.t * 9) * 0.012;
+          if (door.mesh) door.mesh.rotation.z = reduced ? 0 : Math.sin(this.t * 9) * 0.012;
           if ((this.cueTimer -= dt) <= 0) {
             this.cueTimer = 2.6;
             host.play('door_pound', new T.Vector3(door.x, door.y, door.z), { volume: 0.9 });
@@ -472,10 +522,10 @@ export class AnomalyEffects extends T.Group {
       case 'occupied-bed': {
         const facing = -Math.sin(p.yaw) * (d.anchor.x - p.x) - Math.cos(p.yaw) * (d.anchor.z - p.z);
         if (this.t > 2 && facing < 0 && dist < 12) this.silhouettes[0].visible = true; // unobserved
-        if (facing > 0 && dist < 10) this.silhouettes[0].visible = false; // seen: it is gone
+        if (dist < 3) this.silhouettes[0].visible = false;
         if ((this.cueTimer -= dt) <= 0) {
           this.cueTimer = 2.2;
-          host.play('heartbeat', new T.Vector3(d.anchor.x, 1.2, d.anchor.z), { volume: 0.45, ambient: true });
+          host.play('heartbeat', new T.Vector3(d.anchor.x, floorAt(d.anchor.x,d.anchor.z)+1.2, d.anchor.z), { volume: 0.45, ambient: true });
         }
         break;
       }
@@ -483,8 +533,7 @@ export class AnomalyEffects extends T.Group {
         if ((this.traceTimer -= dt) <= 0) {
           this.traceTimer = 0.3;
           const rate = 0.35 + (100 - p.health) / 100 * 0.9; // sick hearts trace faster
-          this.monitorScreen.material.map?.dispose();
-          this.monitorScreen.material = canvasMaterial(128, 96, c => {
+          repaint(this.monitorScreen.material, 128, 96, c => {
             c.fillStyle = '#061a12'; c.fillRect(0, 0, 128, 96);
             c.strokeStyle = '#76ebbc'; c.lineWidth = 3; c.beginPath();
             for (let x = 0; x <= 128; x += 4) {
@@ -494,14 +543,14 @@ export class AnomalyEffects extends T.Group {
             }
             c.stroke();
           });
-          host.play('heartbeat', new T.Vector3(d.anchor.x, 1.2, d.anchor.z), { volume: 0.4, ambient: true });
+          host.play('heartbeat', new T.Vector3(d.anchor.x, floorAt(d.anchor.x,d.anchor.z)+1.2, d.anchor.z), { volume: 0.4, ambient: true });
         }
         break;
       }
       case 'ward':
         if ((this.cueTimer -= dt) <= 0) {
           this.cueTimer = 2.4;
-          for (const off of [[-3, 0], [0, 0], [3, 0]]) host.play('heartbeat', new T.Vector3(d.anchor.x + off[0], 1.2, d.anchor.z + off[1]), { volume: 0.5, ambient: true });
+          for (const off of [[-3, 0], [0, 0], [3, 0]]) host.play('heartbeat', new T.Vector3(d.anchor.x + off[0], floorAt(d.anchor.x,d.anchor.z)+1.2, d.anchor.z + off[1]), { volume: 0.5, ambient: true });
         }
         break;
       case 'patient': {
@@ -544,11 +593,11 @@ export class AnomalyEffects extends T.Group {
         break;
       case 'telephone':
         if (this.answered) {
-          this.fireOnce(1, () => host.play('radio', new T.Vector3(d.anchor.x, 1.2, d.anchor.z), { volume: 0.8 }));
-          if (this.t > 6) { this.hideAll(); return 'done'; }
+          this.fireOnce(1, () => host.play('radio', new T.Vector3(d.anchor.x, floorAt(d.anchor.x,d.anchor.z)+1.2, d.anchor.z), { volume: 0.8 }));
+          if (this.t > 6) { this.stop(); return 'done'; }
         } else if ((this.cueTimer -= dt) <= 0) {
           this.cueTimer = 4.5;
-          host.play('phone', new T.Vector3(d.anchor.x, 1.2, d.anchor.z), { volume: 0.7 });
+          host.play('phone', new T.Vector3(d.anchor.x, floorAt(d.anchor.x,d.anchor.z)+1.2, d.anchor.z), { volume: 0.7 });
         }
         break;
       case 'smoking-desk':
@@ -564,7 +613,7 @@ export class AnomalyEffects extends T.Group {
         if (dist < 4) this.hideAll();
         break;
       case 'presentation':
-        this.fireOnce(1, () => { if (this.t > 5) host.caption('The image under the floor is not a map. It is a face.', 2); });
+        if(this.t>5)this.fireOnce(1,()=>host.caption('The image under the floor is not a map. It is a face.',2));
         break;
       case 'overtime-shift':
         this.cone.position.x = steady ? d.anchor.x : d.anchor.x + Math.sin(this.t * 0.4) * 8;
@@ -574,14 +623,25 @@ export class AnomalyEffects extends T.Group {
 
     if (this.t >= d.duration) {
       if (d.id === 'knock') { const door = host.lockedDoor(); if (door?.mesh) door.mesh.rotation.z = 0; }
-      this.hideAll(); return 'done';
+      this.stop(); return 'done';
     }
     // LOS-based cleanup for visibility-gated encounters.
     if ((d.needsVisible || d.needsHidden) && dist < 1.2) this.hideAll();
     return 'active';
   }
 
+  dispose(){
+    this.stop();
+    for(const item of [this.clockFace,this.screen,this.liftSign,this.monitorScreen]){
+      item.material.map?.dispose();
+      item.material.dispose();
+    }
+    this.dragTrail.dispose();
+  }
+
   stop(): void {
+    if(this.shaking)this.shaking.rotation.z=0;
+    this.shaking=undefined;
     this.hideAll();
     this.def = undefined;
   }

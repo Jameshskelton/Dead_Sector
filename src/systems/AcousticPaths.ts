@@ -74,25 +74,18 @@ export class AcousticSystem {
   /** Call once per frame; resets the recompute budget and prunes stale entries. */
   update(dt: number): void {
     this.budget = this.maxRecomputes;
-    if (this.cache.size > this.maxCache) {
-      const excess = this.cache.size - this.maxCache;
-      let i = 0;
-      for (const key of this.cache.keys()) { this.cache.delete(key); if (++i >= excess) break; }
-    }
-    const signature = this.signature();
-    if (this.lastSignature !== null && signature !== this.lastSignature) this.cache.clear();
+    this.elapsed += dt;
+    this.portals = this.doors();
+    const signature = this.portals.map(d =>
+      [d.x,d.y,d.z,+d.open,+d.reinforced,Number(!!d.glassBroken)].join(',')).join(';');
+    if (signature !== this.lastSignature) this.cache.clear();
     this.lastSignature = signature;
-    void dt;
   }
 
-  invalidate(): void { this.cache.clear(); }
+  private elapsed = 0;
+  private portals?: AcousticDoor[];
 
-  private signature(): string {
-    const list = this.doors();
-    let s = '';
-    for (const d of list) if (d.open) s += Math.round(d.x) + ',' + Math.round(d.z) + ';';
-    return s;
-  }
+  invalidate(): void { this.cache.clear(); this.portals = undefined; }
 
   private key(a: AcousticPoint, b: AcousticPoint): string {
     const q = (v: number) => Math.round(v / 1.5);
@@ -104,17 +97,14 @@ export class AcousticSystem {
   }
 
   path(from: AcousticPoint, to: AcousticPoint): AcousticPath {
-    const signature = this.signature();
-    if (this.lastSignature !== null && signature !== this.lastSignature) this.cache.clear();
-    this.lastSignature = signature;
     const key = this.key(from, to);
     const hit = this.cache.get(key);
-    if (hit && hit.age < this.refresh) return hit.path;
+    if (hit && this.elapsed - hit.age < this.refresh) return hit.path;
     if (this.budget <= 0) return hit?.path ?? WALL_PATH; // budget exhausted: reuse or muffle
     this.budget--;
     const computed = this.compute(from, to);
-    if (this.cache.size >= this.maxCache) this.cache.delete(this.cache.keys().next().value!);
-    this.cache.set(key, { path: computed, age: 0 });
+    if (!hit && this.cache.size >= this.maxCache) this.cache.delete(this.cache.keys().next().value!);
+    this.cache.set(key, { path: computed, age: this.elapsed });
     return computed;
   }
 
@@ -125,7 +115,7 @@ export class AcousticSystem {
     // Portal probe: sound travels around the corner through the nearest
     // open door. Two segment probes per candidate door, at most three.
     const mx = (from.x + to.x) / 2, mz = (from.z + to.z) / 2;
-    const open = this.doors().filter(d => d.open)
+    const open = (this.portals ??= this.doors()).filter(d => d.open)
       .sort((a, b) => (a.x - mx) ** 2 + (a.z - mz) ** 2 - ((b.x - mx) ** 2 + (b.z - mz) ** 2))
       .slice(0, 3);
     for (const d of open) {

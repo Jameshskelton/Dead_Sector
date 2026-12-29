@@ -16,7 +16,6 @@ export class RadioModel extends T.Group {
   private sigLed: T.MeshStandardMaterial;
   private batLed: T.MeshStandardMaterial;
   private lastDraw = '';
-  private drawAt = 0;
 
   constructor() {
     super();
@@ -87,10 +86,10 @@ export class RadioModel extends T.Group {
   }
 
   /** Redraw the analog display; throttled by the caller via `now`. */
-  setDisplay(mhz: number, signal: number, battery: number, now: number): void {
+  setDisplay(mhz: number, signal: number, battery: number, _now: number): void {
     const key = mhz.toFixed(2) + '|' + signal.toFixed(2) + '|' + Math.round(battery);
-    if (key === this.lastDraw && now - this.drawAt < 0.1) return;
-    this.lastDraw = key; this.drawAt = now;
+    if (key === this.lastDraw) return;
+    this.lastDraw = key;
     this.drawDisplay(mhz, signal, battery);
     this.dial.rotation.z = -((mhz - 87.5) / 45.5) * Math.PI * 1.4;
     this.sigLed.emissive.setHex(signal > 0.6 ? 0x39ff6a : signal > 0.3 ? 0xffc23a : 0xff4030);
@@ -127,6 +126,7 @@ export class RadioModel extends T.Group {
       const mesh = o as T.Mesh;
       if (mesh.geometry) mesh.geometry.dispose();
       const m = mesh.material as T.Material | T.Material[] | undefined;
+      if(m && !Array.isArray(m) && 'map' in m && m.map instanceof T.Texture && m.map!==this.displayTexture)m.map.dispose();
       if (Array.isArray(m)) m.forEach(x => x.dispose()); else m?.dispose();
     });
   }

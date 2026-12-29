@@ -158,7 +158,7 @@ export interface RadioContext {
   onTransmission: (speaker: Speaker, text: string, priority: number) => void;
 }
 
-export interface DiscoveredEntry { id: string; mhz: number; firstSeen: number }
+export interface DiscoveredEntry { id: string; mhz: number; firstSeen: number; transcript?:string }
 
 interface RadioStore {
   getItem(k: string): string | null;
@@ -190,8 +190,9 @@ export class PortableRadio {
         const raw = store.getItem(RADIO_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<PortableRadio>;
-          if (Array.isArray(parsed.presets)) this.presets = parsed.presets.filter(n => typeof n === 'number');
-          if (Array.isArray(parsed.discovered)) this.discovered = parsed.discovered.filter(d => d && typeof d.id === 'string');
+          if (Array.isArray(parsed.presets)) this.presets = [...new Set(parsed.presets.filter(n=>Number.isFinite(n)&&n>=TUNE_MIN&&n<=TUNE_MAX))].slice(0,12);
+          if (Array.isArray(parsed.discovered)) this.discovered = parsed.discovered.filter(d=>d&&FREQUENCIES.some(f=>f.id===d.id)&&
+            (d.transcript===undefined||typeof d.transcript==='string')).slice(0,FREQUENCIES.length);
           if (typeof parsed.battery === 'number') this.battery = Math.max(0, Math.min(100, parsed.battery));
         }
       } catch { /* corrupt storage — start clean */ }
@@ -203,6 +204,37 @@ export class PortableRadio {
     try {
       this.store.setItem(RADIO_KEY, JSON.stringify({ presets: this.presets, discovered: this.discovered, battery: this.battery }));
     } catch { /* storage unavailable — session only */ }
+  }
+
+  reset(){
+    this.raised=this.on=this.speaker=false;
+    this.battery=100;
+    this.staticLevel=1;
+    this.tuned=101.3;
+    this.elapsed=0;
+    this.cooldowns.clear();
+  }
+
+  snapshot(){
+    return {battery:this.battery,tuned:this.tuned,volume:this.volume,speaker:this.speaker,
+      elapsed:this.elapsed,cooldowns:[...this.cooldowns.entries()]};
+  }
+
+  restore(data?:ReturnType<PortableRadio['snapshot']>){
+    this.reset();
+    if(!data)return;
+    this.tuned=data.tuned;
+    this.battery=data.battery;
+    this.setVolume(data.volume);
+    this.speaker=data.speaker;
+    this.elapsed=data.elapsed;
+    this.cooldowns=new Map(data.cooldowns);
+  }
+
+  recall(){
+    if(!this.presets.length)return false;
+    this.tuned=this.presets.find(n=>n>this.tuned+.001)??this.presets[0];
+    return true;
   }
 
   toggleRaise(): boolean { this.raised = !this.raised; return this.raised; }
@@ -223,6 +255,7 @@ export class PortableRadio {
   setVolume(v: number): number { this.volume = Math.min(1, Math.max(0, v)); return this.volume; }
 
   savePreset(): boolean {
+    if(this.presets.length>=12&&!this.presets.includes(this.tuned))return false;
     if (!this.presets.includes(this.tuned)) { this.presets.push(this.tuned); this.presets.sort((a, b) => a - b); this.persist(); }
     return true;
   }
@@ -261,9 +294,12 @@ export class PortableRadio {
     this.cooldowns.set(freq.id, this.elapsed + 9 + ctx.draw() * 10);
     if (!this.discovered.some(d => d.id === freq.id)) {
       this.discovered.push({ id: freq.id, mhz: freq.mhz, firstSeen: Date.now() });
-      this.persist();
     }
-    this.emit(freq, ctx);
+    this.emit(freq, {...ctx,onTransmission:(speaker,text,priority)=>{
+      const entry=this.discovered.find(d=>d.id===freq.id)!;
+      if(entry.transcript!==text){entry.transcript=text;this.persist();}
+      ctx.onTransmission(speaker,text,priority);
+    }});
   }
 
   private emit(freq: FrequencyDef, ctx: RadioContext): void {

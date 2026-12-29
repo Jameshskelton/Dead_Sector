@@ -56,8 +56,8 @@ export class HUD {
   private soundText=$('sound-caption');
   private radioText=$('hud-radio');
   setRadio(text:string|null){
-    if(!text){this.radioText.hidden=true;write(this.radioText,'');return;}
-    this.radioText.hidden=false;write(this.radioText,text);
+    if(this.radioText.hidden!==!text)this.radioText.hidden=!text;
+    write(this.radioText,text??'');
   }
   private captionTime=0;
   private captionPriority=0;
@@ -308,7 +308,7 @@ export class HUD {
   updateDebug(info: DebugInfo): void {
     const p=info.profile, a=p.average;
     this.debugOverlay.textContent = [
-      `V5.3.0  SEED ${info.seed}  |  ${info.raster}  |  FPS ${p.fps.toFixed(0)}  |  ${p.frames} frames`,
+      `V5.6.2  SEED ${info.seed}  |  ${info.raster}  |  FPS ${p.fps.toFixed(0)}  |  ${p.frames} frames`,
       `Frame ms  avg ${p.frameMs.toFixed(1)}  p95 ${p.p95.toFixed(1)}  p99 ${p.p99.toFixed(1)}  |  >33ms ${p.slow}`,
       `CPU ms  sim ${a.sim.toFixed(2)}  visuals ${a.visuals.toFixed(2)}  render ${a.render.toFixed(2)}  |  sim skipped ${p.droppedMs.toFixed(0)}ms total`,
       `Sim ms  player ${a.player.toFixed(2)}  weapons ${a.weapons.toFixed(2)}  zombies ${a.zombies.toFixed(2)}  flow ${a.flow.toFixed(2)}  waves ${a.waves.toFixed(2)}`,

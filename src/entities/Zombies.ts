@@ -1,7 +1,7 @@
 import {Tactics} from '../ai/Traits';
 import {Grab} from '../combat/Grab';
 import {Trauma,contact} from '../combat/Trauma';
-import {Awareness,heard,sees,type PlayerSignal,type Sound} from '../ai/Perception';
+import {Awareness,heard,sounds,sees,type PlayerSignal,type Sound} from '../ai/Perception';
 import {Investigation} from '../ai/Investigation';
 import { BossFight } from './BossFight';
 import { bosses, type BossSpec } from '../systems/Bosses';
@@ -170,12 +170,17 @@ export class ZombieSystem {
     return n;
   }
 
+  private pushActors: Array<{ x: number; z: number; yaw: number }> = [];
   /** Positions for the furniture physics layer (infected shove light props). */
   actorPositions(): Array<{ x: number; z: number; yaw: number }> {
-    const out: Array<{ x: number; z: number; yaw: number }> = [];
+    const out = this.pushActors; let count = 0;
     for (const z of this.zombies) {
-      if (z.active && z.state !== 'dying' && z.state !== 'dormant') out.push({ x: z.pos.x, z: z.pos.z, yaw: z.yaw });
+      if (z.active && z.state !== 'dying' && z.state !== 'dormant') {
+        const a = out[count++] ??= { x: 0, z: 0, yaw: 0 };
+        a.x = z.pos.x; a.z = z.pos.z; a.yaw = z.yaw;
+      }
     }
+    out.length = count;
     return out;
   }
 
@@ -369,13 +374,16 @@ export class ZombieSystem {
     this.callbacks.onGroan(z.pos.clone(),'wake');
   }
 
+  noiseMask?:(x:number,z:number)=>number;
   acousticResolver?:(source:{x:number;y:number;z:number},listener:{x:number;y:number;z:number})=>number;
   noise(source:THREE.Vector3,sound:Sound,world:CollisionWorld,acoustic?:(source:{x:number;y:number;z:number},listener:{x:number;y:number;z:number})=>number){
     const resolver=acoustic??this.acousticResolver;
     for(const z of this.zombies){
       if(!z.active||z.def.isBoss||z.state==='dying'||z.mind.sight)continue;
-      const factor=resolver?resolver({x:source.x,y:source.y,z:source.z},{x:z.pos.x,y:z.pos.y,z:z.pos.z}):undefined;
-      const strength=heard(z.pos,source,sound,world,this.perception*this.hearingBoost,factor);
+      const radius=sounds[sound]*this.perception*this.hearingBoost;
+      if((source.x-z.pos.x)**2+(source.z-z.pos.z)**2>=radius*radius)continue;
+      const factor=resolver?.({x:source.x,y:source.y+.85,z:source.z},{x:z.pos.x,y:z.pos.y+.85,z:z.pos.z});
+      const strength=heard(z.pos,source,sound,world,this.perception*this.hearingBoost*(this.noiseMask?.(z.pos.x,z.pos.z)??1),factor);
       if(sound==='breach'&&z.state!=='dormant'&&z.mind.memory>0){
         // Peel nearby searchers toward an open breach without losing contact.
         const dx=source.x-z.pos.x,dz=source.z-z.pos.z;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { floorAt } from '../world/Elevation';
 import type { CollisionWorld, DynamicBox } from '../world/Collision';
 import { BARRICADE_COST, type NavigationGrid } from './Navigation';
@@ -91,6 +92,7 @@ export class PhysicalProp {
   }
 
   get speed(): number { return Math.hypot(this.vx, this.vz); }
+  get maxHp(): number { return this.def.hp; }
   get radius(): number { return Math.max(this.def.hx, this.def.hz) * 0.78; }
 
   syncBox(): void {
@@ -98,7 +100,7 @@ export class PhysicalProp {
     Object.assign(this.box, {
       minX: this.x - this.def.hx, maxX: this.x + this.def.hx,
       minZ: this.z - this.def.hz, maxZ: this.z + this.def.hz,
-      minY: this.y, maxY: this.y + h, active: this.alive && this.state !== 'carried',
+      minY: this.y, maxY: this.y + h, active: this.alive && this.state !== 'carried' && this.state !== 'thrown',
     });
   }
 
@@ -108,13 +110,43 @@ export class PhysicalProp {
     if (this.toppled) {
       // Overturned: roll the furniture onto its side.
       this.mesh.rotation.x = Math.PI / 2 - 0.06;
-      this.mesh.position.y = this.y + this.def.hx * 0.7;
+      this.mesh.position.y = this.y + this.def.hz;
+      this.mesh.position.z -= this.def.height * .5;
     }
   }
 }
 
 const mat = (c: number, o: THREE.MeshLambertMaterialParameters = {}) =>
   new THREE.MeshLambertMaterial({ color: c, ...o });
+
+// Batch rigid opaque parts once. Clones share buffers across deployments.
+// Leave glass, working lamps and emissive displays on their own materials.
+export function bakeHardware(group: THREE.Group): void {
+  const parts: THREE.BufferGeometry[] = [];
+  for (const child of [...group.children]) {
+    if (!(child instanceof THREE.Mesh) || child.name) continue;
+    const material = child.material;
+    if (!(material instanceof THREE.MeshLambertMaterial) || material.transparent ||
+        material.emissive.getHex() || material.side !== THREE.FrontSide) continue;
+    child.updateMatrix();
+    const geo = child.geometry.clone().applyMatrix4(child.matrix);
+    const pos = geo.getAttribute('position'), normal = geo.getAttribute('normal');
+    const colors = new Float32Array(pos.count*3);
+    for(let i=0; i<pos.count; i++){
+      const x=pos.getX(i), y=pos.getY(i), z=pos.getZ(i);
+      const dust = .76 + .18*Math.min(1,y) + .12*normal.getY(i) + .07*Math.sin(43*x+27*y+59*z);
+      material.color.toArray(colors,i*3);
+      for(let c=0;c<3;c++)colors[3*i+c]*=dust;
+    }
+    geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
+    parts.push(geo);
+    group.remove(child);
+  }
+  if (!parts.length) return;
+  const mesh = new THREE.Mesh(mergeGeometries(parts),new THREE.MeshLambertMaterial({vertexColors:true}));
+  mesh.castShadow = mesh.receiveShadow = true;
+  group.add(mesh);
+}
 
 function buildPropMesh(kind: PropKind): { group: THREE.Group; light?: THREE.PointLight } {
   const g = new THREE.Group();
@@ -129,10 +161,17 @@ function buildPropMesh(kind: PropKind): { group: THREE.Group; light?: THREE.Poin
   const wood = mat(0x8a6b4a), darkWood = mat(0x5d4630), steel = mat(0x7d868c),
     grey = mat(0x6b7276), green = mat(0x4f6a52), red = mat(0x9c3a2e),
     enamel = mat(0xd8d2c2), plastic = mat(0x3e4a44), glass = mat(0x9fc4c9, { transparent: true, opacity: .55 });
+  const rubber=mat(0x242321), brass=mat(0xb49460);
+  const caster=(x:number,z:number)=>{
+    cyl(.058,.058,.04,rubber,x,.058,z).rotation.z=Math.PI/2;
+    box(.024,.105,.03,steel,x,.12,z);
+  };
   switch (kind) {
     case 'chair': {
       box(.42, .06, .42, plastic, 0, .46, 0);
-      box(.42, .5, .05, plastic, 0, .75, .19);
+      box(.42,.29,.055,plastic,0,.8,.19).rotation.x=.11;
+      for(const x of [-.16,.16])cyl(.018,.018,.4,steel,x,.63,.17);
+      box(.38,.035,.38,green,0,.505,0);
       for (const [sx, sz] of [[-.17, -.17], [.17, -.17], [-.17, .17], [.17, .17]])
         cyl(.02, .02, .46, steel, sx, .23, sz);
       break;
@@ -141,34 +180,61 @@ function buildPropMesh(kind: PropKind): { group: THREE.Group; light?: THREE.Poin
       box(.9, .1, 2.0, kind === 'hospital_bed' ? enamel : steel, 0, .72, 0);
       box(.9, .08, .5, kind === 'hospital_bed' ? mat(0xb9bdb2) : enamel, 0, .8, -.75);
       for (const [sx, sz] of [[-.38, -.9], [.38, -.9], [-.38, .9], [.38, .9]])
-        cyl(.03, .03, .72, steel, sx, .36, sz);
+        { cyl(.03,.03,.58,steel,sx,.43,sz); caster(sx,sz); }
+      box(.85,.095,1.38,kind==='hospital_bed'?mat(0xb0aea1):plastic,0,.807,.22);
+      for(const z of [-.94,.94]){
+        for(const x of [-.4,.4])box(.034,.38,.035,steel,x,.92,z);
+        box(.84,.044,.045,steel,0,1.11,z);
+        box(.72,.13,.023,enamel,0,.98,z);
+        box(.21,.055,.026,red,-.19,1,z);
+      }
+      for(const x of [-.38,.38])box(.035,.055,1.8,grey,x,.32,0);
       break;
     }
     case 'wheelchair': {
       box(.55, .07, .45, red, 0, .45, 0);
       box(.55, .55, .05, red, 0, .78, .2);
       for (const sx of [-.28, .28]) {
-        const wheel = cyl(.24, .24, .04, mat(0x222222), sx, .24, -.08);
-        wheel.rotation.z = Math.PI / 2;
+        const rim=new THREE.Mesh(new THREE.TorusGeometry(.263,.022,5,16),rubber);
+        rim.rotation.y=Math.PI/2; rim.position.set(sx,.285,.08); g.add(rim);
+        for(let k=0;k<6;k++)box(.011,.51,.009,steel,sx,.285,.08).rotation.x=k*Math.PI/6;
+        cyl(.043,.043,.065,steel,sx,.285,.08).rotation.z=Math.PI/2;
+        box(.026,.85,.03,steel,sx,.68,.19);
+        box(.034,.035,.17,rubber,sx,1.08,.25);
+        box(.041,.37,.04,steel,sx,.31,-.18);
+        caster(sx,-.18);
+        box(.048,.04,.42,plastic,sx,.68,0);
       }
       break;
     }
     case 'filing_cabinet': case 'metal_cabinet': {
       const h = kind === 'filing_cabinet' ? 1.3 : 1.9;
       box(.84, h, .9, kind === 'filing_cabinet' ? grey : steel, 0, h / 2, 0);
-      for (let i = 0; i < Math.floor(h / .4); i++) box(.7, .03, .03, mat(0x2c3134), 0, .25 + i * .4, .47);
+      for(let i=0;i<Math.floor(h/.4);i++){
+        const y=.25+i*.4, z=i===1?.53:.45;
+        box(.785,.37,.18,green,0,y,z-.07);
+        box(.21,.072,.025,brass,0,y+.084,z+.03);
+        box(.173,.045,.026,enamel,0,y+.084,z+.032);
+        box(.24,.042,.064,rubber,0,y-.034,z+.044);
+      }
       break;
     }
     case 'desk': {
       box(1.5, .06, .76, wood, 0, .74, 0);
       box(.08, .74, .7, darkWood, -.68, .37, 0);
       box(.08, .74, .7, darkWood, .68, .37, 0);
-      box(.6, .4, .6, wood, -.2, .5, 0);
+      box(.55,.43,.66,darkWood,-.34,.49,0);
+      for(const y of [.39,.59]){
+        box(.53,.18,.045,wood,-.34,y,.34);
+        box(.18,.024,.056,brass,-.34,y,.38);
+      }
+      box(.21,.006,.29,enamel,.27,.774,.09).rotation.y=-.28;
       break;
     }
     case 'crate': {
       box(.84, .84, .84, wood, 0, .42, 0);
-      for (const [x, z] of [[-.2, -.2], [.2, -.2], [-.2, .2], [.2, .2]]) box(.06, .86, .06, darkWood, x, .43, z);
+      for(const x of [-.29,.29])box(.06,.86,.86,darkWood,x,.43,0);
+      box(.18,.11,.008,enamel,0,.53,.423);
       break;
     }
     case 'trash_can': {
@@ -199,7 +265,10 @@ function buildPropMesh(kind: PropKind): { group: THREE.Group; light?: THREE.Poin
       box(.7, .05, 1.4, enamel, 0, .82, 0);
       box(.7, .35, .3, enamel, 0, .65, .5);
       for (const [sx, sz] of [[-.3, -.6], [.3, -.6], [-.3, .6], [.3, .6]])
-        cyl(.05, .05, .03, mat(0x222222), sx, .05, sz);
+        { caster(sx,sz); box(.028,.72,.028,steel,sx,.49,sz); }
+      box(.66,.038,1.32,grey,0,.26,0);
+      for(const x of [-.33,.33])box(.02,.07,1.38,steel,x,.865,0);
+      box(.25,.05,.15,red,.1,.867,-.2);
       break;
     }
   }
@@ -208,6 +277,7 @@ function buildPropMesh(kind: PropKind): { group: THREE.Group; light?: THREE.Poin
 
 export class PhysicalProps {
   private props: PhysicalProp[] = [];
+  private templates = new Map<PropKind,THREE.Group>();
   private plan: Array<{ kind: PropKind; x: number; z: number; yaw?: number }> = [];
   private debris: THREE.InstancedMesh;
   private shards: Array<{ pos: THREE.Vector3; vel: THREE.Vector3; life: number; spin: number }> = [];
@@ -240,7 +310,14 @@ export class PhysicalProps {
     const def = PROP_KINDS[kind];
     const id = 'prop:' + this.nextId++;
     const box: DynamicBox = { id, active: true, minX: x - def.hx, maxX: x + def.hx, minZ: z - def.hz, maxZ: z + def.hz, minY: floorAt(x, z), maxY: floorAt(x, z) + def.height };
-    const { group, light } = buildPropMesh(kind);
+    let template = this.templates.get(kind);
+    if(!template){
+      template = buildPropMesh(kind).group;
+      bakeHardware(template);
+      this.templates.set(kind,template);
+    }
+    const group = template.clone();
+    const light = group.children.find((obj): obj is THREE.PointLight => obj instanceof THREE.PointLight);
     const prop = new PhysicalProp(id, kind, x, z, yaw, box, light);
     prop.mesh = group;
     this.scene.add(group);
@@ -261,8 +338,8 @@ export class PhysicalProps {
   reset(accept?: (kind: PropKind, x: number, z: number) => boolean): void {
     for (const p of this.props) {
       if (p.mesh.parent) p.mesh.parent.remove(p.mesh);
-      this.world.removeDynamic(p.id);
     }
+    this.world.removeDynamics(new Set(this.props.map(p=>p.id)));
     this.props = [];
     this.carried = null;
     this.nextId = 0;
@@ -274,16 +351,14 @@ export class PhysicalProps {
   /** Heavy upright props block navigation; light and toppled ones cost. */
   markNav(nav: NavigationGrid): void {
     for (const p of this.props) {
-      if (!p.alive) continue;
+      if (!p.box.active) continue;
       if (p.toppled || p.def.barricade === 'cost') nav.markCost(p.box, BARRICADE_COST);
       else if (p.def.barricade === 'solid') nav.markSolid(p.box);
     }
   }
 
   barricadeEntries(): Array<{ id: string; box: DynamicBox; alive: boolean; hp: number; maxHp: number }> {
-    return this.props
-      .filter(p => p.alive && p.def.height > .5 && p.state !== 'carried')
-      .map(p => ({ id: p.id, box: p.box, alive: p.alive, hp: p.hp, maxHp: p.def.hp }));
+    return this.props.filter(p => p.box.active && p.def.height > .5);
   }
 
   /** Nearest interactable prop for prompts and F handling. */
@@ -291,17 +366,20 @@ export class PhysicalProps {
     let best: PhysicalProp | null = null; let bestDist = Infinity;
     for (const p of this.props) {
       if (!p.alive || p.state === 'carried' || p.state === 'thrown') continue;
-      const d = Math.hypot(p.x - px, p.z - pz);
-      if (d < bestDist) { bestDist = d; best = p; }
+      const dx = p.x - px, dz = p.z - pz;
+      const d = Math.hypot(dx, dz);
+      if (d >= bestDist || d > 2.1 || -Math.sin(pyaw)*dx - Math.cos(pyaw)*dz < d*.25) continue;
+      const y = floorAt(px,pz) + 1.35;
+      const dir = new THREE.Vector3(dx, p.y + p.def.height*.55 - y, dz);
+      const distance = dir.length();
+      if (this.world.raycast({x:px,y,z:pz},dir.normalize(),distance,p.id).normal) continue;
+      bestDist = d; best = p;
     }
-    if (!best || bestDist > 2.1) return null;
-    const fx = Math.sin(pyaw), fz = Math.cos(pyaw);
-    const toPropX = (best.x - px) / Math.max(bestDist, .001), toPropZ = (best.z - pz) / Math.max(bestDist, .001);
-    const facing = fx * toPropX + fz * toPropZ;
-    if (best.def.carryable && facing > .2) {
+    if (!best) return null;
+    if (best.def.carryable) {
       return { prop: best, dist: bestDist, action: 'pickup', prompt: `[F] PICK UP ${best.def.label.toUpperCase()}` };
     }
-    if (!best.toppled && best.def.barricade !== 'none' && facing < -.2) {
+    if (!best.toppled && best.def.barricade !== 'none') {
       return { prop: best, dist: bestDist, action: 'drag', prompt: `[F] DRAG ${best.def.label.toUpperCase()}` };
     }
     return { prop: best, dist: bestDist, action: 'push', prompt: `[F] PUSH ${best.def.label.toUpperCase()}` };
@@ -310,12 +388,18 @@ export class PhysicalProps {
   pickUp(prop: PhysicalProp, camera: THREE.PerspectiveCamera | null): boolean {
     if (!prop.def.carryable || !prop.alive || this.carried) return false;
     this.carried = prop;
+    prop.toppled = false;
     prop.state = 'carried';
+    this.host.onNavDirty();
     prop.vx = prop.vz = 0;
     prop.syncBox();
     if (camera) {
       camera.add(prop.mesh);
       prop.mesh.position.copy(CARRY_POS);
+      // Keep the top edge below the reticle, even for a full-size crate.
+      prop.mesh.position.y = -.095 - prop.def.height;
+      prop.mesh.position.z -= prop.def.hz;
+      prop.mesh.position.x += prop.def.hx*.55;
       prop.mesh.rotation.set(0, 0, 0);
     }
     return true;
@@ -325,9 +409,15 @@ export class PhysicalProps {
     const prop = this.carried;
     if (!prop || !camera) return false;
     const dir = camera.getWorldDirection(new THREE.Vector3());
-    const hit = world.raycast(camera.position, dir, 1.4);
-    const dist = hit.normal ? Math.max(.5, hit.dist - .3) : 1.1;
-    const p = camera.position.clone().addScaledVector(dir, dist);
+    dir.y=0;
+    dir.normalize();
+    const radius=Math.max(prop.def.hx,prop.def.hz);
+    const hit = world.raycast(camera.position,dir,1.1+radius);
+    const dist = hit.normal ? hit.dist-radius-.04 : 1.1;
+    if(dist<.36+radius)return false;
+    const p = camera.position.clone().addScaledVector(dir,dist);
+    const spot=world.resolve(p.x,floorAt(p.x,p.z),p.z,radius,prop.def.height,p.x,p.z);
+    if(Math.hypot(spot.x-p.x,spot.z-p.z)>.02)return false;
     this.scene.add(prop.mesh);
     prop.x = p.x; prop.z = p.z; prop.y = floorAt(p.x, p.z);
     prop.yaw = Math.atan2(dir.x, dir.z) + Math.PI;
@@ -343,12 +433,14 @@ export class PhysicalProps {
     const prop = this.carried;
     if (!prop || !prop.def.throwable || !camera) return false;
     const dir = camera.getWorldDirection(new THREE.Vector3());
+    const start= camera.position.clone();
+    start.y-=.25;
+    const reach=Math.max(0,this.world.raycast(start,dir,.5).dist-.05);
     prop.throwVel.copy(dir).multiplyScalar(11);
     prop.throwVel.y += 2.4;
     this.scene.add(prop.mesh);
-    prop.x = camera.position.x + dir.x * .45;
-    prop.z = camera.position.z + dir.z * .45;
-    prop.y = camera.position.y + dir.y * .45 - .25;
+    start.addScaledVector(dir,reach);
+    prop.x=start.x; prop.y=start.y; prop.z=start.z;
     prop.state = 'thrown'; prop.sleepTimer = 0;
     this.world.setDynamicActive(prop.id, false); // thrown props fly through their own box
     prop.syncBox();
@@ -364,7 +456,7 @@ export class PhysicalProps {
       // hit destroys it — but repeated attacks still wear it down, so no
       // barricade is permanent.
       p.hp -= dmg * .25;
-      if (p.hp > 0) return true;
+      if (p.hp > 0) return false;
     } else {
       p.hp -= dmg;
     }
@@ -426,29 +518,27 @@ export class PhysicalProps {
 
   restore(data: PropSnapshot[] | undefined): void {
     if (!data) return;
+    this.carried = null;
     const byId = new Map(this.props.map(p => [p.id, p]));
     for (const d of data) {
       const p = byId.get(d.id);
       if (!p || p.kind !== d.kind) continue;
-      p.x = d.x; p.z = d.z; p.yaw = d.yaw; p.hp = d.hp; p.toppled = d.toppled; p.alive = d.alive;
+      p.x = d.x; p.z = d.z; p.y = floorAt(p.x,p.z); p.vx = p.vz = 0; p.yaw = d.yaw; p.hp = d.hp; p.toppled = d.toppled; p.alive = d.alive;
       p.state = p.alive ? (d.toppled ? 'toppled' : 'sleeping') : 'destroyed';
       if (!p.alive) { if (p.mesh.parent) p.mesh.parent.remove(p.mesh); this.world.setDynamicActive(p.id, false); }
       else { if (p.mesh.parent !== this.scene) this.scene.add(p.mesh); p.syncBox(); p.applyPose(); }
     }
     this.world.reindexDynamics();
+    this.host.onNavDirty();
   }
 
   update(dt: number, ctx: PropUpdate): void {
     this.updateShards(dt);
     let awake = 0;
-    // Pull: drag the nearest pushable prop behind the player toward them.
+    // Drag only the furniture selected by the interaction prompt.
     if (ctx.pulling && !this.carried) {
-      let best: PhysicalProp | null = null; let bestD = Infinity;
-      for (const p of this.props) {
-        if (!p.alive || p.toppled || p.def.barricade === 'none' || p.state === 'carried') continue;
-        const d = Math.hypot(p.x - ctx.px, p.z - ctx.pz);
-        if (d < bestD && d < 1.8) { bestD = d; best = p; }
-      }
+      const target = this.nearest(ctx.px,ctx.pz,ctx.pyaw);
+      const best = target?.action === 'drag' ? target.prop : null;
       if (best) {
         const d = Math.max(.001, Math.hypot(best.x - ctx.px, best.z - ctx.pz));
         const pull = 1.6 * (1 - best.def.pushResistance * .8);
@@ -475,9 +565,11 @@ export class PhysicalProps {
         }
       }
       // Infected push light obstacles that block their advance.
-      for (const a of ctx.actors) {
-        const d = Math.hypot(p.x - a.x, p.z - a.z);
-        if (d > p.radius + .6 || d < .001) continue;
+      const reachSq = (p.radius + .6) ** 2;
+      if (p.def.weight <= 18 && !p.toppled) for (const a of ctx.actors) {
+        const sq = (p.x-a.x)**2 + (p.z-a.z)**2;
+        if (sq > reachSq || sq < .000001) continue;
+        const d = Math.sqrt(sq);
         const facing = Math.sin(a.yaw) * (p.x - a.x) / d + Math.cos(a.yaw) * (p.z - a.z) / d;
         if (facing > .6 && p.def.weight <= 18 && !p.toppled) {
           p.vx += Math.sin(a.yaw) * 1.1 * dt * 4;
@@ -502,7 +594,11 @@ export class PhysicalProps {
           if (impact > 1.2) this.scrape(p, impact);
           p.vx *= .35; p.vz *= .35;
         }
-        if (resolved.x !== prevX || resolved.z !== prevZ) this.moved = true;
+        if (resolved.x !== prevX || resolved.z !== prevZ) {
+          this.moved = true;
+          p.y = floorAt(resolved.x,resolved.z);
+          if (p.def.barricade !== 'none') this.host.onNavDirty();
+        }
         p.x = resolved.x; p.z = resolved.z;
         this.world.setDynamicActive(p.id, p.alive);
         p.syncBox();
@@ -531,7 +627,7 @@ export class PhysicalProps {
     while (remaining > 0) {
       const h = Math.min(step, remaining);
       const next = new THREE.Vector3(p.x + p.throwVel.x * h, p.y + p.throwVel.y * h, p.z + p.throwVel.z * h);
-      const from = new THREE.Vector3(p.x, p.y + .2, p.z);
+      const from = new THREE.Vector3(p.x, p.y, p.z);
       const dir = next.clone().sub(from);
       const len = dir.length();
       if (len > .001) {
@@ -541,7 +637,7 @@ export class PhysicalProps {
           return;
         }
       }
-      p.x = next.x; p.z = next.z; p.y = next.y; this.moved = true;
+      p.x = next.x; p.z = next.z; p.y = next.y;
       if (p.y <= floorAt(p.x, p.z)) { this.onThrowImpact(p, Math.hypot(p.throwVel.x, p.throwVel.z, p.throwVel.y)); return; }
       remaining -= h;
     }
@@ -552,9 +648,12 @@ export class PhysicalProps {
 
   private onThrowImpact(p: PhysicalProp, speed: number): void {
     const pos = new THREE.Vector3(p.x, p.y + .3, p.z);
+    this.moved = true;
+    this.host.onNavDirty();
     this.host.onImpact(pos, p.def.material, speed, p.id);
     // Plastic bounces once on a soft landing (vertical speed only — a
     // gentle lob keeps its horizontal speed); glass shatters on any hit.
+    if (p.def.material === 'glass') { this.destroy(p); return; }
     if (p.def.material === 'plastic' && Math.abs(p.throwVel.y) < 5 && !p.toppled) {
       p.state = 'awake'; p.vx = p.throwVel.x * -.35; p.vz = p.throwVel.z * -.35;
       this.world.setDynamicActive(p.id, true);

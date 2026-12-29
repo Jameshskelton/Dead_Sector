@@ -5,6 +5,21 @@ import {randomStream} from '../core/SeededRandom';
 // the smoke rooted at each ember as particles curl into the ceiling lights.
 export class OfficeEffects extends T.Group {
   private clock=0;
+  // Switch existing fixture and light-pool instances without more GPU lights.
+  private circuits=new Map<string,Array<{batch:T.InstancedMesh;index:number;color:number}>>();
+  registerFixture(batch:T.InstancedMesh,index:number,x:number,z:number,color:number){
+    const id=z < -10 && Math.abs(x)<10 ? 'brk_boardroom' : x<0 ? 'brk_typing' : 'brk_accounts';
+    const circuit=this.circuits.get(id)??[];
+    circuit.push({batch,index,color});
+    this.circuits.set(id,circuit);
+  }
+  setCircuit(id:string,on:boolean){
+    const tint=new T.Color();
+    for(const {batch,index,color} of this.circuits.get(id)??[]){
+      batch.setColorAt(index,tint.setHex(on?color:0x282529));
+      batch.instanceColor!.needsUpdate=true;
+    }
+  }
   private mist=new T.BufferGeometry();
   private ash:T.Mesh[]=[];
   private plumes=Array.from({length:12},()=>new T.Vector3());

@@ -249,6 +249,13 @@ export class WeaponSystem {
   }
 
   reset(player: Player, collision: CollisionWorld, getHitboxes: () => HitboxEntry[], start = 'm9'): void {
+    this.radioRaised = this.radioHeld = false;
+    this.radioGrab = 0;
+    if(this.radioModel){
+      player.camera.add(this.radioModel);
+      this.radioModel.position.copy(WAIST_POS);
+      this.radioModel.rotation.set(.1,-.25,.15);
+    }
     this.playerRef = player;
     this.collisionRef = collision;
     this.getHitboxes = getHitboxes;
@@ -455,7 +462,7 @@ export class WeaponSystem {
     if(input.mouse.left||input.aiming||input.pressed('KeyR')||input.pressed('KeyV')||player.isSprinting)this.inspect=0;
     // --- ADS ---
     const profile = handling(w.def.model,w.def.id);
-    const aiming = input.aiming && this.reloadTimer <= 0 && this.switchTimer <= 0 &&
+    const aiming = !this.radioRaised && input.aiming && this.reloadTimer <= 0 && this.switchTimer <= 0 &&
       this.meleeTimer <= 0 && w.def.fireMode !== 'melee';
     const tune=this.armory.tune(w.def.id);
     const step = dt / (profile.raise*(tune===1?.8:tune===2?1.18:1));
@@ -818,7 +825,7 @@ export class WeaponSystem {
       this.radioModel.position.set(0, -0.078, 0.006);
       this.radioModel.rotation.set(0.12, 0, -0.06);
     }
-    if (this.radioGrab <= 0.02 && this.radioHeld && this.radioModel.parent === hand && this.playerRef) {
+    if (this.radioGrab <= 0.02 && this.radioHeld && this.playerRef) {
       this.playerRef.camera.add(this.radioModel);
       this.radioModel.position.copy(WAIST_POS);
       this.radioModel.rotation.set(0.1, -0.25, 0.15);

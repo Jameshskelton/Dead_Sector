@@ -219,7 +219,7 @@ describe('effects', () => {
   it('keeps the occupied bed hidden while observed and reveals it when unobserved', () => {
     const fx = new AnomalyEffects();
     // Bed at z=8, player at z=12 facing +z (yaw PI) → unobserved.
-    const host = mockHost({ player: () => ({ x: 16, z: 12, health: 80, yaw: Math.PI }) });
+    const host = mockHost({ player: () => ({ x: 144, z: 12, health: 80, yaw: Math.PI }) });
     fx.start(byId('occupied-bed'), host);
     for (let i = 0; i < 30; i++) fx.update(0.1, host);
     const figures = fx.children.filter(c => c.visible && c.type === 'Group');

@@ -96,7 +96,8 @@ export class AudioSystem {
 
   private applyVolumes(initial=false){
     if(!this.ctx)return;
-    if(this.radioBus&&!initial)this.radioBus.gain.setTargetAtTime(this.radioVolume,this.ctx.currentTime,.03);
+    if(initial)this.radioBus.gain.value=this.radioVolume;
+    else this.radioBus.gain.setTargetAtTime(this.radioVolume,this.ctx.currentTime,.03);
     const {master,music,sfx,ambient,night}=this.volumes,t=this.ctx.currentTime;
     for(const [bus,level] of [[this.master,master],[this.effects,sfx],[this.music,music],[this.ambience,ambient]] as const){
       const quiet=this.hushed&&(bus===this.music||bus===this.ambience);

@@ -26,7 +26,7 @@ import {AcousticSystem, type AcousticDoor} from './systems/AcousticPaths';
 import {PhysicalProps, type PropKind, type PropMaterial} from './systems/PhysicalProps';
 import {Terminals, TERMINAL_PLANS, HAZARD_PLANS, buildTerminalMesh, type TerminalDef} from './systems/Terminals';
 import {RadioModel} from './entities/RadioModel';
-import {acoustics as zoneAcoustics} from './systems/Acoustics';
+import {maskingFactor} from './systems/AcousticPaths';
 import {supplyScale,difficultyFor,modifiersFor,type Difficulty} from './systems/Modifiers';
 import {RouteFire} from './systems/RouteFire';
 import type {Threat} from './systems/Complications';
@@ -129,8 +129,7 @@ interface BarricadeState {
 interface DoorState {
   def: DoorDef;
   unlocked: boolean;
-  /** Broken glass raises acoustic transmission through this door. */
-  glassBroken?: boolean;
+
 }
 
 interface BarrelState {
@@ -216,13 +215,16 @@ export class Game {
   private terminalDefs: TerminalDef[]=[];
   private terminalMeshes=new Map<string, THREE.Group>();
   private shutterBoxes=new Map<string, DynamicBox>();
-  /** Breakers bound to raw PointLights (Saint Mercy has no flickerLights). */
-  private breakerLampLights=new Map<string, THREE.PointLight[]>();
   private doorHardware=new Map<string, number>();
+  private draggingProp=false;
   private propsNavDirty=false;
   private navRefreshTimer=0;
   private hazardTimer=0;
-  private portableRadio=new PortableRadio(typeof localStorage!=='undefined'?localStorage:undefined);
+  private portableRadio=new PortableRadio((()=>{try{return localStorage;}catch{return undefined;}})());
+  private tuningDelay=0;
+  private radioLine='';
+  private radioLineTime=0;
+  private radioHip=new THREE.Vector3();
   private radioModel?:RadioModel;
   private radioSpeakerTimer=0;
   private radioStaticTimer=0;
@@ -425,6 +427,7 @@ export class Game {
       onFire: (soundId,_origin,_dir,id) => {
         this.report.shots++;
         this.director.shot();
+        this.lastKillAt=this.session.elapsed;
         this.dread.shot();
         const heavy=id==='shotgun'||id==='lmg'||id==='hammer'||id==='marksman';
         this.zombies.noise(this.player.position,id==='m9'?'pistol':heavy?'heavy':'gun',this.collision);
@@ -442,8 +445,9 @@ export class Game {
       onCoverHit: (id,dmg) => {
         if(this.barricades.has(id))this.handleBarricadeBreak(id,dmg);
         else if(id.startsWith('prop:'))this.physicalProps?.damage(id,dmg);
-        else if(this.doors.has(id)&&!this.doors.get(id)!.unlocked){
-          // Destructible door hardware: shooting a locked door wears the
+        else if(this.doors.has(id)&&!this.doors.get(id)!.unlocked && this.doors.get(id)!.def.cost>0){
+          // Only paid locks can be forced. Grid gates and inside latches
+          // retain their progression requirements. Shooting wears the
           // lock; at zero the door can be forced open free of charge.
           const hp=(this.doorHardware.get(id)??40)-dmg;
           this.doorHardware.set(id,hp);
@@ -719,11 +723,11 @@ export class Game {
       onNavDirty: () => { this.propsNavDirty = true; },
     });
     const plans: Array<{ kind: PropKind; x: number; z: number; yaw?: number }> = key === 'ward' ? [
-      { kind: 'wheelchair', x: -2, z: 25 }, { kind: 'wheelchair', x: 2, z: 25 },
-      { kind: 'trolley', x: -2, z: -23 }, { kind: 'trolley', x: 2, z: -23 },
+      { kind: 'wheelchair', x: -3.5, z: 25 }, { kind: 'wheelchair', x: 2, z: 25 },
+      { kind: 'trolley', x: -2, z: -23 }, { kind: 'trolley', x: 3.5, z: -23 },
       { kind: 'exam_table', x: -2, z: 1 }, { kind: 'exam_table', x: 2, z: 1 },
       { kind: 'filing_cabinet', x: -10, z: 25 }, { kind: 'metal_cabinet', x: 10, z: -33 },
-      { kind: 'trash_can', x: -12, z: 1 }, { kind: 'trash_can', x: 12, z: -23 },
+      { kind: 'trash_can', x: -10, z: 1 }, { kind: 'trash_can', x: 12, z: -23 },
       { kind: 'equipment', x: -8, z: 37 }, { kind: 'lamp', x: 8, z: 37 },
       { kind: 'chair', x: -6, z: 37 }, { kind: 'desk', x: 6, z: 37 },
     ] : key === 'office' ? [
@@ -731,7 +735,7 @@ export class Game {
       { kind: 'desk', x: -4, z: 12 }, { kind: 'desk', x: 4, z: -12 },
       { kind: 'filing_cabinet', x: -12, z: -12 }, { kind: 'metal_cabinet', x: 12, z: 12 },
       { kind: 'bottle', x: -2, z: 0 }, { kind: 'bottle', x: 2, z: 4 },
-      { kind: 'lamp', x: 0, z: 10 }, { kind: 'equipment', x: 10, z: 4 },
+      { kind: 'lamp', x: 0, z: 8 }, { kind: 'equipment', x: 10, z: 4 },
       { kind: 'trash_can', x: -10, z: 4 }, { kind: 'wheelchair', x: -6, z: -6 },
       { kind: 'crate', x: -16, z: 0 },
     ] : [
@@ -767,12 +771,13 @@ export class Game {
           .slice(0, 4)
           .map(({ i }) => i);
         for (const i of def.lights) { const fl = this.builtMap!.flickerLights[i]; if (fl) fl.light.userData.breakerId = def.id; }
-        if (!def.lights.length) {
-          const lamps = (this.builtMap!.expansion?.lamps ?? [])
-            .filter(l => Math.hypot(l.position.x - def.x, l.position.z - def.z) < 14);
-          if (lamps.length) {
-            for (const l of lamps) l.userData.breakerBase ??= l.intensity;
-            this.breakerLampLights.set(def.id, lamps);
+        if(this.ward){
+          for(const lamp of this.builtMap!.expansion.lamps){
+            const dist=Math.hypot(lamp.position.x-def.x,lamp.position.z-def.z);
+            if(dist<14 && dist<(lamp.userData.breakerDistance??Infinity)){
+              lamp.userData.breakerDistance=dist;
+              lamp.userData.breakerId=def.id;
+            }
           }
         }
       }
@@ -796,6 +801,7 @@ export class Game {
   }
 
   private refreshGeometry() {
+    this.acoustic?.invalidate();
     // Reapply live objects over fixed scenery. Removing one prop must never
     // erase overlapping wall clearance or unlock an adjacent gate.
     this.nav.markDirty();
@@ -1022,6 +1028,11 @@ export class Game {
     this.missionHud.textContent='';
     this.audio.stop();
     this.audio.init(this.location,this.runSeed);
+    this.portableRadio.reset();
+    this.radio.reset();
+    this.weapons.radioRaised=false;
+    this.radioLineTime=this.radioSpeakerTimer=this.radioStaticTimer=this.tuningDelay=0;
+    this.hud.setRadio(null);
     this.initAcoustics();
     this.stepDistance=0;
     this.resetRun();
@@ -1076,6 +1087,7 @@ export class Game {
     if(this.ward){
       this.stations=mercy.stations;
       this.sites.relocate(mercyLayout(randomStream(this.runSeed^0x51a7)),floorAt);
+      this.physicalProps.reset((_kind,x,z)=>!this.sites.cases.some(c=>Math.hypot(c.x-x,c.z-z)<1));
       this.refreshGeometry();
       return;
     }
@@ -1083,6 +1095,7 @@ export class Game {
     if(this.officeFX){
       this.officeFX.reset(this.runSeed);
       this.stations=office.stations;
+      this.physicalProps.reset();
       this.refreshGeometry();
       return;
     }
@@ -1108,7 +1121,9 @@ export class Game {
       !this.sites.cases.some(c => Math.hypot(c.x - x, c.z - z) < 1.0));
     const layout=rollCover(this.nav,this.movable.map(({prop,barrel})=>({
       hx:prop.hx,hz:prop.hz,barrel:!!barrel
-    })),this.stations,random,this.session.pack?this.sites.cases:[]);
+    })),this.stations,random,[
+      ...(this.session.pack?this.sites.cases:[]),...this.terminalDefs,...this.physicalProps.all
+    ]);
     this.movable.forEach(({prop,box,barrel},i)=>{
       const spot=layout[i];
       prop.x=spot.x;prop.z=spot.z;prop.rot=spot.rot;
@@ -1176,9 +1191,13 @@ export class Game {
     this.particles.reset();
     this.destruction.reset();
 
+    this.draggingProp=false;
     this.terminals.reset();
     this.doorHardware.clear();
-    for (const def of this.terminalDefs) if (def.kind === 'breaker') this.terminals.state(def.id).on = true;
+    for (const def of this.terminalDefs) {
+      if (def.kind === 'breaker') this.terminals.state(def.id).on = true;
+      this.syncTerminal(def);
+    }
     for (const id of this.shutterBoxes.keys()) {
       this.collision.setDynamicActive('shutter:' + id, false);
       const door = this.terminalMeshes.get(id)?.getObjectByName('shutter-door');
@@ -1272,13 +1291,13 @@ export class Game {
       attempt:this.attempt,paid:this.paid,plus:this.plus,seed:this.runSeed,wave:this.wave,
       points:this.points,kills:this.kills,headshots:this.headshots,elapsed:this.session.elapsed,
       difficulty:this.difficulty,modifiers:[...this.activeModifiers],
-      signalState:this.resonance.snapshot(),heardEcho:this.heardEcho,
-      region:this.region.snapshot(),dread:this.dread.snapshot(),anomalies:this.anomalies.snapshot(),
+      receiver:this.portableRadio.snapshot(),signalState:this.resonance.snapshot(),heardEcho:this.heardEcho,
+      region:this.region.snapshot(),dread:this.dread.snapshot(),anomalies:this.anomalies.snapshot(),anomalyDelay:this.anomalyTimer,lastCombat:this.lastKillAt,
       op:{...this.operation!},pack:this.session.pack!.snapshot(),grid:this.grid.snapshot(),
       player:{x:p.x,z:p.z,yaw:p.yaw,pitch:p.pitch,health:p.health,max:p.maxHealth,grenades:p.grenades},
       guns:this.weapons.loadout(),perks:[...this.perksOwned],revived:this.reviveUsed,
       ranks:this.build.entries(),buildKills:this.build.kills,crate:this.crateTimer,
-      props:this.physicalProps?.snapshot()??[],terminals:this.terminals.snapshot(),
+      props:this.physicalProps?.snapshot()??[],terminals:this.terminals.snapshot(),locks:[...this.doorHardware],
       doors:[...this.doors].filter(([,d])=>d.unlocked).map(([id])=>id),
       reinforced:[...this.barricades.values()].map(b=>b.maxHp>b.def.maxHp),
       repairs:[...this.barricades.values()].map(b=>!!b.repairCredit),
@@ -1303,12 +1322,14 @@ export class Game {
     if(!s||s.modifiers?.includes('one-life'))return false;
     this.start('operation',s.seed,s.plus,true,{difficulty:s.difficulty??'normal',modifiers:s.modifiers??[]});
     this.attempt=s.attempt;
+    this.portableRadio.restore(s.receiver);
     this.resonance.reset(s.seed,this.relays,s.signalState);
     this.heardEcho=!!s.heardEcho;
     this.echoes.begin(this.ward,this.attempt,this.linked);
     if(s.report)Object.assign(this.report,s.report);
     if(s.dread)this.dread.restore(s.dread);
     if(s.anomalies)this.anomalies.restore(s.anomalies);
+    this.anomalyTimer=s.anomalyDelay??8;this.lastKillAt=s.lastCombat??-999;
     if(s.region)Object.assign(this.region,s.region);
     this.paid=s.paid;
     this.wave=s.wave;
@@ -1365,6 +1386,8 @@ export class Game {
     this.destruction.restore(s.cover);
     this.physicalProps?.restore(s.props);
     this.terminals.restore(s.terminals);
+    this.doorHardware=new Map(s.locks??[]);
+    for(const def of this.terminalDefs)this.syncTerminal(def);
     for (const [id, box] of this.shutterBoxes) {
       const on = this.terminals.state(id).on;
       box.active = on; this.collision.setDynamicActive('shutter:' + id, on);
@@ -1386,6 +1409,7 @@ export class Game {
   }
 
   quitToMenu(): void {
+    this.anomalyFx.stop();this.anomalies.abort();
     this.phase = 'menu';
     this.echoes.root.visible=this.resonance.glyphs.visible=false;
     this.audio.stop();
@@ -1582,12 +1606,8 @@ export class Game {
       fl.light.intensity *= fl.fixture.visible?1 - 0.96 * blackout:0;
       fl.light.userData.lens.color.copy(fl.light.color).multiplyScalar(fl.light.intensity / base);
     }
-    for (const [id, lamps] of this.breakerLampLights) {
-      const on = this.terminals.state(id).on;
-      for (const l of lamps) l.intensity = on ? (l.userData.breakerBase ?? l.intensity) : 0;
-    }
     this.radio.update(activeDt);
-    this.acoustic?.update(dt);
+
     this.horrorTimer -= activeDt;
     if (!this.operation && this.phase === 'playing' && this.horrorTimer <= 0) {
       this.horrorTimer = 4;
@@ -1614,6 +1634,7 @@ export class Game {
   // --- Core update --------------------------------------------------------------
 
   private update(dt: number): void {
+    this.acoustic?.update(dt);
     this.session.elapsed += dt;
     if(this.blackout||!this.grid.online||this.director.encounter==='Blackout'&&this.director.weather>.5)this.report.dark+=dt;
     if(this.operation){
@@ -1666,7 +1687,7 @@ export class Game {
     if(this.phase==='playing'){this.updateRadio(dt);}
     if(!this.daily&&!this.zombies.grab.actor){
       if(this.input.pressed('KeyJ')){this.openChoice();this.workbench();return;}
-      if(this.input.pressed('KeyK')&&this.dossier){this.openChoice();this.intel();return;}
+      if(this.input.pressed('KeyK')){this.openChoice();if(this.dossier)this.intel();else this.fieldArchive();return;}
     }
     const pack=this.session.pack;
     if(pack){
@@ -1724,12 +1745,13 @@ export class Game {
       // Only consume the click when the throw actually happened.
       if (this.physicalProps.throwProp(this.player.camera)) this.input.mouse.left = false;
     }
+    if(!this.input.isDown('KeyF')||this.input.pressed('KeyF'))this.draggingProp=false;
     this.physicalProps?.update(dt,{
       px:this.player.x, pz:this.player.z, py:this.player.position.y, pyaw:this.player.yaw,
       pvx:this.player.vel.x, pvz:this.player.vel.z,
       actors:this.zombies.actorPositions(),
       camera:this.player.camera,
-      pulling:this.input.isDown('KeyF'),
+      pulling:this.draggingProp,
       reducedMotion:this.settings.reducedMotion,
     });
     if(this.physicalProps?.moved){this.collision.reindexDynamics();this.physicalProps.moved=false;}
@@ -2127,34 +2149,46 @@ export class Game {
   /** Drive the Anomaly System: quiet-period triggers, never during protection. */
   private updateAnomalies(dt: number): void {
     if (this.phase !== 'playing' || this.wave === 0) return;
-    const host = this.anomalyHost();
+    const ready=this.anomalies.tick(dt);
     const protectedArea = !!this.session.boss || (this.operation?.extraction !== 'none' && !!this.operation) || this.dread.stress > 0.62;
     if (this.anomalyFx.active) {
+      const host=this.anomalyHost();
       if (protectedArea) { this.anomalyFx.stop(); this.anomalies.abort(); return; }
       if (this.anomalyFx.update(dt, host) !== 'active') this.anomalies.finish();
       return;
     }
-    if ((this.anomalyTimer -= dt) > 0) return;
+    if (!ready || protectedArea || (this.officeFX && this.waveActive) || this.dread.events.current || this.transmission.figure.root.visible ||
+        (this.anomalyTimer -= dt) > 0) return;
+    const host=this.anomalyHost();
     this.anomalyTimer = 6;
     const visibleFor = (def: AnomalyDef) => {
       const p = this.player.camera.position;
-      const dx = def.anchor.x - p.x, dy = 1.6 - p.y, dz = def.anchor.z - p.z;
+      const dx = def.anchor.x - p.x, dy = floorAt(def.anchor.x,def.anchor.z)+1.6 - p.y, dz = def.anchor.z - p.z;
       const dist = Math.hypot(dx, dz);
       if (dist < 1.5 || dist > 45) return false;
       const facing = -Math.sin(this.player.yaw) * dx - Math.cos(this.player.yaw) * dz;
       return facing > dist * 0.3 && this.collision.clearSegment(p.x, p.y, p.z, dx, dy, dz);
     };
     const ctx: AnomalyContext = {
-      location: this.location, chapter: chapter(this.wave), wave: this.wave,
+      location: this.location, chapter: chapter(this.wave)+1, wave: this.wave,
       exposure: this.resonance.level, stress: this.dread.stress, health: this.player.health,
       waveActive: this.waveActive, power: this.grid.online, dark: this.blackout || !this.grid.online,
-      safeRoom: !!safeRoomAt(this.player.x, this.player.z),
-      recentCombat: this.waveActive ? 0 : this.session.elapsed - this.lastKillAt,
+      safeRoom: this.ward?Math.hypot(this.player.x-mercyMed.x,this.player.z-mercyMed.z)<2.4:!this.officeFX&&!!safeRoomAt(this.player.x, this.player.z),
+      recentCombat: this.session.elapsed - this.lastKillAt,
       deaths: this.deathsThisSession + this.echoes.entries.length,
       elapsed: this.session.elapsed, daily: !!this.daily, campaign: !!this.operation,
       inView: false, reducedMotion: this.settings.reducedMotion, reducedFlashes: this.settings.reducedFlashes,
     };
-    const def = this.anomalies.tryTrigger(ctx, visibleFor);
+    const def = this.anomalies.tryTrigger(ctx, visibleFor, candidate=>{
+      if(candidate.id==='knock')return !!host.lockedDoor();
+      if(candidate.id==='wrong-time')return this.lastDeathAt>0;
+      if(['helicopter','intercom','return-signal','last-shift'].includes(candidate.id))return true;
+      const {x,z}=candidate.anchor;
+      const dist=Math.hypot(this.player.x-x,this.player.z-z);
+      return dist>=2&&dist<=(candidate.needsHidden?11:20)&&
+        this.collision.clearSegment(this.player.x,this.player.position.y+1.5,this.player.z,
+          x-this.player.x,floorAt(x,z)-this.player.position.y,z-this.player.z);
+    });
     if (def) {
       this.anomalies.setArchive(this.anomalyArchive.discoveredIds);
       this.anomalyArchive.record(def, ctx.exposure);
@@ -2176,15 +2210,22 @@ export class Game {
     const doorsProvider=():AcousticDoor[]=>{
       const out:AcousticDoor[]=[];
       for(const d of this.doors.values()){
-        out.push({x:d.def.x,y:1.2,z:d.def.z,open:d.unlocked,reinforced:d.def.style==='blast'||d.def.style==='bulkhead'||d.def.style==='shutter',glassBroken:d.glassBroken});
+        out.push({x:d.def.x,y:floorAt(d.def.x,d.def.z)+1.2,z:d.def.z,open:d.unlocked,reinforced:d.def.style==='blast'||d.def.style==='bulkhead'||d.def.style==='shutter'});
+      }
+      if(this.officeFX)for(const w of office.walls){
+        if(w.breach?.startsWith('glass_')&&this.collision.dynamicBox(w.breach)?.active===false)
+          out.push({x:w.x,y:1.2,z:w.z,open:true,reinforced:false,glassBroken:true});
       }
       return out;
     };
     this.acoustic=new AcousticSystem(
       (x,y,z,dx,dy,dz)=>this.collision.clearSegment(x,y,z,dx,dy,dz),
       doorsProvider);
+    const machinery=this.terminalDefs.find(d=>d.kind==='machinery');
     this.zombies.acousticResolver=(source:{x:number;y:number;z:number},listener:{x:number;y:number;z:number})=>
-      this.acoustic?this.acoustic.hearingFactor(source,listener):1;
+      this.acoustic?.hearingFactor(source,listener)??1;
+    this.zombies.noiseMask=(x,z)=>machinery && this.terminals.state(machinery.id).on ?
+      maskingFactor(Math.max(0,10-Math.hypot(x-machinery.x,z-machinery.z))*.025) : 1;
     this.audio.setAcousticResolver(pos=>{
       if(!this.acoustic)return undefined;
       const cam=this.player.camera.position;
@@ -2209,42 +2250,59 @@ export class Game {
    *  and logged through the campaign Radio so they stay accessible. */
   private updateRadio(dt:number){
     const r=this.portableRadio;
-    this.weapons.radioRaised=r.raised;
-    if(this.input.pressed(this.settings.radioKey)){
+    this.radioLineTime-=dt;
+    const choosingEnding=this.operation?.zeroDead&&this.operation.extraction==='approach'&&
+      Math.hypot(this.player.x-this.operation.pad.x,this.player.z-this.operation.pad.z)<2.1;
+    if(this.input.pressed(this.settings.radioKey)&&!(choosingEnding&&['KeyU','KeyY'].includes(this.settings.radioKey))){
       r.toggleRaise();
       if(r.raised) this.weapons.cancelReload();
       if(r.raised&&!r.on)r.setOn(r.battery>0);
       this.audio.play(r.raised?(r.on?'radio_on':'radio_off'):'radio_off',{bus:'radio',volume:.5});
       this.refreshRadioHud();
     }
+    this.weapons.radioRaised=r.raised;
     if(r.raised){
-      if(this.input.pressed('Comma')){r.tune(-TUNE_STEP);this.audio.play('radio_tune',{bus:'radio',volume:.4});}
-      if(this.input.pressed('Period')){r.tune(TUNE_STEP);this.audio.play('radio_tune',{bus:'radio',volume:.4});}
+      const step=Number(this.input.pressed('Period'))-Number(this.input.pressed('Comma'));
+      const hold=Number(this.input.isDown('Period'))-Number(this.input.isDown('Comma'));
+      if(step || (hold&&(this.tuningDelay-=dt)<=0)){
+        r.tune(step?step*TUNE_STEP:hold*.1);
+        this.tuningDelay=step?.28:.055;
+        this.radioLineTime=0;
+        if(step)this.audio.play('radio_tune',{bus:'radio',volume:.4});
+      }
       if(this.input.pressed('Equal')){r.setVolume(r.volume+.1);this.audio.play('radio_on',{bus:'radio',volume:.3});}
-      if(this.input.pressed('Minus')){r.setVolume(r.volume-.1);this.audio.play('radio_off',{bus:'radio',volume:.3});}
-      if(this.input.pressed('KeyV')){r.toggleSpeaker();this.audio.play(r.speaker?'radio_on':'radio_off',{bus:'radio',volume:.3});}
+      if(this.input.justPressed.delete('Minus')){r.setVolume(r.volume-.1);this.audio.play('radio_off',{bus:'radio',volume:.3});}
+      if(this.input.justPressed.delete('KeyV')){r.toggleSpeaker();this.audio.play(r.speaker?'radio_on':'radio_off',{bus:'radio',volume:.3});}
       if(this.input.pressed('KeyO')){
         r.setOn(!r.on);
         this.audio.play(r.on?'radio_on':'radio_off',{bus:'radio',volume:.5});
       }
-      if(this.input.pressed('KeyP')&&this.phase!=='playing')r.savePreset();
+      if(this.input.pressed('BracketLeft')){
+        this.radioLine=r.savePreset()?'PRESET SAVED':'PRESETS FULL';
+        this.radioLineTime=2;
+      }
+      if(this.input.pressed('BracketRight')){
+        this.radioLine=r.recall()?'PRESET RECALL':'NO PRESETS';
+        this.radioLineTime=1;
+      }
     }
-    r.update(dt,{
+    if(r.raised&&r.on)r.update(dt,{
       location:this.location,
       power:this.grid.online,
       exposure:this.resonance.level,
       anomalyActive:!!this.anomalyFx.active,
       deadSurvivors:this.echoes.entries.map(e=>'SURVIVOR W'+e.wave+' / '+e.gun),
       previousDeath:this.echoes.entries[0]?{x:this.echoes.entries[0].x,z:this.echoes.entries[0].z}:undefined,
-      draw:()=>this.session.random.events(),
+      draw:this.session.random.radio,
       onTransmission:(speaker,text,priority)=>{
+        this.radioLine=text;this.radioLineTime=Math.max(5,text.length/12);
         this.radio.say(speaker,text,priority);
         if(this.settings.captions)this.hud.caption(text,priority,0);
-        this.audio.play(r.speaker?'radio_speaker':'radio_speaker',{bus:'radio',volume:r.volume});
+        this.audio.play('radio_speaker',{bus:'radio',volume:r.volume,rate:r.speaker?.87:1});
       },
     });
     // External speaker is a real sound source: infected hear it.
-    if(r.raised&&r.on&&r.speaker){
+    if(r.raised&&r.on&&r.speaker&&r.volume>.001){
       if((this.radioSpeakerTimer-=dt)<=0){
         this.radioSpeakerTimer=2.4;
         this.zombies.noise(this.player.camera.position,'radio',this.collision);
@@ -2254,34 +2312,33 @@ export class Game {
     if(r.raised&&r.on&&r.staticLevel>.4){
       if((this.radioStaticTimer-=dt)<=0){
         this.radioStaticTimer=.45;
-        this.audio.play('radio_static',{bus:'radio',volume:.22*r.staticLevel});
+        this.audio.play('radio_static',{bus:'radio',volume:.22*r.staticLevel*r.volume});
       }
     }
     // Animate the physical receiver. When raised on a firearm the
     // support hand grabs it (WeaponSystem parents it under the palm);
     // otherwise it swings up from the left hip to a reach pose.
     if(this.radioModel&&!this.weapons.radioHeld){
-      const target=r.raised?{x:-0.22,y:-0.24,z:-0.36}:{x:-0.34,y:-0.45,z:-0.44};
-      this.radioModel.position.lerp(new THREE.Vector3(target.x,target.y,target.z),Math.min(1,dt*10));
+      const target=r.raised?this.radioHip.set(-.22,-.24,-.36):this.radioHip.set(-.34,-.45,-.44);
+      this.radioModel.position.lerp(target,Math.min(1,dt*10));
       this.radioModel.rotation.set(
         THREE.MathUtils.lerp(this.radioModel.rotation.x,r.raised?0.12:0.1,Math.min(1,dt*10)),
         THREE.MathUtils.lerp(this.radioModel.rotation.y,r.raised?-0.15:-0.25,Math.min(1,dt*10)),
         THREE.MathUtils.lerp(this.radioModel.rotation.z,r.raised?-0.05:0.15,Math.min(1,dt*10)));
       this.radioModel.visible=true;
-      this.radioModel.setDisplay(r.tuned,r.on?r.staticLevel:0,r.battery,this.session.elapsed);
-      this.refreshRadioHud();
-    } else if(this.radioModel){
-      this.radioModel.setDisplay(r.tuned,r.on?r.staticLevel:0,r.battery,this.session.elapsed);
-      this.refreshRadioHud();
     }
-    this.audio.setRadioVolume(this.settings.radioVolume*r.volume);
+    this.radioModel?.setDisplay(r.tuned,r.raised&&r.on?1-r.staticLevel:0,r.battery,this.session.elapsed);
+    this.refreshRadioHud();
   }
   private refreshRadioHud(){
     const r=this.portableRadio;
     if(!r.raised){this.hud.setRadio(null);return;}
-    const station=FREQUENCIES.find(f=>Math.abs(f.mhz-r.tuned)<.06);
-    const state=!r.on?'OFF':r.battery<=0?'NO POWER':r.speaker?'SPKR':'EAR';
-    this.hud.setRadio((station?station.name:'-- --')+'  '+r.tuned.toFixed(2)+' MHz  '+state+'  BAT '+Math.round(r.battery)+'%');
+    const station=r.station();
+    const state=r.battery<=0?'NO POWER':!r.on?'OFF':r.speaker?'SPKR':'EAR';
+    const label=r.on&&r.staticLevel<.66?station?.name:'';
+    this.hud.setRadio((label||'SCAN')+'  '+r.tuned.toFixed(2)+' MHz  '+state+
+      '  BAT '+Math.ceil(r.battery)+'%  VOL '+Math.round(r.volume*100)+'%'+
+      (this.radioLineTime>0?'\n'+this.radioLine:'\n, . TUNE    [ SAVE    ] RECALL    V SPKR    O POWER'));
   }
   private broadcast(message:string){
     if(!this.operation)return;
@@ -2846,6 +2903,13 @@ export class Game {
     this.panel.show('Field dossier','OPTIONAL · '+(this.ward?'SAINT MERCY':'OUTPOST 13')+' · RUN '+this.runSeed,cards,this.finishChoice);
   }
 
+  private fieldArchive(){
+    this.panel.show('Field archive','RECOVERED ACROSS DEPLOYMENTS',[
+      {category:'Anomalies',name:'Discovery archive',detail:this.anomalyArchive.count+' / 24 documented',color:'#9de4ce',pick:()=>this.anomalyArchiveView()},
+      {category:'Radio',name:'Transmissions',detail:this.portableRadio.discovered.length+' / '+FREQUENCIES.length+' documented',color:'#ffbc68',pick:()=>this.radioArchiveView()}
+    ],this.finishChoice);
+  }
+
   private anomalyArchiveView(){
     const cards:Choice[]=this.anomalyArchive.entries.map(e=>({
       category:(e.location==='outpost'?'OUTPOST 13':e.location==='hospital'?'SAINT MERCY':'ORBIT SYSTEMS')+' · SIGNAL '+e.exposure+'%',
@@ -2853,19 +2917,23 @@ export class Game {
       detail:e.observation+' Evidence: '+e.evidence,color:'#9de4ce',pick:()=>this.anomalyArchiveView()}));
     const undiscovered=24-this.anomalyArchive.count;
     if(undiscovered)cards.push({category:'Undocumented',name:'??? · '+undiscovered+' remaining',detail:'Some things are only noticed the second time. The archive keeps what you can prove.',color:'#899999',pick:()=>this.anomalyArchiveView()});
-    this.panel.show('Anomaly archive',this.anomalyArchive.count+' / 24 documented · Undiscovered encounters stay mysterious',cards,()=>this.intel());
+    this.panel.show('Anomaly archive',this.anomalyArchive.count+' / 24 documented · Undiscovered encounters stay mysterious',cards,()=>this.dossier?this.intel():this.fieldArchive());
   }
 
   private radioArchiveView(){
     const cards:Choice[]=this.portableRadio.discovered.map(d=>{
       const f=FREQUENCIES.find(x=>x.id===d.id);
       if(!f)return null;
-      return {category:f.mhz.toFixed(1)+' MHz · '+f.name, name:'Documented',
-        detail:'Exposure '+f.exposureMin+'%+ to hear'+(f.powerRequired?' · Needs power':'')+'. Lines repeat while tuned; raise the radio to listen.', color:'#ffbc68', pick:()=>this.radioArchiveView()};
+      return {category:f.mhz.toFixed(1)+' MHz · '+f.name, name:'Tune receiver',
+        detail:d.transcript??f.lines[0], color:'#ffbc68', pick:()=>{
+          this.portableRadio.tuned=f.mhz;
+          this.radioLine=d.transcript??f.lines[0];this.radioLineTime=9;
+          this.finishChoice();
+        }};
     }).filter((c):c is Choice=>!!c);
     const undiscovered=FREQUENCIES.length-this.portableRadio.discovered.length;
     if(undiscovered)cards.push({category:'Undocumented',name:'??? · '+undiscovered+' frequencies',detail:'Silent frequencies may only open at higher Signal Exposure. Tune by ear.',color:'#899999',pick:()=>this.radioArchiveView()});
-    this.panel.show('Radio transmissions',this.portableRadio.discovered.length+' / '+FREQUENCIES.length+' documented · Presets: '+(this.portableRadio.presets.length?this.portableRadio.presets.map(n=>n.toFixed(1)).join(', '):'none'),cards,()=>this.intel());
+    this.panel.show('Radio transmissions',this.portableRadio.discovered.length+' / '+FREQUENCIES.length+' documented · Presets: '+(this.portableRadio.presets.length?this.portableRadio.presets.map(n=>n.toFixed(1)).join(', '):'none'),cards,()=>this.dossier?this.intel():this.fieldArchive());
   }
 
   private showPack(discard=false,message=''){
@@ -3037,35 +3105,58 @@ export class Game {
     show(false);
   }
 
+  private syncTerminal(def: TerminalDef){
+    const state=this.terminals.state(def.id);
+    const mesh=this.terminalMeshes.get(def.id);
+    if(!mesh)return;
+    if(def.kind==='camera')this.monitors.selectFeed(state.camIndex);
+    if(def.kind==='breaker')this.officeFX?.setCircuit(def.id,state.on);
+    if(def.kind==='extinguisher'){mesh.visible=!state.on;return;}
+    const led=mesh.getObjectByName('led') as THREE.Mesh | undefined;
+    if(led)(led.material as THREE.MeshBasicMaterial).color.setHex(state.on?0x40ff70:0xffb040);
+  }
+
   private activateTerminal(def: TerminalDef): void {
+    const state=this.terminals.state(def.id);
+    const position=new THREE.Vector3(def.x,floorAt(def.x,def.z)+1.2,def.z);
+    const gate=this.shutterBoxes.get(def.id);
+    if(gate&&!state.on){
+      const inside=(p:{x:number;z:number})=>p.x>gate.minX-.45&&p.x<gate.maxX+.45&&p.z>gate.minZ-.45&&p.z<gate.maxZ+.45;
+      if(inside(this.player)||this.zombies.actorPositions().some(inside)||this.physicalProps.all.some(p=>p.box.active&&inside(p))){
+        this.hud.showKillfeed('SHUTTER BLOCKED','#ffaa75');return;
+      }
+    }
     if (def.kind === 'extinguisher') {
-      if (this.routeFire.visible && Math.hypot(this.player.x - this.routeFire.position.x, this.player.z - this.routeFire.position.z) < 4) {
+      if(!state.on){
+        state.on=true;
+        this.syncTerminal(def);
+        this.hud.showKillfeed('EXTINGUISHER TAKEN · [F] NEAR FIRE','#9fe8ff');
+      }else if(this.routeFire.visible && this.player.position.distanceTo(this.routeFire.position)<4){
         this.routeFire.visible = this.routeFire.box.active = false;
         this.collision.reindexDynamics();
         this.refreshGeometry();
         this.audio.play('paper', { pos: this.player.position, volume: .8 });
         this.hud.showKillfeed('FIRE SUPPRESSED', '#9fe8ff');
-        this.zombies.noise(this.player.position, 'door', this.collision);
-      } else {
-        this.hud.showKillfeed('NO FIRE IN RANGE', '#ffaa75');
-        this.audio.play('empty', { volume: .4 });
+        this.zombies.noise(this.player.position,'door',this.collision);
+        state.on=false;
+        this.syncTerminal(def);
       }
       return;
     }
     const result = this.terminals.activate(def);
     if (!result) return;
-    // LED reflects the terminal's state: green on, amber off.
-    const led = this.terminalMeshes.get(def.id)?.getObjectByName('led') as THREE.Mesh | undefined;
-    if (led) (led.material as THREE.MeshBasicMaterial).color.setHex(this.terminals.state(def.id).on ? 0x40ff70 : 0xffb040);
-    if (result.cue) this.audio.play(result.cue, { pos: new THREE.Vector3(def.x, 1.2, def.z) });
-    if (result.caption && this.settings.captions) this.caption(result.caption, new THREE.Vector3(def.x, 1.2, def.z), 2);
+    if(result.effect==='camera'){
+      const feed=this.monitors.selectFeed(state.camIndex);
+      state.camIndex=feed.index;
+      result.caption=feed.label;
+    }else this.syncTerminal(def);
+    if (result.cue) this.audio.play(result.cue, { pos: position });
+    if (result.caption && this.settings.captions) this.caption(result.caption, position, 2);
+    else if(result.caption)this.hud.showKillfeed(result.caption,'#9fe8ff');
     if (result.effect === 'breaker') {
-      for (const i of def.lights ?? []) {
-        const fl = this.builtMap!.flickerLights[i];
-        if (fl) fl.light.userData.breakerId = def.id;
-      }
+      this.setGridLighting();
     } else if (result.effect === 'intercom') {
-      this.zombies.noise(new THREE.Vector3(def.x, 1, def.z), 'door', this.collision);
+      this.zombies.noise(position, 'scream', this.collision);
     } else if (result.effect === 'shutter') {
       const box = this.shutterBoxes.get(def.id);
       const door = this.terminalMeshes.get(def.id)?.getObjectByName('shutter-door');
@@ -3085,6 +3176,7 @@ export class Game {
       if (d < hz.radius) {
         this.hazardTimer = 6;
         if (this.settings.captions) this.caption(hz.warning, this.player.position, 2);
+        else this.hud.showKillfeed(hz.warning,'#ffaa75');
         this.audio.play(this.locationKey() === 'ward' ? 'machinery' : 'structural', { pos: this.player.position, volume: .4 });
         return;
       }
@@ -3133,7 +3225,8 @@ export class Game {
     for (const [i,lamp] of lamps.entries()) {
       if(this.ward&&!this.builtMap!.panels.get("fixture:"+i)?.visible){lamp.intensity=0;continue;}
       lamp.color.setHex(this.ward ? (lit?(lamp.userData.wardColor??0xb7fff4):0x91a8ae) : this.grid.online ? 0x97edff : 0xff5422);
-      lamp.intensity = lit ? 34 : 7;
+      const breaker=lamp.userData.breakerId;
+      lamp.intensity = breaker&&!this.terminals.state(breaker).on ? 0 : lit ? 34 : 7;
     }
   }
 
@@ -3148,8 +3241,8 @@ export class Game {
   }
 
   private getNearestInteraction(): { pry?:FieldSites['cases'][number]; prompt: string; action: () => void } | null {
+    const phone=this.anomalyFx.active?.anchor;
     const anomaly=this.anomalyFx.interaction();
-    if(anomaly)return anomaly;
     const px = this.player.x;
     const pz = this.player.z;
     const op=this.operation;
@@ -3473,26 +3566,40 @@ export class Game {
       consider(d, prompt, action);
     }
 
+    if(anomaly&&phone){
+      const dx=phone.x-px,dz=phone.z-pz;
+      if(Math.hypot(dx,dz)<2.2&&this.collision.clearSegment(px,this.player.position.y+1.4,pz,dx,-.3,dz))
+        consider(Math.hypot(dx,dz),anomaly.prompt,anomaly.action,1);
+    }
     // V5.6: carried distraction, loose furniture, environmental terminals.
     if(this.physicalProps?.carried){
       const c=this.physicalProps.carried;
-      return {prompt:`[F] DROP ${c.def.label.toUpperCase()} · CLICK TO THROW`,action:()=>{this.physicalProps!.drop(this.player.camera,this.collision);}};
+      return {prompt:`[F] DROP ${c.def.label.toUpperCase()}${c.def.throwable?' · CLICK TO THROW':''}`,action:()=>{
+        if(!this.physicalProps.drop(this.player.camera,this.collision))this.hud.showKillfeed('NO ROOM TO DROP','#ffaa75');
+      }};
     }
     if(this.physicalProps){
       const near=this.physicalProps.nearest(px,pz,this.player.yaw);
       if(near&&near.action==='pickup'&&near.prop.def.carryable)consider(near.dist,near.prompt,()=>{
         if(this.physicalProps!.pickUp(near.prop,this.player.camera))this.audio.play('door_unlock',{pos:this.player.position,volume:.4});
       },1);
-      else if(near&&near.action==='drag')consider(near.dist,near.prompt,()=>{/* hold F to drag — handled in the physics update */},1);
+      else if(near&&near.action==='drag')consider(near.dist,near.prompt,()=>{this.draggingProp=true;},1);
     }
     for(const def of this.terminalDefs){
+      const s=this.terminals.state(def.id);
+      if(def.kind==='extinguisher'&&s.on){
+        if(this.routeFire.visible&&this.player.position.distanceTo(this.routeFire.position)<4)
+          consider(0,'[F] SUPPRESS FIRE',()=>this.activateTerminal(def));
+        continue;
+      }
       const d=Math.hypot(px-def.x,pz-def.z);
       if(d>2.6)continue;
-      const s=this.terminals.state(def.id);
+      if(def.kind!=='shutter'&&!this.collision.clearSegment(px,this.player.position.y+1.25,pz,
+        def.x-px,floorAt(def.x,def.z)-this.player.position.y,def.z-pz))continue;
       if(def.kind==='breaker')consider(d,`[F] ${def.label} · ${def.room} LIGHTS ${s.on?'ON':'OFF'}`,()=>this.activateTerminal(def));
       else if(def.kind==='intercom')consider(d,'[F] USE INTERCOM',()=>this.activateTerminal(def));
-      else if(def.kind==='camera')consider(d,`[F] SWITCH CAMERA · CAM 0${s.camIndex+1}`,()=>this.activateTerminal(def));
-      else if(def.kind==='extinguisher')consider(d,'[F] USE FIRE EXTINGUISHER',()=>this.activateTerminal(def));
+      else if(def.kind==='camera')consider(d,'[F] SWITCH SECURITY FEED',()=>this.activateTerminal(def));
+      else if(def.kind==='extinguisher')consider(d,'[F] TAKE FIRE EXTINGUISHER',()=>this.activateTerminal(def));
       else if(def.kind==='shutter')consider(d,`[F] ${def.label} · ${s.on?'CLOSED':'OPEN'}`,()=>this.activateTerminal(def));
       else consider(d,`[F] ${def.label} · ${s.on?'RUNNING':'STOPPED'}`,()=>this.activateTerminal(def));
     }
@@ -3658,8 +3765,7 @@ export class Game {
     // Distant doors are muffled by the zone between player and door.
     const doorDist=Math.hypot(this.player.x-d.def.x,this.player.z-d.def.z);
     this.audio.play(doorDist>18?'distant_door':'door_unlock', { pos: new THREE.Vector3(d.def.x, 1.5, d.def.z), volume: doorDist>18?.5:1 });
-    if(zoneAcoustics(d.def.x,d.def.z,this.location==='office').detail==='drip')d.glassBroken=true;
-    this.acoustic?.invalidate();
+
     this.hud.showKillfeed(!free && d.def.cost ? `${d.def.label} UNLOCKED (-${d.def.cost})` : `${d.def.label} OPEN`, '#7fb069');
   }
 
@@ -3869,6 +3975,8 @@ export class Game {
     this.player.setFOV(this.settings.fov);
     this.player.camera.userData.baseFov = this.settings.fov;
     this.audio.setVolumes(this.settings.masterVolume, this.settings.musicVolume, this.settings.sfxVolume,this.settings.ambienceVolume,this.settings.nightMix);
+    this.audio.setRadioVolume(this.settings.radioVolume);
+    this.audio.setReducedDynamicRange(this.settings.reducedDynamicRange);
     if(this.appliedGraphics!==this.settings.graphics) this.applyGraphicsPreset();
     this.applyComfort();
   }
@@ -3878,6 +3986,8 @@ export class Game {
   dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.resize);
+    this.anomalyFx.dispose();
+    this.radioModel?.dispose();
     this.lights.dispose();
     document.removeEventListener('visibilitychange',this.onVisibility);
     window.removeEventListener('blur',this.onBlur);

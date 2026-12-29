@@ -372,6 +372,10 @@ export function buildOffice(scene:T.Scene,effects:OfficeEffects):BuiltMap{
   for(const [geometry,finishes] of batches)for(const [material,items] of finishes){
     const batch=new T.InstancedMesh(geometry,material,items.length);
     items.forEach(({matrix,color},i)=>{batch.setMatrixAt(i,matrix);batch.setColorAt(i,new T.Color(color));});
+    if(material===pool||material===lit)items.forEach(({matrix,color},index)=>{
+      const [x,y,z]=matrix.elements.slice(12,15);
+      if(material===pool||Math.abs(y-4.077)<.001)effects.registerFixture(batch,index,x,z,color);
+    });
     batch.receiveShadow=true;
     batch.castShadow=(material===plastic||material===brushed)&&geometry!==plane;
     scene.add(batch);
