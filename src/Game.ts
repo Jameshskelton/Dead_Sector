@@ -4207,6 +4207,8 @@ export class Game {
     this.anomalyFx.dispose();
     this.radioModel?.dispose();
     this.lights.dispose();
+    this.storm.lamp.map?.dispose();
+    this.storm.lamp.dispose();
     document.removeEventListener('visibilitychange',this.onVisibility);
     window.removeEventListener('blur',this.onBlur);
     document.removeEventListener('pointerlockchange',this.onPointerLock);

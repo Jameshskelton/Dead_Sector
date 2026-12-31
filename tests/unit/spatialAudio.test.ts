@@ -54,6 +54,9 @@ it('renders distinct bounded samples with quiet endpoints',()=>{
 
 class Param {
   value=0;
+  cancelScheduledValues(){}
+  setValueAtTime(value:number){this.value=value;}
+  linearRampToValueAtTime(value:number){this.value=value;}
   setTargetAtTime(value:number){this.value=value;}
 }
 class NodeStub{
@@ -90,6 +93,14 @@ it('reserves combat voices, respects separate mutes and resets cleanly',()=>{
     expect(audio['ambience'].gain.value).toBe(0);
     expect(audio['effects'].gain.value).toBe(.6);
     expect(audio['trim'].gain.value).toBeLessThan(.6);
+    const mix={weather:0,powered:true,pickup:0};
+    audio.update(33,100,mix);
+    expect(audio['gate'].gain.value).toBe(0);
+    audio.play('pipe',{ambient:true});
+    expect(audio['gate'].gain.value).toBe(0);
+    audio.play('rifle');
+    expect(audio['gate'].gain.value).toBe(1);
+    audio['voices'].clear();
     const pos=new THREE.Vector3(0,1,-10);
     for(let i=0;i<55;i++){
       graph.currentTime+=.22;

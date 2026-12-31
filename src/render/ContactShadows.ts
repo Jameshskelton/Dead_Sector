@@ -12,7 +12,7 @@ export class ContactShadows extends T.InstancedMesh<T.PlaneGeometry,T.MeshBasicM
     const rgba=new Uint8Array(32*32*4);
     for(let i=0;i<1024;i++){
       const r=((i%32-15.5)**2+((i>>5)-15.5)**2)/256;
-      rgba.set([14,10,15,Math.round(158*Math.max(0,1-r)**2)],4*i);
+      rgba.set([14,10,15,Math.round(195*Math.max(0,1-r)**1.7)],4*i);
     }
     const map=new T.DataTexture(rgba,32,32);
     map.magFilter=T.LinearFilter;
@@ -35,7 +35,7 @@ export class ContactShadows extends T.InstancedMesh<T.PlaneGeometry,T.MeshBasicM
       const prone=z.state==='dormant'||z.state==='dying'||z.trauma.down||z.def.isCrawler;
       const size=z.def.scale;
       this.stamp.position.set(x,y+.013,depth);
-      this.stamp.scale.set(1.17*size,1,(prone?2.4:.94)*size);
+      this.stamp.scale.set(1.29*size,1,(prone?2.56:1.17)*size);
       this.stamp.rotation.set(0,z.yaw,0);
       this.stamp.quaternion.premultiply(this.slope.setFromAxisAngle(this.axis,Math.atan(grade)));
       if(!office){

@@ -13,6 +13,12 @@ export class AudioSystem {
   office=false;
   private ctx:AudioContext|null=null;
   private master!:GainNode;
+  private gate!:GainNode;
+  private stillTime=0;
+  private silent=false;
+  private nextPause=32;
+  private followUp=0;
+  private source=new THREE.Vector3();
   private score?:HorrorScore;
   private music!:GainNode;
   private radioBus!:GainNode;
@@ -62,7 +68,8 @@ export class AudioSystem {
     this.compressor.release.value=.17;
     this.compressor.knee.value=9;
     this.trim=ctx.createGain();
-    this.master.connect(this.compressor).connect(this.trim).connect(ctx.destination);
+    this.gate=ctx.createGain();
+    this.master.connect(this.gate).connect(this.compressor).connect(this.trim).connect(ctx.destination);
     this.effects=ctx.createGain();
     this.ambience=ctx.createGain();
     this.music=ctx.createGain();
@@ -132,6 +139,23 @@ export class AudioSystem {
 
   update(dt:number,health:number,mix:Mix){
     if(!this.ctx)return;
+    // A quiet interval can only start outside combat. Gate the entire mix,
+    // including the convolution tail, without touching the user's sliders.
+    const calm = health>=60 && this.pressure===0 && !mix.pickup && !mix.fire;
+    this.stillTime += dt;
+    // Defer a missed pause until the next safe lull between waves.
+    if(!calm && this.silent)this.stillTime=0;
+    if(this.silent && this.stillTime>this.nextPause+3.6){
+      this.stillTime=0;
+      this.nextPause=39+Math.random()*34;
+    }
+    if(!this.silent)this.stillTime=Math.min(this.nextPause,this.stillTime);
+    this.setSilence(calm && this.stillTime>=this.nextPause);
+    if(this.followUp>0){
+      this.followUp-=dt;
+      if(this.followUp<=0 && calm && !this.silent && !mix.hush)
+        this.play('distant_steps',{ambient:true,volume:.54,rate:.81,pos:this.source});
+    }
     if(this.hushed!==!!mix.hush){
       this.hushed=!!mix.hush;
       this.applyVolumes();
@@ -179,14 +203,35 @@ export class AudioSystem {
       if(this.office && (id==='keys'||id==='phone'))
         pos.set(Math.round(p.x/20)*20,1.1,p.z>0?10:-10);
       if(id==='wreck')pos.set(6.1,1,-5.1);
+      if(id==='distant_steps' || id==='pounding' || id==='keys'){
+        // Continue across the same doorway instead of choosing another random bearing.
+        this.source.copy(pos);
+        this.source.x-=Math.sin(angle)*2.8;
+        this.source.z+=Math.cos(angle)*2.8;
+        this.followUp=1.35;
+      }
       this.play(id,{ambient:true,volume:.76,rate:.91+Math.random()*.18,pos});
     }
+  }
+
+  private setSilence(value:boolean){
+    if(this.silent===value || !this.ctx)return;
+    this.silent=value;
+    const gain=this.gate.gain,t=this.ctx.currentTime;
+    gain.cancelScheduledValues(t);
+    gain.setValueAtTime(gain.value,t);
+    gain.linearRampToValueAtTime(value?0:1,t+(value?.28:.018));
   }
 
   play(soundId:string,opts:SoundOptions={}){
     const ctx=this.ctx;
     if(!ctx||opts.volume===0)return;
     const t=ctx.currentTime,p=opts.pos;
+    if(this.silent){
+      if(opts.ambient || soundId==='thunder' || soundId==='drip')return;
+      this.stillTime=0;
+      this.setSilence(false);
+    }
     const distance=p?p.distanceTo(this.ear):0;
     const walker=soundId==='zombie_footstep';
     const vocal=!!vocalProfiles[soundId];
@@ -278,6 +323,9 @@ export class AudioSystem {
     this.voices.clear();
     this.buffers.clear();
     this.cooldown.clear();
+    this.stillTime=this.followUp=0;
+    this.nextPause=32;
+    this.silent=false;
     this.heartbeat=this.pressure=0;
     this.thunder=12;
     this.detail=4;

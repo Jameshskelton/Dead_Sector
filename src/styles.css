@@ -498,3 +498,23 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline:3px so
 #hud .hud-label { letter-spacing: .16em; color: #c8bdab; }
 #hud .hud-big { font-size: 26px; letter-spacing: -.04em; }
 #hud-health-bar { height: 9px; }
+#hud :is(#hud-bottom-left,#hud-bottom-right,#hud-top) {
+  font-family: "Courier New", Courier, monospace;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 1px 2px 1px #090a08;
+}
+body:not(.contrast-hud) #hud :is(#hud-bottom-left,#hud-bottom-right) {
+  background: linear-gradient(90deg, #0d0e0bcc, #13130f66);
+  border: 0;
+  border-top: 1px solid #c0af8647;
+  padding: 8px 13px;
+}
+#hud #hud-ammo { font-size: clamp(26px, 3vw, 36px); letter-spacing: -.05em; }
+#hud #hud-ammo-res { font-size: .58em; }
+#hud #hud-weapon-name { font-size: 12px; letter-spacing: .12em; }
+#hud #hud-top { gap: 5px; top: 12px; }
+#hud #hud-health-bar { height: 8px; }
+@media (max-width: 720px) {
+  #hud #hud-top .hud-panel { padding: 5px; min-width: 54px; }
+  #hud #hud-top .hud-big { font-size: 19px; }
+}

@@ -361,6 +361,7 @@ export function buildWeaponModel(kind: WeaponModelKind,id?:string,held=true): We
       part(group, steel(0x6a706c), 0, -0.055, 0.085, 0.03, 0.014, 0.02, 'mag-release');
 
       slide = new THREE.Group();
+      slide.name = 'slide-body';
       if (hammer) {
         // Desert Eagle: wide open slide, exposed barrel, top compensator.
         part(slide, steel(0x6e6a60, 0.3), -0.042, 0.05, -0.04, 0.016, 0.05, 0.32, 'slide-rail-l');

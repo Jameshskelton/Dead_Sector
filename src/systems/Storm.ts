@@ -72,7 +72,20 @@ export class Storm {
     this.lamp.shadow.normalBias = 0.014;
     this.lamp.shadow.bias = -.00018;
     this.lamp.shadow.camera.far = this.lamp.distance;
-    this.lamp.penumbra = .58;
+    this.lamp.penumbra = .71;
+    // A chipped reflector and faint concentric spill share one shadow pass.
+    const pixels=new Uint8Array(64*64*4);
+    for(let i=0;i<4096;i++){
+      const x=(i%64-31.5)/32,y=(Math.floor(i/64)-31.5)/32;
+      const radius=Math.hypot(x,y);
+      const rim=Math.exp(-((radius-.48)**2)*170);
+      const notch= x<-.21 && Math.abs(y-.38*x)<.041 ? .76 : 1;
+      const v=Math.round((158+79*Math.exp(-radius*radius*11)+31*rim)*notch);
+      pixels.set([v,v,Math.round(v*.94),255],4*i);
+    }
+    this.lamp.map=new THREE.DataTexture(pixels,64,64);
+    this.lamp.map.magFilter=THREE.LinearFilter;
+    this.lamp.map.needsUpdate=true;
     camera.add(this.lamp, this.lamp.target);
     this.streaks.frustumCulled = false;
     this.rain.setUsage(THREE.DynamicDrawUsage);

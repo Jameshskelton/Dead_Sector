@@ -45,6 +45,13 @@ it('batches 96 animated actors, preserves missing limbs and restores hits after 
   expect(groups.children.reduce((n,m)=>n+(m as THREE.InstancedMesh).count,0)).toBe(expected);
   expect(expected).toBeGreaterThan(1900);
   groups.restore();
+  // Pull back: every actor stays in view but the smallest details drop out.
+  camera.position.z=32;
+  groups.prepare(h.actors,camera);
+  const distant=groups.children.reduce((n,m)=>n+(m as THREE.InstancedMesh).count,0);
+  expect(distant).toBeLessThan(expected*.8);
+  expect(distant).toBeGreaterThan(96*12);
+  groups.restore();
   expect(nearest.parts.armR.visible).toBe(false);
   expect(trace()?.id).toBe(nearest.id);
   expect(trace()?.distance).toBe(before?.distance);

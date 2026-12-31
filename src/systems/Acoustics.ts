@@ -81,6 +81,7 @@ export function texture(kind:Layer,length=4,rate=16000){
 export class Soundscape{
   private levels=new Map<Layer,GainNode>();
   private wet:GainNode;
+  private filter:BiquadFilterNode;
   private next=0;
   private duckUntil=0;
   constructor(private ctx:AudioContext,fx:GainNode,output:GainNode,ambience:GainNode){
@@ -96,7 +97,7 @@ export class Soundscape{
     const echo=ctx.createConvolver();
     echo.normalize=false;
     echo.buffer=impulse;
-    const damp=ctx.createBiquadFilter();
+    const damp=this.filter=ctx.createBiquadFilter();
     damp.frequency.value=2900;
     this.wet=ctx.createGain();
     this.wet.gain.value=.04;
@@ -130,6 +131,8 @@ export class Soundscape{
     };
     for(const [kind,node] of this.levels)
       node.gain.setTargetAtTime(levels[kind]*duck*(kind==="rotor" || kind==="fire" ? 1 : hush),t,duck<1 ? 0.048:.38);
+    // Softer furnishings absorb the top end of reflected footsteps.
+    this.filter.frequency.setTargetAtTime(4800-3800*room.absorption,t,.18);
     this.wet.gain.setTargetAtTime(room.reflections*(powered ? 1 : 1.22),t,.12);
   }
 }

@@ -33,22 +33,40 @@ export class Horde extends THREE.Group {
   private bounds=new THREE.Sphere(new THREE.Vector3(),2.5);
   private offset=new THREE.Vector3();
   private shifted=new THREE.Matrix4();
+  private far=false;
+  private detail=new WeakMap<THREE.Mesh,boolean>();
+  private materials=new WeakMap<THREE.Material, Map<THREE.BufferGeometry,THREE.InstancedMesh>>();
   private pack=(mesh:THREE.Object3D)=>{
     if(!(mesh instanceof THREE.Mesh)) return;
     const mat=mesh.material as THREE.MeshLambertMaterial;
-    const key=mesh.geometry.id+':'+(mat.map?.id??-1)+':'+mat.emissive.getHex();
-    let batch=this.batches.get(key);
+    // Suppress subpixel stitches and small features only in the render copy.
+    if(this.far){
+      let small=this.detail.get(mesh);
+      if(small===undefined){
+        small=Math.max(mesh.scale.x,mesh.scale.y,mesh.scale.z)<.126;
+        this.detail.set(mesh,small);
+      }
+      if(small)return;
+    }
+    let byGeometry=this.materials.get(mat);
+    if(!byGeometry)this.materials.set(mat,byGeometry=new Map());
+    let batch=byGeometry.get(mesh.geometry);
     if(!batch){
-      const base=mat.clone();
-      base.color.set(0xffffff);
-      // Facial features and fingers share the same low-poly detail mesh.
-      batch=new THREE.InstancedMesh(mesh.geometry,base,mesh.geometry.type==='IcosahedronGeometry'?8192:4096);
-      batch.count=0;
-      batch.frustumCulled=false;
-      batch.receiveShadow=true;
-      batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      this.batches.set(key,batch);
-      this.add(batch);
+      const key=mesh.geometry.id+':'+(mat.map?.id??-1)+':'+mat.emissive.getHex();
+      batch=this.batches.get(key);
+      if(!batch){
+        const base=mat.clone();
+        base.color.set(0xffffff);
+        // Facial features and fingers share the same low-poly detail mesh.
+        batch=new THREE.InstancedMesh(mesh.geometry,base,mesh.geometry.type==='IcosahedronGeometry'?8192:4096);
+        batch.count=0;
+        batch.frustumCulled=false;
+        batch.receiveShadow=true;
+        batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.batches.set(key,batch);
+        this.add(batch);
+      }
+      byGeometry.set(mesh.geometry,batch);
     }
     if(!this.offset.lengthSq()){
       batch.setMatrixAt(batch.count,mesh.matrixWorld);
@@ -68,6 +86,7 @@ export class Horde extends THREE.Group {
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     for(const batch of this.batches.values()) batch.count=0;
+    const eye=camera.matrixWorld.elements;
     for(const actor of actors){
       const root=actor.parts.root;
       if(!actor.active||actor.def.isBoss||!root.visible) continue;
@@ -77,6 +96,8 @@ export class Horde extends THREE.Group {
       if(this.frustum.intersectsSphere(this.bounds)){
         // Fall back to individual meshes for extraordinary debug hordes.
         if(this.hidden.length>=160) continue;
+        const dx=this.bounds.center.x-eye[12], dz=this.bounds.center.z-eye[14];
+        this.far=dx*dx+dz*dz>441*actor.def.scale**2;
         root.updateWorldMatrix(true,true);
         root.traverseVisible(this.pack);
       }
@@ -85,6 +106,7 @@ export class Horde extends THREE.Group {
     }
     this.offset.set(0,0,0);
     // The three resting echoes share the same geometry and materials as the horde.
+    this.far=false;
     if(bodies)for(const root of bodies){
       if(!root.visible)continue;
       root.updateWorldMatrix(true,true);

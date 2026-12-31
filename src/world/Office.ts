@@ -264,6 +264,20 @@ export function buildOffice(scene:T.Scene,effects:OfficeEffects):BuiltMap{
       for(let k=0;k<8;k++)piece(ink,-.6+k*.078,1.21,-.436,.027,.29,.012);
       piece(cream,-.314,.891,.373,.73,.067,.24,round);
       for(let k=0;k<3;k++)piece(k===2?coffee:ink,-.31,.93,.315+k*.062,.62,.023,.041);
+      // The night shift kept a stack of magnetic cartridges beside the terminal.
+      if(i%3===1){
+        for(let n=0;n<3;n++){
+          piece(n===1?coffee:ink,.249,.881+n*.053,-.313,.31,.048,.219);
+          piece(cream,.249,.881+n*.053,-.201,.24,.031,.009);
+          piece(orange,.168,.881+n*.053,-.195,.038,.022,.006);
+        }
+      }else{
+        piece(coffee,.293,.969,-.322,.178,.223,.178,cyl);
+        piece(cream,.293,1.082,-.322,.18,.013,.18,cyl);
+        piece(ink,.293,1.091,-.322,.154,.008,.154,cyl);
+        for(let k=0;k<3;k++)
+          piece(k===1?orange:ivory,.255+k*.037,1.162,-.322,.017,.274,.017,cube,plastic,0,(k-1)*.16);
+      }
       // Bakelite desk phone.
       piece(tangerine,.81,.93,-.14,.37,.16,.31,round);
       piece(ink,.81,1.016,-.085,.17,.022,.17,cyl);
@@ -406,7 +420,7 @@ export function buildOffice(scene:T.Scene,effects:OfficeEffects):BuiltMap{
       if(material===pool||Math.abs(y-4.077)<.001)effects.registerFixture(batch,index,x,z,color);
     });
     batch.receiveShadow=true;
-    batch.castShadow=(material===plastic||material===brushed)&&geometry!==plane;
+    batch.castShadow=(material===plastic||material===brushed||material===enamel)&&geometry!==plane;
     scene.add(batch);
   }
   for(const s of office.stations){

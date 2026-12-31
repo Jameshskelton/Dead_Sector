@@ -200,6 +200,17 @@ export function buildCorpse(kind:string,variant:number){
   }else{
     add(head,shard,gore,.067,.117,.102,.124,.083,.053,-.6);
   }
+  // Cheek and throat planes break the silhouette beneath the jaw.
+  for(const s of [-1,1]){
+    add(head,shard,skin,s*.103,-.108,.047,.067,.108,.103,-s*.34);
+    add(torso,shard,skin,s*.057,.402,.079,.035,.231,.039,s*.31,.25);
+    add(torso,shard,cloth,s*.138,.318,.111,.258,.052,.047,s*.21);
+  }
+  if(sunken || scream){
+    add(head,shard,scab,-side*.103,.024,.117,.081,.044,.027,side*.39);
+    add(head,shard,gore,-side*.11,-.009,.126,.034,.096,.018,-side*.28);
+    add(head,shard,bone,-side*.112,-.062,.119,.052,.022,.022,side*.21);
+  }
   head.traverse(p=>{
     p.userData.headshot=true;
     if(p!==head && p.position.y<-.085)p.userData.jaw=true;
@@ -258,6 +269,16 @@ export function buildCorpse(kind:string,variant:number){
     for(let i=0;i<4;i++)add(torso,shard,bone,-side*.081,-.146+i*.056,.179,.178-i*.015,.026,.021,side*.27);
   }
 
+  // Back yoke, spine folds and a torn pocket with an old identity card.
+  add(torso,shard,cloth,0,.214,-.156,.47,.093,.06,side*.068);
+  for(let i=0;i<3;i++)
+    add(torso,shard,cloth,side*.034,-.19+i*.087,-.145,.34-i*.045,.054,.053,side*(.21-i*.135));
+  if(civilian && role!=='patient'){
+    add(torso,strip,cloth,-side*.143,.086,.159,.158,.142,.028,-side*.084);
+    add(torso,strip,bone,-side*.145,.139,.178,.109,.074,.009,-side*.084);
+    add(torso,strip,boot,-side*.17,.14,.185,.038,.046,.006);
+    for(const y of [.13,.15])add(torso,strip,scab,-side*.122,y,.186,.045,.006,.006);
+  }
   function arm(s:number){
     const g=new T.Group();
     g.position.set(s*.36*bulk,1.5,0);
@@ -269,6 +290,13 @@ export function buildCorpse(kind:string,variant:number){
     add(g,muscle,bare?skin:cloth,0,-.139,0,width,.444,width,s*.077);
     add(g,muscle,bare?gore:long?cloth:skin,s*.011,-.335,0,width*.85,.222,width*.86);
     add(g,muscle,skin,s*.012,-.577,.033,width*.83,.382,width*.87,0,-.19);
+    // Elbow and gathered sleeve follow the arm through a swing.
+    add(g,shard,bare?skin:cloth,s*.017,-.369,-.066,width*.69,.124,.11,s*.21);
+    if(!bare){
+      const cuff=long?-.661:-.29;
+      add(g,muscle,cloth,0,cuff,long?.053:0,width*1.04,.068,width*1.05,s*.13);
+      add(g,shard,cloth,0,cuff+.069,.042,width,.061,width*.79,-s*.26);
+    }
     // Salvaged identifiers stay on the limb when it breaks away.
     if(civilian&&s===side){
       if(role==='patient'||role==='orderly'){
@@ -298,6 +326,9 @@ export function buildCorpse(kind:string,variant:number){
     add(g,shard,s===side?scab:color,0,-.346,.083,.163,.174,.086,s*.13);
     add(g,muscle,boot,0,-.615,0,.199*bulk,.231,.196);
     add(g,muscle,boot,0,-.703,.065,.207*bulk,.143,.343);
+    add(g,strip,black,0,-.762,.065,.205*bulk,.033,.335);
+    add(g,shard,color,0,-.252,.082,.21*bulk,.06,.107,-s*.26);
+    add(g,shard,color,0,-.289,-.089,.2*bulk,.064,.083,s*.32);
     return g;
   }
   return {root,torso,head,jaw,teeth,gap,armL:arm(-1),armR:arm(1),legL:leg(-1),legR:leg(1),variant};
@@ -326,6 +357,11 @@ export function poseCorpse(parts:PartRefs,kind:string,phase:number,speed:number)
   legL.rotation.x=-lean+swing*(sign<0?1-limp:1);
   legR.rotation.x=-lean-swing*(sign>0?1-limp:1);
   head.rotation.set(-lean*.68+.074*Math.sin(beat-.62)-.045*plant,.085*Math.sin(phase*.5),sign*limp*.7-.063*step);
+  // Counter-rotate the shoulders against the planted hip. The dragging
+  // hand trails the faster arm, with a small kick when the heel catches.
+  parts.torso.rotation.y = -.114*step;
+  parts.torso.rotation.z = -.044*step;
+  head.rotation.y += .073*step;
   const slack=(.5+.5*Math.sin(beat*1.4+variant))*(run?.021:.012);
   parts.jaw.position.y=-.144-parts.gap-slack;
   parts.jaw.rotation.x=-slack*7;
@@ -334,6 +370,8 @@ export function poseCorpse(parts:PartRefs,kind:string,phase:number,speed:number)
   const lead=sign===1?armR:armL, drag=sign===1?armL:armR;
   lead.rotation.set(-1.18+reach*.21+.15*step,0,-sign*(.13+.07*step));
   drag.rotation.set(-.23-reach*.26-.24*step,0,-sign*.11);
+  drag.rotation.y=sign*.16*Math.sin(beat-.8)*weight;
+  lead.rotation.x-=.092*plant;
   if(run){
     armL.rotation.x=-.8-.85*step;
     armR.rotation.x=-.8+.85*step;

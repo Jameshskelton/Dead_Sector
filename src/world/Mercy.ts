@@ -160,6 +160,19 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     piece(steel,x-.54,y+1.42,z-.84,.036,2.13,.036);
     piece(steel,x-.4,y+2.47,z-.84,.34,.035,.035);
     piece(covered?rust:0xb7dace,x-.27,y+2.21,z-.84,.16,.38,.07,paint,round);
+    // A drip chamber, tubing and clamp lead from the bag to the rail.
+    piece(porcelain,x-.27,y+1.97,z-.84,.047,.103,.047);
+    piece(enamel,x-.27,y+1.74,z-.84,.018,.38,.018);
+    piece(covered?rust:steel,x-.27,y+1.71,z-.84,.056,.079,.043);
+    piece(enamel,x-.27,y+1.31,z-.84,.018,.53,.018);
+    piece(enamel,x-.39,y+1.05,z-.84,.26,.018,.018);
+    // Chart clipped to the footboard, triage stripe and carbon-copy rows.
+    piece(0x604b35,x+.12,y+.92,z+1.09,.37,.42,.028);
+    piece(0xd9d3ad,x+.12,y+.92,z+1.11,.32,.375,.014);
+    piece(steel,x+.12,y+1.105,z+1.123,.14,.051,.017);
+    piece(covered?rust:enamel,x+.12,y+1.03,z+1.12,.28,.035,.01);
+    for(let i=0;i<5;i++)
+      piece(0x676e60,x+.096,y+.98-i*.047,z+1.12,.21-i%2*.073,.009,.009);
     piece(black,x+.37,y+1.39,z-1.02,.54,.39,.2,paint,round);
     piece(0xffffff,x+.37,y+1.39,z-.915,.46,.31,.015,pulse);
   }
@@ -761,6 +774,7 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     const mesh=new T.InstancedMesh(geo,mat,items.length);
     items.forEach((item,i)=>{mesh.setMatrixAt(i,item.matrix);mesh.setColorAt(i,new T.Color(item.color));});
     mesh.receiveShadow=true;
+    mesh.castShadow=geo===cube && mat===paint;
     if(mat===tubes){
       const fixtures=new T.Group();
       fixtures.add(mesh);panels.set('ward_tubes',fixtures);

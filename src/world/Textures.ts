@@ -50,6 +50,19 @@ export function concreteTexture(tint = 0.5): THREE.Texture {
   for(let i=0;i<85;i++){
     ctx.fillStyle='#1f281f33';ctx.fillRect(Math.random()*64,62-Math.random()*5,2,5);
   }
+  // Undercut paint chips. A pale lip catches the light over exposed aggregate.
+  for(const [x,y,r] of [[14,49,6],[45,21,3],[31,60,4]]){
+    for(let row=-r;row<=r;row++){
+      const span=Math.floor(Math.sqrt(r*r-row*row));
+      const start=x-span+Math.floor(Math.random()*3);
+      ctx.fillStyle='#d8cbaa91';
+      ctx.fillRect(start-1,y+row,2*span+1,1);
+      ctx.fillStyle=row===-r+1?'#221f1a':'#40392ec9';
+      ctx.fillRect(start,y+row,2*span,1);
+      ctx.fillStyle='#886849aa';
+      ctx.fillRect(start+1,y+row,span,1);
+    }
+  }
   // cracks
   ctx.strokeStyle = `rgba(${g - 40},${g - 40},${g - 38},0.5)`;
   for (let i = 0; i < 5; i++) {
