@@ -1,3 +1,4 @@
+import {recollection} from './SignalMind';
 // Campaign-only companion to Echoes. No global RNG, render loop or save key
 // dependencies. Positions are world coordinates, including Saint Mercy's offset.
 export type Site = 'outpost' | 'hospital' | 'office';
@@ -8,6 +9,7 @@ export type Frame = Point & {t:number; yaw:number; hp:number; infected:Point[]; 
 type Board = Point & {id:string; remaining:number};
 type Hold = Point & {room:string; seconds:number; shots:number};
 export type RecordV1 = {
+  decisions?:string[];
   run:string; site:Site; wave:number; room:string; end:Point; frames:Frame[];
   boards:Board[]; weapon?:WeaponTrace; signature?:string; hold?:Hold;
   generator?:Point; wreck?:Point; research:boolean; frequency?:number;
@@ -39,6 +41,7 @@ const bounded=(v:unknown,n:number)=>typeof v==='string'&&v.length>0&&v.length<=n
 function validate(r:RecordV1,site:Site){
   return r && r.site===site && bounded(r.run,128)&&bounded(r.room,100)&&valid(r.end)
     &&Number.isInteger(r.wave)&&r.wave>=0&&r.wave<=9999&&typeof r.research==='boolean'
+    &&(r.decisions===undefined||(Array.isArray(r.decisions)&&r.decisions.length<=6&&r.decisions.every(d=>bounded(d,48))))
     &&Array.isArray(r.frames)&&r.frames.length<=32&&r.frames.every(f=>valid(f)&&
       [f.hp,f.yaw,f.t].every(Number.isFinite)&&Array.isArray(f.infected)&&f.infected.length<=8&&f.infected.every(valid))
     &&Array.isArray(r.boards)&&r.boards.length<=3&&r.boards.every(b=>valid(b)&&bounded(b.id,80)&&b.remaining>=.2&&b.remaining<=.55)
@@ -199,7 +202,7 @@ export class FacilityMemory {
     this.save();
     return true;
   }
-  finish(p:Tick,escaped:boolean,weapon?:WeaponTrace,research=false,broadcast?:number){
+  finish(p:Tick,escaped:boolean,weapon?:WeaponTrace,research=false,broadcast?:number,choices:string[]=[]){
     if(!this.enabled||this.finished||!valid(p))return;
     this.finished=true;
     if(escaped){this.history={version:1,site:this.site,last:this.run,records:[]};this.save();return;}
@@ -208,6 +211,7 @@ export class FacilityMemory {
     const hold=s.rooms.filter(h=>h.seconds>=25&&h.shots>=8).sort((a,b)=>b.seconds-a.seconds)[0];
     const signature=s.shots.filter(w=>w.count>=24).sort((a,b)=>b.count-a.count)[0]?.id;
     const record:RecordV1={site:this.site,run:this.run,wave:p.wave,room:p.room,end:point(p),
+      decisions:choices.filter(c=>recollection(c)).slice(-6),
       frames:s.frames,boards:s.boards,weapon,hold,signature,research,frequency:broadcast,generator:s.generator,wreck:s.wreck};
     if(!validate(record,this.site))return;
     this.history={version:1,site:this.site,last:this.run,records:[copy(record),...this.history.records.filter(o=>o.run!==this.run)].slice(0,2)};

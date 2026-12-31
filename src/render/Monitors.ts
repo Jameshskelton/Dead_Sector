@@ -22,6 +22,7 @@ export interface MonitorBankConfig {
 }
 
 export interface MonitorBankState {
+  exposure?:number;
   reducedMotion?:boolean;
   haunted?:boolean;
   active: boolean;
@@ -122,6 +123,9 @@ export class MonitorBank extends THREE.Group {
   private liveRate=10;
   private renderReady=false;
   private watched=0;
+  private forecastClock=0;
+  private offset=0;
+  get futureSeconds(){return this.offset;}
   private screenVisible=false;
   private state:MonitorBankState = {
     active:false,powered:false,blackout:0,emergency:0,wave:1,enemies:0,elapsed:0,reducedFlashes:false,
@@ -331,6 +335,7 @@ export class MonitorBank extends THREE.Group {
   private replay=false;
   setTrace(trace?:RecordV1){
     this.trace=trace?.frames.length?trace:undefined;
+    this.offset=this.forecastClock=0;
     this.replay=false;
     this.osdClock=0;
   }
@@ -341,6 +346,7 @@ export class MonitorBank extends THREE.Group {
 
   selectFeed(index:number){
     this.replay=!!this.trace&&index===this.feeds.length;
+    this.offset=0;
     this.feedIndex=this.replay?0:index%this.feeds.length;
     this.switchClock=0;
     this.feedClock=this.feedDuration();
@@ -377,6 +383,17 @@ export class MonitorBank extends THREE.Group {
       }
     }
 
+    this.updateScreenVisibility(camera);
+    const level=state.exposure??0;
+    const eligible=level>=40&&state.active&&state.powered&&state.blackout<.5&&
+      !this.replay&&this.screenVisible&&!state.reducedMotion&&this.liveRate>0;
+    if(eligible)this.forecastClock=(this.forecastClock+dt)%26;
+    const next=eligible&&this.forecastClock>=2&&this.forecastClock<5?(level>=80?5:3):0;
+    if(next!==this.offset){
+      this.offset=next;
+      this.feedClock=this.feedDuration();
+      this.osdClock=0;
+    }
     this.osdClock-=dt;
     if(this.osdClock<=0){
       this.osdClock=.28;
@@ -389,7 +406,6 @@ export class MonitorBank extends THREE.Group {
       this.drawThreat();
     }
 
-    this.updateScreenVisibility(camera);
     this.renderReady=false;
     if(state.active&&!this.replay&&activePower&&this.screenVisible){
       this.feedClock+=dt;
@@ -528,7 +544,7 @@ export class MonitorBank extends THREE.Group {
       return;
     }
     const ink=on?'#f0c88b':'#ff6748';
-    const archive=on&&this.state.haunted&&this.watched>=3&&this.watched<5.4;
+    const archive=on&&!this.offset&&this.state.haunted&&this.watched>=3&&this.watched<5.4;
     if(archive){
       const x=81+this.feedIndex*19;
       ctx.fillStyle='rgba(9,13,12,.91)';
@@ -555,10 +571,10 @@ export class MonitorBank extends THREE.Group {
     ctx.textAlign='center';
     ctx.fillText(archive?'ARCHIVE':this.feeds[this.feedIndex].label,128,13);
     ctx.textAlign='right';
-    ctx.fillText(archive?'18:42:00':clockAt(this.config.startTime,this.state.elapsed),247,13);
+    ctx.fillText(archive?'18:42:00':clockAt(this.config.startTime,this.state.elapsed+this.offset),247,13);
     ctx.font='9px monospace';ctx.fillStyle=live?'#b8d8ca':'#e08967';
     ctx.textAlign='left';ctx.fillText(this.config.room,9,136);
-    ctx.textAlign='right';ctx.fillText(live?(on?'CH 03 / AUX':'AUX FEED'):'SIGNAL LOST / AUX',247,136);
+    ctx.textAlign='right';ctx.fillText(this.offset?'SYNC +0'+this.offset+'s':live?(on?'CH 03 / AUX':'AUX FEED'):'SIGNAL LOST / AUX',247,136);
     ctx.textAlign='left';
     if(!on){
       ctx.fillStyle='rgba(255,68,38,.35)';

@@ -4,6 +4,23 @@ export type Pattern='listen'|'gather'|'procession'|'siege'|'fixation'|'imitate';
 const patterns:Pattern[]=['listen','gather','procession','siege','fixation','imitate'];
 type Point={x:number;z:number};
 
+// Borrow the short listening pose only from idle infected. Noise, sight,
+// damage and melee reach already interrupt this pose in the perception loop.
+export function faceSignal(actors:readonly Zombie[],site:Point,player:Point){
+  let count=0;
+  for(const z of actors){
+    if(!z.active||z.state!=='wander'||z.def.id!=='shambler'||z.trauma.down||
+      z.mind.memory>0||z.mind.sight||z.mind.strength>0||z.tactics.breach||
+      z.tactics.divert||z.tactics.lunge)continue;
+    const d=Math.hypot(z.pos.x-player.x,z.pos.z-player.z);
+    if(d<7||d>24||Math.hypot(z.pos.x-site.x,z.pos.z-site.z)<1)continue;
+    z.mind.remember(site.x,site.z,2.8);
+    z.mind.pattern='listen';
+    if(++count===4)break;
+  }
+  return count;
+}
+
 // Only a witness can pass on a player's last known position. Other destinations
 // are physical features or the position of another infected.
 export function coordinate(actors:readonly Zombie[], gates:Point[], site:Point, draw:()=>number, pattern=patterns[Math.floor(draw()*patterns.length)]){

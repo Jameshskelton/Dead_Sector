@@ -80,3 +80,24 @@ it('does not schedule live frames when the bank is off screen or has no power',(
   expect(bank.feedTarget.width).toBe(256);
   bank.dispose();
 });
+
+it('projects only powered live feeds and immediately releases the offset on recovery',()=>{
+  vi.stubGlobal('document',{createElement:fakeCanvas});
+  const bank=new MonitorBank(OUTPOST_MONITOR_BANK);
+  const camera=new THREE.PerspectiveCamera(78,16/9,.05,80);
+  camera.position.set(8.6,1.62,17.5);
+  camera.lookAt(13.12,1.55,17.5);
+  const state={active:true,powered:true,blackout:0,emergency:0,wave:7,enemies:2,
+    elapsed:10,exposure:42,reducedFlashes:true};
+  bank.update(2.1,state,camera);
+  expect(bank.futureSeconds).toBe(3);
+  bank.update(.1,{...state,exposure:85},camera);
+  expect(bank.futureSeconds).toBe(5);
+  bank.update(.1,{...state,reducedMotion:true},camera);
+  expect(bank.futureSeconds).toBe(0);
+  bank.update(.1,{...state,exposure:19},camera);
+  expect(bank.futureSeconds).toBe(0);
+  bank.update(.1,{...state,powered:false},camera);
+  expect(bank.futureSeconds).toBe(0);
+  bank.dispose();
+});

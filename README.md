@@ -1,4 +1,4 @@
-# Dead Sector v5.7.0 — The Facility Remembers
+# Dead Sector v5.9.0 — The Listening Signal
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
@@ -46,16 +46,23 @@ A campaign death leaves a body, blood and a marked pack. Start a fresh campaign 
 - If the body stands up wearing the pack, kill the carrier and return to the original site. It uses a normal shambler slot. High signal increases the chance of a return.
 - A seed reproduces the layout. Personal history also affects encounters. Keep the same browser profile and site origin for persistent evidence.
 
-### V5.3 — Signal Exposure
+### V5.9 — The listening signal
 
 Stay near a recording case to tune in. During waves, darkness and nearby infected also increase exposure. Use a flashlight to offset darkness, take an antiviral in **I** to shed 35 points, or step away from active relays inside a powered safe room.
 
 | Signal | What changes |
 | --- | --- |
-| 5–39% | Radio interference, then breath and messages from the second crew |
-| 40–59% | Phantom footsteps and marks at recording cases. Use **F** to decode a relay. |
-| 60–79% | Personal transmissions. Open Outpost service latches from either side, or hold **C** and press **F** at a powered Saint Mercy lift to reverse direction. Security and landing checks still apply. |
-| 80–100% | A figure can appear in your path. Reduced motion substitutes a transmission for this signal event. |
+| 0–19% | Grounded survival with occasional radio static. |
+| 20–39% | Footsteps, a shadow crossing a distant wall, or your last firearm sounding from another room. |
+| 40–59% | An observation window can appear on a solid wall. Idle infected may turn toward a relay or your last death. Use **F** to decode a relay. |
+| 60–79% | False sightings and transmissions recalling decisions from this run or the last failed deployment. Outpost service latches work from either side. Hold **C** and press **F** at a powered Saint Mercy lift to reverse direction. Security and landing checks still apply. |
+| 80–100% | A figure repeats the same walk behind three identical panes. The security feed can run five seconds ahead. |
+
+**94.7 MHz** carries evacuation instructions. After you hear a genuine call, high exposure can bring a second voice that contradicts it. Trust the objective display and the marked extraction zone. The signal remembers up to six decisions, including extraction offers, relay cuts, sample choices and recovery of missing research. Older deployments without saved choices still work.
+
+Watch a powered security feed at 40% or higher for a brief **SYNC +03s** or **+05s** readout. The monitor projects moving infected along their last stride until cover intervenes. It cannot predict turns or player actions. The archive still shows the recorded past.
+
+These effects are local to each campaign. They never spend ammunition, change hitboxes, block a route or inflict damage. Real noise and sight interrupt the infected's listening pose. Reduced Motion disables the forecasts and moving shadows, holds the window image still and substitutes a transmission for signal apparitions.
 
 Each cut removes 22 exposure, stops that relay from emitting and adds 50 pending mission XP. Search the case separately for its original recording. Cut all three and extract for a location-specific addition to the epilogue. Existing ending requirements still apply. Earlier checkpoints start with zero exposure.
 
@@ -125,7 +132,7 @@ npx playwright install chromium
 npm run test:release
 ```
 
-The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.7.0.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
+The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.9.0.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
 
 Before publishing, check all three locations, sound after the first click, Z aiming, checkpoint resume and a Daily retry. Compare F3 frame times with the same seed and graphics preset. Extract the ZIP at the root of a static site or subdirectory and serve it over HTTP or HTTPS. Keep index.html alongside assets, art and audio.
 

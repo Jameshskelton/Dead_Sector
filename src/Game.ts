@@ -1,3 +1,5 @@
+import {SignalMind} from './systems/SignalMind';
+import {SignalWindow} from './render/SignalWindow';
 import {FacilityMemory,type Tick} from './systems/FacilityMemory';
 import {MemoryScene} from './render/MemoryScene';
 import {FieldSites} from './world/FieldSites';
@@ -21,7 +23,7 @@ import { FrameProfiler } from './core/FrameProfiler';
 import {Transmission} from './systems/Transmission';
 import {Exposure} from './systems/Exposure';
 import {Echoes} from './systems/Echoes';
-import {coordinate} from './ai/Collective';
+import {coordinate,faceSignal} from './ai/Collective';
 import {safeRoomAt} from './systems/SafeRooms';
 import {Radio, CHAPTER_LINES, PortableRadio, FREQUENCIES, TUNE_STEP, type Speaker} from './systems/Radio';
 import {AcousticSystem, type AcousticDoor} from './systems/AcousticPaths';
@@ -410,7 +412,7 @@ export class Game {
     this.renderer.toneMappingExposure = 1;
 
     this.scene = new THREE.Scene();
-    this.scene.add(this.haunting,this.contacts,this.markers,this.defenses,this.horde,this.titleShot,this.air);
+    this.scene.add(this.signalWindow,this.haunting,this.contacts,this.markers,this.defenses,this.horde,this.titleShot,this.air);
     this.hud = new HUD();
     this.collision = new CollisionWorld();
     this.scene.add(this.routeFire);this.collision.addDynamic(this.routeFire.box);
@@ -431,7 +433,10 @@ export class Game {
       onHit: (id, dmg, isHead, point, shot) => this.handleHit(id, dmg, isHead, point, false, shot),
       onFire: (soundId,_origin,_dir,id) => {
         this.report.shots++;
-        if(this.linked&&WEAPONS[id]?.magSize)this.facility.shot(id,this.memoryRoom());
+        if(this.linked&&WEAPONS[id]?.magSize){
+          this.facility.shot(id,this.memoryRoom());
+          this.signalMind.fired(id);
+        }
         this.director.shot();
         this.lastKillAt=this.session.elapsed;
         this.dread.shot();
@@ -1022,6 +1027,8 @@ export class Game {
     if (this.session.modifiers.includes('realism')) this.missionHud.style.display='none'; else this.missionHud.style.display='';
     this.dread=new Dread(seed);
     this.haunting.reset();
+    this.signalMind.reset();
+    this.signalWindow.visible=false;
     this.displayIncident();
     this.region=new Region(this.ward);
     this.dispatchReport='';
@@ -1318,6 +1325,7 @@ export class Game {
       attempt:this.attempt,paid:this.paid,plus:this.plus,seed:this.runSeed,wave:this.wave,
       points:this.points,kills:this.kills,headshots:this.headshots,elapsed:this.session.elapsed,
       difficulty:this.difficulty,modifiers:[...this.activeModifiers],
+      signalMind:this.signalMind.snapshot(),
       facility:this.facility.checkpoint(),receiver:this.portableRadio.snapshot(),signalState:this.resonance.snapshot(),heardEcho:this.heardEcho,
       region:this.region.snapshot(),dread:this.dread.snapshot(),anomalies:this.anomalies.snapshot(),anomalyDelay:this.anomalyTimer,lastCombat:this.lastKillAt,
       op:{...this.operation!},pack:this.session.pack!.snapshot(),grid:this.grid.snapshot(),
@@ -1351,6 +1359,7 @@ export class Game {
     this.attempt=s.attempt;
     this.portableRadio.restore(s.receiver);
     this.resonance.reset(s.seed,this.relays,s.signalState);
+    this.signalMind.reset(s.signalMind);
     this.heardEcho=!!s.heardEcho;
     this.echoes.begin(this.ward,this.attempt,this.linked);
     this.facility.begin(this.attempt,this.linked,!!this.daily,s.facility);
@@ -1440,6 +1449,7 @@ export class Game {
   quitToMenu(): void {
     this.anomalyFx.stop();this.anomalies.abort();
     this.phase = 'menu';
+    this.signalWindow.visible=false;
     this.traces.visible=false;
     this.monitors.setTrace();
     this.echoes.root.visible=this.resonance.glyphs.visible=false;
@@ -1461,7 +1471,7 @@ export class Game {
       // Both campaigns place the research pickup at the end of chapter five.
       this.facility.finish(this.memoryTick(0,false,true),escaped,
         gun?{id:gun.def.id,attachment:gun.attachment}:undefined,op.step>=11,
-        r.raised&&r.on&&r.speaker&&r.volume>0&&r.battery>0?r.tuned:undefined);
+        r.raised&&r.on&&r.speaker&&r.volume>0&&r.battery>0?r.tuned:undefined,this.report.decisions);
       if(escaped)this.echoes.clear();
       else this.rememberDeath();
     }
@@ -1544,7 +1554,8 @@ export class Game {
         this.monitors.renderFeed(this.renderer,this.scene,this.player.camera,[this.air,this.contacts],feed=>{
           // Batch only actors in this lens and use the same light count as the main pass.
           try{
-            this.horde.prepare(this.zombies.actors,feed,this.echoes.bodies);
+            this.horde.prepare(this.zombies.actors,feed,this.echoes.bodies,
+              this.monitors.futureSeconds,this.collision);
             this.lights.prepare(this.scene,feed,this.settings.graphics);
             this.renderer.render(this.scene,feed);
           }finally{
@@ -1608,6 +1619,7 @@ export class Game {
     this.emergency.update(this.phase==='menu'?dt:activeDt,emergency,this.settings.reducedFlashes);
     this.monitorLive=this.monitors.update(activeDt,{
       reducedMotion:this.settings.reducedMotion,
+      exposure:this.linked&&this.signalClear?this.resonance.level:0,
       haunted:this.haunting.allowed&&this.waveActive,
       active:this.phase==='playing'&&(!this.ward||(this.grid.online&&this.operation!.step>=2)),
       powered:this.grid.online&&(!this.ward||(this.operation?.step??0)>=2),
@@ -1988,6 +2000,8 @@ export class Game {
   }
 
   readonly resonance=new Exposure();
+  private readonly signalMind=new SignalMind();
+  private readonly signalWindow=new SignalWindow();
   readonly echoes=new Echoes();
   private heardEcho=false;
   private signalLog(){
@@ -2136,12 +2150,21 @@ export class Game {
     return false;
   }
 
+  private get signalClear(){
+    const op=this.operation;
+    return !!op&&!op.decision&&op.extraction==='none'&&!this.session.boss&&
+      !this.dread.events.current&&!this.anomalyFx.active&&this.dread.hush<=0&&
+      this.player.health>=45&&this.dread.stress<.58&&this.session.elapsed-this.lastKillAt>3;
+  }
+
   private updateSignal(dt:number,safe:boolean,quiet:boolean){
+    const allowed=quiet&&this.signalClear;
+    this.signalWindow.update(dt,this.player.camera,this.resonance.level,allowed);
     const s=this.resonance,p=this.player,op=this.operation!;
     const active=this.waveActive&&op.extraction==='none'&&!op.decision&&!this.session.boss;
     const near=this.relayIndex;
     const event=s.update(dt,near,(!this.grid.online||this.blackout)&&!this.storm.flashlight,
-      safe&&this.grid.online&&!this.blackout&&near<0,active,this.zombies.nearby(p.x,p.z,5),quiet&&op.messageTime<=0);
+      safe&&this.grid.online&&!this.blackout&&near<0,active,this.zombies.nearby(p.x,p.z,5),allowed&&op.messageTime<=0&&this.radioLineTime<=0);
     if(!active||this.dread.events.current||this.dread.hush>0||this.migration)return;
     if(this.spawnBudget>0&&s.due(dt)){
       const gates=this.barricadeBoxes.filter(b=>b.alive).map(b=>b.def);
@@ -2160,19 +2183,54 @@ export class Game {
       return;
     }
     if(!event)return;
-    if(event==='manifest'&&!this.settings.reducedMotion){
-      this.transmission.apparition();
-    }else if(event==='steps'){
-      const pos=p.position.clone().add(new THREE.Vector3(Math.sin(p.yaw)*3,0,Math.cos(p.yaw)*3));
-      this.audio.play('footstep',{pos,volume:.85,rate:.73});
-      if(this.settings.captions)this.caption('FOOTSTEPS',pos,1);
-    }else if(event==='static'){
+    const cue=this.signalMind.next(s.level);
+    const record=this.facility.source;
+    if(cue==='voice'){
+      this.broadcast(this.signalMind.line(record,this.report.decisions,this.memoryRoom()));
+      return;
+    }
+    if(cue==='movement'&&!this.settings.reducedMotion){
+      this.signalWindow.show(this.map.walls,this.collision,p.camera,this.ward,20,false);
+    }
+    if(cue==='window'||cue==='loop'){
+      if(this.signalWindow.show(this.map.walls,this.collision,p.camera,this.ward,s.level,this.settings.reducedMotion))return;
+      if(cue==='loop'){
+        this.broadcast('ECHO / '+this.memoryRoom()+'. Third pass. You have not left the room yet.');
+        return;
+      }
+    }
+    if(cue==='sighting'){
+      if(this.settings.reducedMotion)this.broadcast(this.signalMind.line(record,this.report.decisions,this.memoryRoom()));
+      else this.transmission.apparition();
+      return;
+    }
+    if(cue==='gaze'){
+      const focus=record?.end??this.relays.find((_,i)=>!(s.decoded&(1<<i)))??op.pad;
+      if(faceSignal(this.zombies.actors,focus,p.position))return;
+    }
+    if(cue==='gun'){
+      const id=this.signalMind.weapon(record);
+      const room=this.memoryRoom();
+      const source=[...this.relays,...op.tasks].find(({x,z})=>{
+        const distance=Math.hypot(x-p.x,z-p.z);
+        return distance>=9&&distance<=27&&(this.ward?mercyArea(z,x):sectorAt(x,z))!==room;
+      });
+      if(source&&id&&Object.hasOwn(WEAPONS,id)&&WEAPONS[id].magSize){
+        const {x,z}=source,pos=new THREE.Vector3(x,floorAt(x,z)+1.3,z);
+        this.audio.play(id==='hammer'||id==='viper'?id:WEAPONS[id].soundId,
+          {pos,volume:.55,blocked:this.soundOccluded(pos)});
+        if(this.settings.captions)this.caption('DISTANT '+WEAPONS[id].name,pos,1);
+        return;
+      }
+    }
+    if(cue==='static'){
       this.audio.play('radio',{volume:.36,rate:.7});
       if(this.settings.captions)this.hud.caption('RADIO STATIC',1,0);
-    }else if(event==='whisper'){
-      this.audio.play('gasp',{ambient:true,volume:.38,rate:.75});
-      this.broadcast('ECHO / Stay near the tapes. You can hear us there.');
-    }else this.broadcast('RESPONSE / '+this.kills+' kills. I remember every one of them.');
+      return;
+    }
+    const pos=p.position.clone().add(new THREE.Vector3(Math.sin(p.yaw)*6,0,Math.cos(p.yaw)*6));
+    this.audio.play('footstep',{pos,volume:.85,rate:.73});
+    if(this.settings.captions)this.caption('FOOTSTEPS',pos,1);
   }
 
   private updateDread(dt:number){
@@ -2221,7 +2279,7 @@ export class Game {
       this.updateMemory(dt,safe,protectedArea||!!beat||!!this.dread.events.current||
         this.dread.hush>0||op.messageTime>0||this.dread.stress>.65||!!this.anomalyFx.active);
     }
-    this.haunting.update(dt,p.camera,this.collision,this.barricadeBoxes,quiet,()=>{
+    this.haunting.update(dt,p.camera,this.collision,this.barricadeBoxes,quiet&&!this.signalWindow.visible,()=>{
       for(const {unlocked,def:{x,z}} of this.doors.values()){
         if(!unlocked&&Math.hypot(x-p.x,z-p.z)<13&&this.zombies.nearby(x,z,4))
           return new THREE.Vector3(x,floorAt(x,z)+1.3,z);
@@ -2421,6 +2479,7 @@ export class Game {
       location:this.location,
       power:this.grid.online,
       exposure:this.resonance.level,
+      allowImitation:this.linked&&this.signalClear&&this.operation!.messageTime<=0,
       anomalyActive:!!this.anomalyFx.active,
       deadSurvivors:this.echoes.entries.map(e=>'SURVIVOR W'+e.wave+' / '+e.gun),
       previousDeath:this.echoes.entries[0]?{x:this.echoes.entries[0].x,z:this.echoes.entries[0].z}:undefined,
@@ -4158,6 +4217,7 @@ export class Game {
     this.forms.dispose();
     this.brass.dispose();
     this.contacts.dispose();
+    this.signalWindow.dispose();
     this.horde.dispose();
     this.traces.dispose();
     this.monitors.dispose();

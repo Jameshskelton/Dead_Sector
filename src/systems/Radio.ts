@@ -148,6 +148,7 @@ export interface RadioContext {
   power: boolean;
   /** Signal Exposure 0..100. */
   exposure: number;
+  allowImitation?: boolean;
   /** An anomaly encounter is currently active. */
   anomalyActive: boolean;
   /** Dead-survivor names from Echoes, for distress calls. */
@@ -168,6 +169,7 @@ interface RadioStore {
 const RADIO_KEY = 'dead-sector.radio.v1';
 
 export class PortableRadio {
+  private evacCalls=0;
   raised = false;
   on = false;
   /** External speaker (audible in-world) vs earpiece (private). */
@@ -211,18 +213,20 @@ export class PortableRadio {
     this.battery=100;
     this.staticLevel=1;
     this.tuned=101.3;
+    this.evacCalls=0;
     this.elapsed=0;
     this.cooldowns.clear();
   }
 
   snapshot(){
-    return {battery:this.battery,tuned:this.tuned,volume:this.volume,speaker:this.speaker,
+    return {evacCalls:this.evacCalls,battery:this.battery,tuned:this.tuned,volume:this.volume,speaker:this.speaker,
       elapsed:this.elapsed,cooldowns:[...this.cooldowns.entries()]};
   }
 
   restore(data?:ReturnType<PortableRadio['snapshot']>){
     this.reset();
     if(!data)return;
+    this.evacCalls=data.evacCalls??0;
     this.tuned=data.tuned;
     this.battery=data.battery;
     this.setVolume(data.volume);
@@ -303,6 +307,15 @@ export class PortableRadio {
   }
 
   private emit(freq: FrequencyDef, ctx: RadioContext): void {
+    // Establish a real instruction before the imitation. Never edit mission state.
+    if(freq.id==='evacuation'&&ctx.allowImitation){
+      const falseCall=ctx.exposure>=60&&this.evacCalls%2===1;
+      this.evacCalls++;
+      ctx.onTransmission(falseCall?'echo':'command',falseCall
+        ?'EVAC / Correction. Ignore the beacon. Leave the pad when the rotor stops.'
+        :'EVAC / Stay inside the marked pad during pickup. Follow the beacon.',2);
+      return;
+    }
     // Dead survivors occasionally transmit on distress at higher exposure.
     if (freq.id === 'distress' && ctx.exposure >= 35 && ctx.deadSurvivors.length && ctx.draw() < 0.4) {
       const name = ctx.deadSurvivors[Math.floor(ctx.draw() * ctx.deadSurvivors.length)];
