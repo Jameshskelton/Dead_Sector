@@ -1,4 +1,4 @@
-# Dead Sector v5.6.2 — Improvised Survival
+# Dead Sector v5.7.0 — The Facility Remembers
 
 ![Dead Sector title screen](assets/asset1_TitleScreen.png)
 
@@ -42,7 +42,7 @@ Listen before entering a room. Groups of up to seven ordinary shamblers can stop
 
 A campaign death leaves a body, blood and a marked pack. Start a fresh campaign on the same map to find it. The game keeps the last three distinct failed attempts per map in this browser. Continuing a checkpoint hides that attempt’s own death. Other echoes can still appear. The newest fallen survivor’s standing reinforced barricades start the next fresh deployment at 65% of reinforced strength.
 
-- Press **F** at the pack to recover the gun and its remaining rounds. If you own that gun, only loose reserve ammo transfers, up to capacity. Upgrades stay behind. Successful recovery consumes the claim even if you later reload a checkpoint.
+- Press **F** at the pack to recover the gun and its remaining rounds. If you own that gun, rounds go into reserve up to capacity. A recovered attachment fills an empty slot. Existing attachments take priority. Higher reforge tiers and branches stay behind. Successful recovery consumes the claim even if you later reload a checkpoint.
 - If the body stands up wearing the pack, kill the carrier and return to the original site. It uses a normal shambler slot. High signal increases the chance of a return.
 - A seed reproduces the layout. Personal history also affects encounters. Keep the same browser profile and site origin for persistent evidence.
 
@@ -58,6 +58,18 @@ Stay near a recording case to tune in. During waves, darkness and nearby infecte
 | 80–100% | A figure can appear in your path. Reduced motion substitutes a transmission for this signal event. |
 
 Each cut removes 22 exposure, stops that relay from emitting and adds 50 pending mission XP. Search the case separately for its original recording. Cut all three and extract for a location-specific addition to the epilogue. Existing ending requirements still apply. Earlier checkpoints start with zero exposure.
+
+### V5.7 — The facility remembers
+
+Start another campaign at **Outpost 13** or **Saint Mercy** after a death. Press **K** and open **Lost transmissions** to find your last position, camera archive and any recorded radio frequency. The two sites keep separate histories. Daily and survival modes neither read nor write these traces.
+
+- Follow blood drops along the last few seconds of your route. Press **F** to collect the weapon at the body. If you died carrying research or tissue samples, look for a second pickup beside it. Recovering that copy adds 75 pending XP once and leaves the current chapter objectives intact.
+- Cycle the security monitor to **Archive / Last Contact**. It reconstructs up to eight seconds of movement, nearby infected, gunfire and health from local samples. Reduced Motion shows the last frame. No audio or video is recorded.
+- A radio report names the site of your death. Leave a powered receiver raised with the speaker audible when you die, then tune back to that frequency to hear interference and read distorted messages. A weapon fired at least 24 times can sound once near the body.
+- Hold a room in combat for 25 seconds and fire at least eight shots there. On a later deployment up to three idle shamblers may investigate it for 12 seconds. Defending the same room twice brings them there sooner. This uses existing infected and pauses during danger, safe rooms, boss fights and extraction.
+- Recently repaired wood returns weathered for one deployment. Blasting a generator at close range can trip the grid. Leave the damage unrepaired and a red emergency light marks it for up to 75 seconds next time. Decline evacuation or die during extraction and a wreck marks the edge of the pad without blocking it.
+
+Only the latest deployment stages scenery. The previous record helps identify repeated defensive positions. Escaping clears that site's traces and packs. To clear them manually, choose **K → Lost transmissions → Erase local traces** and confirm. Your current defenses, career and story progress remain intact.
 
 ### V5.6.2 — Campaign and interaction fixes
 
@@ -113,7 +125,7 @@ npx playwright install chromium
 npm run test:release
 ```
 
-The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.6.2.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
+The release command runs unit tests and type checks, builds the game and verifies production bundle links, version numbers, map assets and the weapon sound bank. It creates **artifacts/Dead-Sector-v5.7.0.zip** and a SHA-256 checksum. The separate browser suite serves the production build on 127.0.0.1 port 4173. Leave that port free.
 
 Before publishing, check all three locations, sound after the first click, Z aiming, checkpoint resume and a Daily retry. Compare F3 frame times with the same seed and graphics preset. Extract the ZIP at the root of a static site or subdirectory and serve it over HTTP or HTTPS. Keep index.html alongside assets, art and audio.
 

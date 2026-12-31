@@ -1,3 +1,4 @@
+import {drawTrace,type RecordV1} from '../systems/FacilityMemory';
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {patina} from './Patina';
@@ -21,6 +22,7 @@ export interface MonitorBankConfig {
 }
 
 export interface MonitorBankState {
+  reducedMotion?:boolean;
   haunted?:boolean;
   active: boolean;
   powered: boolean;
@@ -325,14 +327,26 @@ export class MonitorBank extends THREE.Group {
     return {x:this.position.x+.88*Math.sin(yaw),z:this.position.z+.88*Math.cos(yaw),yaw};
   }
 
-  nextFeed(){return this.selectFeed(this.feedIndex+1);}
+  private trace?:RecordV1;
+  private replay=false;
+  setTrace(trace?:RecordV1){
+    this.trace=trace?.frames.length?trace:undefined;
+    this.replay=false;
+    this.osdClock=0;
+  }
+  nextFeed(){
+    if(this.replay)return this.selectFeed(0);
+    return this.selectFeed(this.feedIndex+1);
+  }
 
   selectFeed(index:number){
-    this.feedIndex=index%this.feeds.length;
+    this.replay=!!this.trace&&index===this.feeds.length;
+    this.feedIndex=this.replay?0:index%this.feeds.length;
     this.switchClock=0;
     this.feedClock=this.feedDuration();
     this.drawOsd();
-    return {index:this.feedIndex,label:this.feeds[this.feedIndex].label};
+    return this.replay?{index:this.feeds.length,label:'ARCHIVE / LAST CONTACT'}:
+      {index:this.feedIndex,label:this.feeds[this.feedIndex].label};
   }
 
   setQuality(preset:GraphicsPreset): void {
@@ -359,10 +373,7 @@ export class MonitorBank extends THREE.Group {
     if(state.active){
       this.switchClock+=dt;
       if(this.switchClock>9){
-        this.switchClock=0;
-        this.feedIndex=(this.feedIndex+1)%this.feeds.length;
-        this.feedClock=this.feedDuration();
-        this.drawOsd();
+        this.nextFeed();
       }
     }
 
@@ -380,7 +391,7 @@ export class MonitorBank extends THREE.Group {
 
     this.updateScreenVisibility(camera);
     this.renderReady=false;
-    if(state.active&&activePower&&this.screenVisible){
+    if(state.active&&!this.replay&&activePower&&this.screenVisible){
       this.feedClock+=dt;
       if(this.feedClock>=this.feedDuration()){
         this.feedClock=0;
@@ -510,6 +521,12 @@ export class MonitorBank extends THREE.Group {
     const on=this.state.powered&&this.state.blackout<.8;
     const aux=!on&&this.state.emergency>.12;
     const live=on||aux;
+    if(live&&this.trace&&this.replay){
+      drawTrace(ctx,this.trace,this.switchClock,!!this.state.reducedMotion);
+      scanlines(ctx,w,h);
+      this.osdTexture.needsUpdate=true;
+      return;
+    }
     const ink=on?'#f0c88b':'#ff6748';
     const archive=on&&this.state.haunted&&this.watched>=3&&this.watched<5.4;
     if(archive){

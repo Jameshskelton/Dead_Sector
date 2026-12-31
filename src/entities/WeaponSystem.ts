@@ -345,23 +345,29 @@ export class WeaponSystem {
     return true;
   }
 
-  canRecoverEcho(id:string,rounds:number){
+  canRecoverEcho(id:string,rounds:number,attachment?:Attachment){
     const gun=this.owned.find(w=>w.def.id===id);
-    return !gun || (rounds>0&&gun.reserve<this.supply(gun.def.reserveMax));
+    return !gun || (!!attachment&&!gun.attachment) || (rounds>0&&gun.reserve<this.supply(gun.def.reserveMax));
   }
 
-  recoverEcho(id:string,rounds:number){
+  recoverEcho(id:string,rounds:number,attachment?:Attachment){
+    if(attachment&&!Object.hasOwn(attachments,attachment))return false;
     const def=WEAPONS[id];
     if(!Object.hasOwn(WEAPONS,id)||!def.magSize||!Number.isSafeInteger(rounds)||rounds<0)return false;
     const gun=this.owned.find(w=>w.def.id===id);
     if(gun){
       const amount=Math.min(rounds,this.supply(def.reserveMax)-gun.reserve);
-      if(amount<=0)return false;
-      gun.reserve+=amount;
+      if(amount<=0&&(!attachment||gun.attachment))return false;
+      gun.reserve+=Math.max(0,amount);
+      // Never overwrite a player's new build, refill or grant branch tiers.
+      if(attachment&&!gun.attachment){
+        gun.attachment=attachment;
+        gun.tier=Math.max(1,gun.tier);
+      }
     }else{
-      // No free refill, upgrades or multiplied ammo from the shop pathway.
-      const mag=Math.min(rounds,def.magSize);
-      this.owned.push({def,mag,reserve:Math.min(rounds-mag,this.supply(def.reserveMax)),tier:0});
+      // Preserve the old magazine capacity without issuing shop ammunition.
+      const mag=Math.min(rounds,Math.ceil(def.magSize*(attachment==='mag'?1.3:1)));
+      this.owned.push({def,mag,reserve:Math.min(rounds-mag,this.supply(def.reserveMax)),tier:attachment?1:0,attachment});
       this.switchTo(this.owned.length-1);
     }
     return true;

@@ -406,6 +406,18 @@ export class ZombieSystem {
     }
   }
 
+  investigateHold(x:number,z:number,limit:number,seconds:number){
+    let sent=0;
+    for(const actor of this.zombies){
+      if(sent>=limit)break;
+      if(!actor.active||actor.def.id!=='shambler'||actor.mind.sight||actor.mind.memory>0||
+         (actor.state!=='wander'&&actor.state!=='search')||Math.hypot(actor.pos.x-x,actor.pos.z-z)>24)continue;
+      actor.mind.remember(x,z,seconds);
+      sent++;
+    }
+    return sent;
+  }
+
   rally(source:THREE.Vector3){
     for(const z of this.zombies){
       if(!z.active||z.def.isBoss||z.state==='dying'||z.mind.sight)continue;

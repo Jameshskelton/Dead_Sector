@@ -2186,3 +2186,72 @@ it.each(['outpost','hospital','office'] as const)('fits the entire %s furniture 
     expect(overlap,p.kind+' '+p.x+','+p.z).toBeUndefined();
   }
 });
+
+it.each(['outpost','hospital'] as const)('reconstructs a lost deployment at %s and keeps the main objective intact',site=>{
+  const {game}=setupGame(site,false);
+  game.start('operation',1842);
+  game.wave=21;
+  game.operation!.step=11;
+  const gun=game.weapons.current!;
+  gun.attachment='loader';gun.tier=1;gun.mag=2;gun.reserve=0;
+  game.operation!.extraction='approach';
+  game['gameOver']();
+  game.start('operation',1842);
+  const scene=game['traces'];
+  expect(scene.gun.visible).toBe(true);
+  expect(scene.research.visible).toBe(true);
+  expect(scene['hull'].visible).toBe(true);
+  const bank=game['monitors'];
+  expect(bank.selectFeed(bank['feeds'].length).label).toContain('ARCHIVE');
+  expect(bank.nextFeed().index).toBe(0);
+  const start=game.operation!.bonus;
+  game.weapons.current!.reserve=0;
+  for(let i=0;i<2;i++){
+    const item=game['getNearestInteraction']()!;
+    expect(item.prompt).toContain('RECOVER');
+    item.action();item.action();
+  }
+  expect(game.weapons.current!.attachment).toBe('loader');
+  expect(game.weapons.current!.reserve).toBe(2);
+  expect(game.operation!.bonus).toBe(start+75);
+  expect(game.operation!.step).toBe(0);
+  game.wave=1;
+  game['saveCheckpoint']();
+  expect(game.continueCampaign()).toBe(true);
+  expect(scene.research.visible||scene.gun.visible).toBe(false);
+  game.startDaily();
+  expect(scene.visible).toBe(false);
+  game.start('operation',1842);
+  expect(scene.visible).toBe(true);
+  game['gameOver'](true);
+  game.restart();
+  expect(game.echoes.entries).toHaveLength(0);
+  expect(scene.visible).toBe(false);
+});
+
+it('redirects at most three idle shamblers without taking a spawn or a live target',()=>{
+  const {game}=setupGame();
+  const actors=Array.from({length:5},(_,i)=>game.zombies.spawn('shambler',i,-3)!);
+  for(const z of actors)z.state='wander';
+  actors[0].mind.remember(22,8,5);
+  expect(game.zombies.investigateHold(5,6,3,12)).toBe(3);
+  expect(actors[0].mind.x).toBe(22);
+  expect(actors.filter(z=>z.mind.memory===12)).toHaveLength(3);
+  expect(game.zombies.activeCount).toBe(5);
+});
+
+it('preserves ordinary damaged wood for one deployment without granting reinforcement',()=>{
+  const {game}=setupGame('outpost',false);
+  game.start('operation',302);
+  const b=game['barricadeBoxes'][0];
+  b.hp=1;
+  game['session'].pack!.items.scrap=1;
+  game['repairBarricade'](b.id);
+  game['gameOver']();
+  game.restart();
+  expect(b.maxHp).toBe(b.def.maxHp);
+  expect(b.hp).toBeLessThan(b.maxHp);
+  game['gameOver']();
+  game.restart();
+  expect(b.hp).toBe(b.maxHp);
+});

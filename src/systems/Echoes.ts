@@ -1,10 +1,12 @@
 import * as T from 'three';
 import {buildCorpse} from '../entities/Corpse';
+import {attachments,type Attachment} from './Progression';
 import {WEAPONS} from '../entities/weapons';
 import {floorAt} from '../world/Elevation';
 
 export interface Remnant {
   attempt:string; x:number; z:number; yaw:number; wave:number; kills:number;
+  attachment?:Attachment;
   gun:string; rounds:number; boards:string[]; claimed:boolean; turned:boolean;
   /** V5.6: limited environmental evidence — offsets of destroyed/damaged props. */
   evidence?: Array<{dx:number;dz:number}>;
@@ -13,6 +15,7 @@ function valid(e:Remnant){
   return e && typeof e.attempt==='string' && [e.x,e.z,e.yaw].every(Number.isFinite) &&
     Math.abs(e.x)<250 && Math.abs(e.z)<100 && Number.isInteger(e.wave) && e.wave>=0 && e.wave<=30 &&
     Number.isSafeInteger(e.kills)&&e.kills>=0 && Number.isSafeInteger(e.rounds)&&e.rounds>=0 &&
+    (e.attachment===undefined||Object.hasOwn(attachments,e.attachment))&&
     typeof e.gun==='string' && Object.hasOwn(WEAPONS,e.gun) && WEAPONS[e.gun].magSize>0 &&
     Array.isArray(e.boards)&&e.boards.every(id=>typeof id==='string') &&
     typeof e.claimed==='boolean' && typeof e.turned==='boolean' &&
@@ -106,6 +109,11 @@ export class Echoes {
   }
   private save(){
     try{localStorage.setItem(this.key,JSON.stringify(this.history));}catch{ /* Keep session history. */ }
+  }
+  clear(){
+    this.release();
+    this.history=[];this.entries=[];this.checked.clear();this.bodies.length=0;
+    this.root.clear();this.save();
   }
   record(entry:Remnant){
     if(!this.key||!valid(entry))return;

@@ -349,12 +349,7 @@ function buildMysteryCrate(_parent: THREE.Object3D): THREE.Group {
   return g;
 }
 
-function buildWallBuy(station:StationDef): THREE.Group {
-  const g = new THREE.Group();
-  const plate = addBox(g, new THREE.MeshStandardMaterial({ color: 0x1a1a14, emissive: 0xffb02e, emissiveIntensity: 0.5 }), 0, 1.4, 0, 1.4, 0.9, 0.08);
-  plate.name = 'buy-glow';
-  // Flatten the unheld rig into a single draw for each mounted weapon.
-  const weapon=WEAPONS[station.weapon!];
+export function displayWeapon(weapon:typeof WEAPONS[string]){
   const rig=buildWeaponModel(weapon.model,weapon.id,false);
   rig.group.rotation.y=-Math.PI/2;
   rig.group.updateMatrixWorld();
@@ -369,6 +364,16 @@ function buildWallBuy(station:StationDef): THREE.Group {
   const size=geometry.boundingBox!.getSize(new THREE.Vector3());
   const gun=new THREE.Mesh(geometry,new THREE.MeshLambertMaterial({color:0x424a43,map:patina('gunmetal')}));
   gun.scale.setScalar(Math.min(1.24/size.x,.72/size.y));
+  return gun;
+}
+
+function buildWallBuy(station:StationDef): THREE.Group {
+  const g = new THREE.Group();
+  const plate = addBox(g, new THREE.MeshStandardMaterial({ color: 0x1a1a14, emissive: 0xffb02e, emissiveIntensity: 0.5 }), 0, 1.4, 0, 1.4, 0.9, 0.08);
+  plate.name = 'buy-glow';
+  // Flatten the unheld rig into a single draw for each mounted weapon.
+  const weapon=WEAPONS[station.weapon!];
+  const gun=displayWeapon(weapon);
   gun.position.set(0,1.4,.16);
   g.add(gun);
   const canvas=document.createElement('canvas');

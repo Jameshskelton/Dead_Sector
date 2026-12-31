@@ -1,3 +1,5 @@
+import {FacilityMemory,type Tick} from './systems/FacilityMemory';
+import {MemoryScene} from './render/MemoryScene';
 import {FieldSites} from './world/FieldSites';
 import {supplies,type Supply} from './systems/FieldPack';
 import {ImpactMarks} from './combat/Ballistics';
@@ -377,6 +379,9 @@ export class Game {
   readonly officeFX?:OfficeEffects;
   constructor(canvas: HTMLCanvasElement, callbacks: GameCallbacks,readonly location:'outpost'|'office'|'hospital'='outpost') {
     this.campaign=new CampaignSave(this.ward);
+    let store:Storage|undefined;
+    try{store=localStorage;}catch{ /* Session memory only. */ }
+    this.facility=new FacilityMemory(location,store);
     this.markers=new MissionMarkers(this.ward?mercyPad:pad);
     if(this.ward){
       this.alarms=[];
@@ -426,6 +431,7 @@ export class Game {
       onHit: (id, dmg, isHead, point, shot) => this.handleHit(id, dmg, isHead, point, false, shot),
       onFire: (soundId,_origin,_dir,id) => {
         this.report.shots++;
+        if(this.linked&&WEAPONS[id]?.magSize)this.facility.shot(id,this.memoryRoom());
         this.director.shot();
         this.lastKillAt=this.session.elapsed;
         this.dread.shot();
@@ -488,7 +494,7 @@ export class Game {
     this.zombies = new ZombieSystem({
       onAttackPlayer: (_zid, dmg, fx, fz,bite) => this.handleZombieAttack(dmg, fx, fz,bite),
       onZombieKilled: (id, wasHead, isMelee, pos, type) => {
-        if(this.echoes.rising?.id===id)this.echoes.release();
+        if(this.echoes.rising?.id===id){this.echoes.release();this.syncMemoryGun();}
         this.handleZombieKilled(type, wasHead, isMelee, pos);
       },
       onBreakBarricade: (bid, dmg) => this.handleBarricadeBreak(bid, dmg,true),
@@ -549,7 +555,7 @@ export class Game {
 
   private buildWorld(): void {
     const map=this.map;
-    this.scene.add(this.echoes.root,this.resonance.glyphs,this.transmission.figure.root,this.sites,this.anomalyFx,...this.alarms.map(a=>a.button));
+    this.scene.add(this.traces,this.echoes.root,this.resonance.glyphs,this.transmission.figure.root,this.sites,this.anomalyFx,...this.alarms.map(a=>a.button));
     this.builtMap = this.ward?buildMercy(this.scene):this.officeFX?buildOffice(this.scene,this.officeFX):buildMap(this.scene,map);
     this.emergency = new EmergencyLighting(this.ward ?
       [32,8,-16].flatMap((z,i)=>[-1,1].map(s=>({x:128+s*8,y:4*i+2.86,z:z+3.34,drop:2.4}))) : this.officeFX ? OFFICE_EMERGENCY : OUTPOST_EMERGENCY);
@@ -830,6 +836,17 @@ export class Game {
   }
 
   private blastCover(pos:THREE.Vector3,radius:number,damage:number) {
+    const generator=this.ward?mercyPower:outpostGenerator;
+    if(this.linked&&damage>=200&&Math.hypot(pos.x-generator.x,pos.z-generator.z,
+        pos.y-floorAt(generator.x,generator.z)-.8)<Math.min(2.5,radius)){
+      this.facility.generator(generator);
+      if(this.grid.online){
+        this.grid.online=false;
+        this.setGridLighting();
+        this.audio.play('grid_off');
+      }
+      this.broadcast('CONTROL / Generator damaged. Reset at the panel.');
+    }
     if(!this.settings.reducedMotion){
       this.forms.disturb(pos,radius+1,6.8);
       this.brass.scatter(pos,radius);
@@ -1044,6 +1061,8 @@ export class Game {
     this.relays=this.sites.cases.filter(c=>c.tape>=0).sort((a,b)=>a.tape-b.tape);
     this.resonance.reset(seed,this.relays);
     this.echoes.begin(this.ward,this.attempt,this.linked&&!resuming);
+    this.facility.begin(this.attempt,this.linked&&!resuming,!!this.daily);
+    this.stageMemory(!resuming);
     this.echoes.root.visible=this.resonance.glyphs.visible=this.linked;
     const previous=this.echoes.entries[0];
     if(previous){
@@ -1299,7 +1318,7 @@ export class Game {
       attempt:this.attempt,paid:this.paid,plus:this.plus,seed:this.runSeed,wave:this.wave,
       points:this.points,kills:this.kills,headshots:this.headshots,elapsed:this.session.elapsed,
       difficulty:this.difficulty,modifiers:[...this.activeModifiers],
-      receiver:this.portableRadio.snapshot(),signalState:this.resonance.snapshot(),heardEcho:this.heardEcho,
+      facility:this.facility.checkpoint(),receiver:this.portableRadio.snapshot(),signalState:this.resonance.snapshot(),heardEcho:this.heardEcho,
       region:this.region.snapshot(),dread:this.dread.snapshot(),anomalies:this.anomalies.snapshot(),anomalyDelay:this.anomalyTimer,lastCombat:this.lastKillAt,
       op:{...this.operation!},pack:this.session.pack!.snapshot(),grid:this.grid.snapshot(),
       player:{x:p.x,z:p.z,yaw:p.yaw,pitch:p.pitch,health:p.health,max:p.maxHealth,grenades:p.grenades},
@@ -1334,6 +1353,7 @@ export class Game {
     this.resonance.reset(s.seed,this.relays,s.signalState);
     this.heardEcho=!!s.heardEcho;
     this.echoes.begin(this.ward,this.attempt,this.linked);
+    this.facility.begin(this.attempt,this.linked,!!this.daily,s.facility);
     if(s.report)Object.assign(this.report,s.report);
     if(s.dread)this.dread.restore(s.dread);
     if(s.anomalies)this.anomalies.restore(s.anomalies);
@@ -1405,6 +1425,7 @@ export class Game {
     this.setGridLighting();
     this.syncWard(true);
     this.defenses.restore(s.units);
+    this.stageMemory(false);
     this.refreshGeometry();
     for(const [name,value] of s.random)this.session.random[name as keyof typeof this.session.random].restore(value);
     this.hud.setWave(s.wave);
@@ -1419,6 +1440,8 @@ export class Game {
   quitToMenu(): void {
     this.anomalyFx.stop();this.anomalies.abort();
     this.phase = 'menu';
+    this.traces.visible=false;
+    this.monitors.setTrace();
     this.echoes.root.visible=this.resonance.glyphs.visible=false;
     this.audio.stop();
     this.callbacks.onPhaseChange(this.phase);
@@ -1431,7 +1454,17 @@ export class Game {
   private gameOver(escaped=false): void {
     if (this.phase==='gameover') return;
     if(!escaped){this.deathsThisSession++;this.lastDeathAt=this.session.elapsed;}
-    if(!escaped&&this.linked)this.rememberDeath();
+    if(this.linked){
+      const op=this.operation!,r=this.portableRadio;
+      if(op.extraction!=='none')this.facility.abandoned(op.pad);
+      const gun=this.lostGun();
+      // Both campaigns place the research pickup at the end of chapter five.
+      this.facility.finish(this.memoryTick(0,false,true),escaped,
+        gun?{id:gun.def.id,attachment:gun.attachment}:undefined,op.step>=11,
+        r.raised&&r.on&&r.speaker&&r.volume>0&&r.battery>0?r.tuned:undefined);
+      if(escaped)this.echoes.clear();
+      else this.rememberDeath();
+    }
     const pool=this.missionXP;
     const banked=Math.max(0,(escaped?pool:Math.floor(pool/2))-this.paid);
     if(this.operation&&escaped&&!this.daily){
@@ -1574,6 +1607,7 @@ export class Game {
     );
     this.emergency.update(this.phase==='menu'?dt:activeDt,emergency,this.settings.reducedFlashes);
     this.monitorLive=this.monitors.update(activeDt,{
+      reducedMotion:this.settings.reducedMotion,
       haunted:this.haunting.allowed&&this.waveActive,
       active:this.phase==='playing'&&(!this.ward||(this.grid.online&&this.operation!.step>=2)),
       powered:this.grid.online&&(!this.ward||(this.operation?.step??0)>=2),
@@ -1970,6 +2004,20 @@ export class Game {
         WEAPONS[e.gun].name+' · '+e.rounds+' rounds · F to recover at the body.',
       color:'#ffbc68',pick:()=>this.intel()
     });
+    const record=this.facility.source;
+    if(record)cards.push({category:'Security archive · W'+record.wave,name:'Last contact · '+record.room,
+      detail:'Cycle the security feeds for the final track.'+(record.frequency!==undefined?' Monitor '+record.frequency.toFixed(2)+' MHz.':''),
+      color:'#8de6ca',pick:()=>this.intel()});
+    if(record?.research)cards.push({category:'Missing research · '+range(record.end),name:record.room,
+      detail:'Retrieve the lost copy with F for 75 XP. The original mission still applies.',color:'#ffd979',pick:()=>this.intel()});
+    if(record||this.echoes.entries.length)cards.push({category:'Deployment history',name:'Erase local traces',
+      detail:'Forget past deaths and salvage at this site. Current defenses stay in place.',color:'#e59579',
+      pick:()=>this.panel.show('Erase local traces?','This cannot be undone.',[
+        {category:'Deployment history',name:'Cancel',detail:'Keep all evidence',color:'#8de6ca',pick:()=>this.signalLog()},
+        {category:'Deployment history',name:'Erase',detail:'Clear this site',color:'#e59579',pick:()=>{
+          this.facility.clear();this.echoes.clear();this.stageMemory(false);this.intel();
+        }}
+      ],()=>this.signalLog())});
     const tip=this.ward?'Crouch at a powered lift to reverse it.':'Open service latches from outside.';
     this.panel.show('Lost transmissions','SIGNAL '+Math.floor(this.resonance.level)+'% · Antiviral −35 · Powered safe rooms drain signal · At 60% '+tip,cards,()=>this.intel());
   }
@@ -1982,15 +2030,85 @@ export class Game {
       this.collision.clearSegment(p.x,p.position.y+1.4,p.z,x-p.x,floorAt(x,z)-p.position.y,z-p.z));
   }
 
+  readonly facility:FacilityMemory;
+  private readonly traces=new MemoryScene();
+
+  private memoryRoom(){
+    const {x,z}=this.player;
+    return this.ward?mercyArea(z,x):sectorAt(x,z);
+  }
+
+  private memoryTick(seconds:number,safe:boolean,protectedArea:boolean):Tick{
+    const p=this.player,r=this.portableRadio;
+    return {seconds,safe,protected:protectedArea,x:p.x,z:p.z,hp:p.health,yaw:p.yaw,
+      wave:this.wave,room:this.memoryRoom(),inCombat:this.session.elapsed-this.lastKillAt<4,
+      infected:!seconds||this.facility.sampling?this.zombies.actorPositions():[],
+      receiver:r.raised&&r.on&&r.battery>0&&r.volume>0?r.tuned:undefined};
+  }
+
+  private syncMemoryGun(){
+    const entry=this.echoes.entries.find(e=>e.attempt===this.facility.source?.run);
+    this.traces.gun.visible=!!entry&&!entry.claimed&&entry!==this.echoes.rising?.record;
+  }
+
+  private stageMemory(fresh:boolean){
+    const scene=this.facility.scene();
+    this.traces.stage(scene);
+    // Rerolled crates and restored doors can occupy yesterday's drop.
+    for(const prop of [this.traces.gun,this.traces.research]){
+      if(!scene)break;
+      const p=prop.position,y=floorAt(p.x,p.z);
+      const free=this.collision.resolve(p.x,y+.03,p.z,.22,.45,p.x,p.z);
+      p.set(free.x,p.y-y+floorAt(free.x,free.z),free.z);
+    }
+    this.syncMemoryGun();
+    this.monitors.setTrace(scene?.record);
+    if(!scene||!fresh)return;
+    for(const plank of scene.record.boards){
+      const b=this.barricades.get(plank.id);
+      if(!b?.alive)continue;
+      // Restored wood still costs salvage to reinforce. A failed run can
+      // only weather the last three maintained openings, never stack damage.
+      if(this.echoes.entries[0]?.boards.includes(b.id))continue;
+      b.hp=Math.ceil(b.def.maxHp*(.75+plank.remaining*.25));
+      this.showBoards(b);
+    }
+  }
+
+  private updateMemory(dt:number,safe:boolean,protectedArea:boolean){
+    const event=this.facility.tick(this.memoryTick(dt,safe,protectedArea));
+    this.traces.emergency.visible=this.facility.emergency&&!this.grid.online;
+    if(!event)return;
+    if(event.kind==='investigate'){
+      if(!this.zombies.investigateHold(event.at.x,event.at.z,event.limit,event.seconds))
+        this.facility.deferInvestigation();
+    }else if(event.kind==='gunshot'){
+      const {x,z}=event.at,id=event.weapon;
+      if(!Object.hasOwn(WEAPONS,id))return;
+      const pos=new THREE.Vector3(x,floorAt(x,z)+1,z);
+      this.audio.play(id==='hammer'||id==='viper'?id:WEAPONS[id].soundId,
+        {pos,volume:.55,blocked:this.soundOccluded(pos)});
+      if(this.settings.captions)this.caption('ECHO / '+WEAPONS[id].name,pos,1);
+    }else if(event.distorted){
+      this.radioLine=event.text;this.radioLineTime=6;
+      this.audio.play('radio_static',{bus:'radio',volume:.38*this.portableRadio.volume});
+    }else this.broadcast(event.text);
+  }
+
+  private lostGun(){
+    return this.weapons.current?.def.magSize?this.weapons.current:this.weapons.ownedWeapons.find(w=>w.def.magSize);
+  }
+
   private rememberDeath(){
-    const gun=this.weapons.current?.def.magSize?this.weapons.current:this.weapons.ownedWeapons.find(w=>w.def.magSize);
+    const gun=this.lostGun();
+
     if(!gun)return;
     const p=this.player;
     const evidence=this.physicalProps?.evidenceNear(p.x,p.z).map(e=>({dx:e.x-p.x,dz:e.z-p.z}))??[];
     this.echoes.record({attempt:this.attempt,x:p.x,z:p.z,yaw:p.yaw,wave:this.wave,kills:this.kills,
-      rounds:gun.mag+gun.reserve,gun:gun.def.id,claimed:false,turned:false,
+      rounds:gun.mag+gun.reserve,gun:gun.def.id,attachment:gun.attachment,claimed:false,turned:false,
       evidence,
-      boards:this.barricadeBoxes.filter(b=>b.alive&&b.maxHp>b.def.maxHp).map(b=>b.id)});
+      boards:this.barricadeBoxes.filter(b=>b.alive&&b.maxHp>b.def.maxHp&&(b.hp===b.maxHp||this.facility.maintained(b.id))).map(b=>b.id)});
   }
 
   private tryReturn(hp:number,speed:number){
@@ -2011,6 +2129,7 @@ export class Game {
       actor.state='rising';
       actor.stateTimer=0;
       this.echoes.rise(e,actor.id,actor.parts.root);
+      this.syncMemoryGun();
       this.broadcast('RESPONSE / That is my pack. Why is it moving?');
       return true;
     }
@@ -2097,7 +2216,11 @@ export class Game {
     const quiet=this.waveActive&&this.wave>=3&&!protectedArea&&!beat&&!this.dread.events.current&&
       this.dread.hush<=0&&this.dread.stress<.58&&!this.transmission.figure.root.visible&&
       this.transmission.dim<=0&&p.health>=40&&!hazard&&!this.migration;
-    if(this.linked)this.updateSignal(dt,safe,quiet);
+    if(this.linked){
+      this.updateSignal(dt,safe,quiet);
+      this.updateMemory(dt,safe,protectedArea||!!beat||!!this.dread.events.current||
+        this.dread.hush>0||op.messageTime>0||this.dread.stress>.65||!!this.anomalyFx.active);
+    }
     this.haunting.update(dt,p.camera,this.collision,this.barricadeBoxes,quiet,()=>{
       for(const {unlocked,def:{x,z}} of this.doors.values()){
         if(!unlocked&&Math.hypot(x-p.x,z-p.z)<13&&this.zombies.nearby(x,z,4))
@@ -2405,8 +2528,8 @@ export class Game {
         hold=true;
       } else if (op.decision) {
         line='[X] Extract · 90s   [N] Continue · ×'+(op.multiplier+0.25);
-        if (this.input.pressed('KeyX')) {this.report.decisions.push('W'+this.wave+' extract');op.choose(true);this.saveCheckpoint();}
-        else if (this.input.pressed('KeyN')) {this.report.decisions.push('W'+this.wave+' stay');op.choose(false);this.saveCheckpoint();}
+        if (this.input.pressed('KeyX')) {this.report.decisions.push('W'+this.wave+' extract');this.facility.abandoned();op.choose(true);this.saveCheckpoint();}
+        else if (this.input.pressed('KeyN')) {this.report.decisions.push('W'+this.wave+' stay');this.facility.abandoned(op.pad);op.choose(false);this.saveCheckpoint();}
         hold=true;
       }
     }
@@ -2415,6 +2538,9 @@ export class Game {
     if(cache&&op.extraction==='none')line+='\n[A] Emergency cache · '+Math.ceil(Math.hypot(cache.x-this.player.x,cache.z-this.player.z))+' m';
     if(this.linked){
       const s=this.resonance;
+      const lost=this.facility.source;
+      if(lost?.research&&op.extraction==='none')line+='\nLost '+(this.ward?'archive':'data')+' · '+lost.room+' · '+
+        Math.ceil(Math.hypot(lost.end.x-this.player.x,lost.end.z-this.player.z))+' m';
       line+='\nSIGNAL '+Math.floor(s.level)+'% · RELAYS '+s.count+'/3'+
         (this.relayIndex>=0?(s.level>=40?' · [F] DECODE':' · TUNING TO 40%'):'');
     }
@@ -3239,6 +3365,7 @@ export class Game {
   }
 
   private restorePower(): void {
+    this.facility.restored();this.traces.emergency.visible=false;
     this.grid.start(this.wave);
     this.zombies.noise(this.player.position,'generator',this.collision);
     this.audio.play('grid_on');
@@ -3301,18 +3428,32 @@ export class Game {
         this.report.decisions.push('Relay '+(relay+1)+' cut');
         this.saveCheckpoint();
       });
+      const copy=this.traces.research;
+      if(copy.visible){
+        const dx=copy.position.x-px,dz=copy.position.z-pz,dy=copy.position.y-this.player.position.y;
+        const range=Math.hypot(dx,dy,dz);
+        if(range<=2.1&&this.collision.clearSegment(px,this.player.position.y+1.4,pz,dx,dy-.9,dz))
+          consider(range,'[F] RECOVER LOST '+(this.ward?'ARCHIVE':'DATA')+' · +75 XP',()=>{
+            if(!this.facility.recoverResearch())return;
+            copy.visible=false;
+            this.operation!.bonus+=75;
+            this.report.decisions.push('Recovered lost research');
+            this.audio.play('purchase');
+            this.saveCheckpoint();
+          });
+      }
       for(const e of this.echoes.entries){
-        if(e.claimed||e===this.echoes.rising?.record||!this.weapons.canRecoverEcho(e.gun,e.rounds))continue;
+        if(e.claimed||e===this.echoes.rising?.record||!this.weapons.canRecoverEcho(e.gun,e.rounds,e.attachment))continue;
         const dx=e.x-px,dz=e.z-pz,dy=floorAt(e.x,e.z)-this.player.position.y;
         const distance=Math.hypot(dx,dy,dz);
         if(distance>2.1||!this.collision.clearSegment(px,this.player.position.y+1.4,pz,dx,dy-.9,dz))continue;
-        consider(distance,'[F] RECOVER W'+e.wave+' · '+WEAPONS[e.gun].name+' · '+e.rounds+' RDS',()=>{
+        consider(distance,'[F] RECOVER W'+e.wave+' · '+WEAPONS[e.gun].name+(e.attachment?' + '+e.attachment:'')+' · '+e.rounds+' RDS',()=>{
           if(e.claimed)return;
-          if(!this.weapons.recoverEcho(e.gun,e.rounds)){
+          if(!this.weapons.recoverEcho(e.gun,e.rounds,e.attachment)){
             this.hud.showKillfeed('NO ROOM OR EMPTY MAGAZINE','#ffaa75');
             return;
           }
-          this.echoes.claim(e);
+          this.echoes.claim(e);this.syncMemoryGun();
           this.report.collected++;
           this.audio.play('purchase');
           this.saveCheckpoint();
@@ -3724,7 +3865,9 @@ export class Game {
   private showBoards(b:BarricadeState){
     const group=this.builtMap!.barricadeMeshes.get(b.id)!;
     group.visible=b.hp>0;
-    const count=Math.ceil(group.children.length*b.hp/b.maxHp);
+    const inherited=b.maxHp===b.def.maxHp&&this.facility.source?.boards.some(p=>p.id===b.id)&&!this.facility.maintained(b.id);
+    const planks=group.children.length*b.hp/b.maxHp;
+    const count=inherited?Math.max(1,Math.floor(planks)):Math.ceil(planks);
     group.children.forEach((plank,i)=>{
       plank.visible=i<count;
       for(const strap of plank.children)strap.visible=b.maxHp>b.def.maxHp;
@@ -3755,6 +3898,7 @@ export class Game {
     if(pack)pack.items.scrap-=cost;
     if(reinforce)b.maxHp=b.def.maxHp*2;
     b.hp=pack?b.maxHp:Math.min(b.maxHp,b.hp+b.maxHp*.5);
+    this.facility.board(id,b.def,b.hp/b.maxHp);
     this.showBoards(b);
     const paid=b.repairCredit;
     if(paid)this.addPoints(10,10);
@@ -3793,6 +3937,7 @@ export class Game {
     if (!b || !b.alive) return;
     if(enemy){b.repairCredit=true;if(this.operation&&this.wave>=11)dmg*=1.2;}
     b.hp=Math.max(0,b.hp-dmg);
+    this.facility.wear(b.id,b.hp/b.maxHp);
     this.showBoards(b);
     const box = this.collision.dynamicBox(bid);
     const cx = box ? (box.minX + box.maxX) / 2 : b.def.x;
@@ -4014,6 +4159,7 @@ export class Game {
     this.brass.dispose();
     this.contacts.dispose();
     this.horde.dispose();
+    this.traces.dispose();
     this.monitors.dispose();
     this.air.dispose();
     this.signal.dispose();
