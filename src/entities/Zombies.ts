@@ -105,6 +105,10 @@ interface ZombieContext {
 }
 
 const TMP = new THREE.Vector3();
+const escapeSteps = [
+  [1, 0], [-1, 0], [0, 1], [0, -1],
+  [1, 1], [-1, -1], [1, -1], [-1, 1],
+] as const;
 const SEP_CELL = 1.2;
 
 export class ZombieSystem {
@@ -841,7 +845,7 @@ export class ZombieSystem {
         this.noise(z.pos,'scream',collision);
         for (const other of this.zombies) {
           if (!other.active || other === z || other.state === 'dying') continue;
-          if (other.pos.distanceTo(z.pos) < 14) {
+          if (other.pos.distanceToSquared(z.pos) < 196) {
             other.speedMod = 1.5;
             other.speedModTimer = 4;
           }
@@ -857,7 +861,7 @@ export class ZombieSystem {
       if(action==='slam' || action==='seed') z.parts.armL.rotation.x=-2.8;
       if(action==='charge') {
         for(const other of this.zombies) {
-          if(other.active && !other.def.isBoss && other.state!=='dying' && other.pos.distanceTo(z.pos)<1.1)
+          if(other.active && !other.def.isBoss && other.state!=='dying' && other.pos.distanceToSquared(z.pos)<1.21)
             this.damage(other.id,500,false,z.pos.x,z.pos.z);
         }
       }
@@ -1135,12 +1139,8 @@ export class ZombieSystem {
         if (curIdx >= 0) {
           const cx = curIdx % nav.cols;
           const cz = Math.floor(curIdx / nav.cols);
-          const dirs: Array<[number, number]> = [
-            [1, 0], [-1, 0], [0, 1], [0, -1],
-            [1, 1], [-1, -1], [1, -1], [-1, 1],
-          ];
           const scored: Array<{ dx: number; dz: number; d: number }> = [];
-          for (const [dx, dz] of dirs) {
+          for (const [dx, dz] of escapeSteps) {
             const nx = cx + dx;
             const nz = cz + dz;
             if (nx < 0 || nx >= nav.cols || nz < 0 || nz >= nav.rows) continue;
@@ -1157,7 +1157,7 @@ export class ZombieSystem {
             z.pos.x = beforeX + (cand.dx / len) * speed * dt;
             z.pos.z = beforeZ + (cand.dz / len) * speed * dt;
             this.resolveZombieCollision(z, collision);
-            if (Math.hypot(z.pos.x - beforeX, z.pos.z - beforeZ) > 0.001) break;
+            if ((z.pos.x-beforeX)**2 + (z.pos.z-beforeZ)**2 > 1e-6) break;
             z.pos.x = savedX;
             z.pos.z = savedZ;
           }
@@ -1187,7 +1187,7 @@ export class ZombieSystem {
     }
 
     // Animation
-    const animActive = z.pos.distanceTo(TMP.set(ctx.playerX, 0, ctx.playerZ)) < this.animDistance;
+    const animActive = z.pos.distanceToSquared(TMP.set(ctx.playerX, 0, ctx.playerZ)) < this.animDistance ** 2;
     const stride=Math.hypot(z.pos.x-z.prevPos.x,z.pos.z-z.prevPos.z);
     this.animateWalk(z,dt,animActive && dt>0 ? Math.min(speed,stride/dt) : 0);
     if(trip>1e-5){

@@ -484,3 +484,17 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline:3px so
     repeating-linear-gradient(171deg,#ffffff12 0 1px,transparent 1px 3px),var(--finish);
   border:1px solid #ffffff30;
 }
+
+/* Compact camcorder readout with fixed-width counters. */
+#hud .hud-panel {
+  background: rgba(14, 15, 13, .56);
+  border-color: rgba(220, 211, 185, .19);
+  padding: 6px 12px;
+}
+#hud .hud-label, #hud .hud-big, #hud-health-text, #hud-ammo {
+  font-family: "Courier New", monospace;
+  font-variant-numeric: tabular-nums;
+}
+#hud .hud-label { letter-spacing: .16em; color: #c8bdab; }
+#hud .hud-big { font-size: 26px; letter-spacing: -.04em; }
+#hud-health-bar { height: 9px; }

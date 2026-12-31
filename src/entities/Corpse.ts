@@ -60,6 +60,12 @@ function decay(face:boolean){
       // Sunken cheeks and broken capillaries under the eyes.
       if(v<.52 && v>.26 && dx>.083 && dx<.19)shade*=.72+.19*Math.sin(v*19);
       if(v>.33 && v<.59 && Math.abs(dx-.095-.012*Math.sin(v*51))<.008)rot=.61;
+      // Mottled temple and an asymmetric split along the cheekbone.
+      const scar = Math.abs(v - .42 + .58*(u-.61) + .009*Math.sin(u*114));
+      if(u>.57 && u<.71 && scar<.018+rand()*.012){
+        shade *= scar<.008 ? .29 : .74;
+        rot = .88;
+      }
       if(eye<2.5) shade*=.14+.34*eye;
       // Eyelid folds and streaming old bruises follow the face UVs.
       if(eye>1.12&&eye<1.32)shade*=.51;
@@ -71,6 +77,9 @@ function decay(face:boolean){
       if(dx<.037 && v<.32) shade*=.52;
       if(u>.61 && u<.69 && v<.76+rand()*.08)rot=.87;
     } else {
+      // Frayed hem and a double stitched seam on the shared clothing plate.
+      if(v<.045+.019*Math.sin(u*79)+rand()*.016) shade*=.46;
+      if((x===7 || x===10) && y%5<3) shade*=1.24;
       const fold=Math.sin(55*v+3*Math.sin(17*u));
       shade*=(.71+.29*Math.min(1,4*v))*(.92+.08*fold);
       if(x===4 || x===size-5)shade*=y%3?.66:1.08;
@@ -307,13 +316,16 @@ export function poseCorpse(parts:PartRefs,kind:string,phase:number,speed:number)
   const limp=run?.025:.11+.07*(variant%4);
   const swing=step*(run?.61:.43);
   const lean=run?.31:.085+limp*.39;
-  root.rotation.x=lean;
+  // Brief compression at footfall, followed by delayed head recovery.
+  const plant = weight * Math.pow(Math.abs(Math.sin(beat)), 8);
+  root.position.y -= .026 * root.scale.y * plant;
+  root.rotation.x=lean+.038*plant;
   root.rotation.z=sign*(.016+limp*.09)+step*.039;
   // The pelvis drops as the feet separate. Keep the planted boot near the floor.
   root.position.y+=root.scale.y*(.78*(Math.cos(swing)-Math.cos(lean))+.011*Math.abs(step));
   legL.rotation.x=-lean+swing*(sign<0?1-limp:1);
   legR.rotation.x=-lean-swing*(sign>0?1-limp:1);
-  head.rotation.set(-lean*.68+.055*Math.sin(beat-.4),.085*Math.sin(phase*.5),sign*limp*.7-.063*step);
+  head.rotation.set(-lean*.68+.074*Math.sin(beat-.62)-.045*plant,.085*Math.sin(phase*.5),sign*limp*.7-.063*step);
   const slack=(.5+.5*Math.sin(beat*1.4+variant))*(run?.021:.012);
   parts.jaw.position.y=-.144-parts.gap-slack;
   parts.jaw.rotation.x=-slack*7;

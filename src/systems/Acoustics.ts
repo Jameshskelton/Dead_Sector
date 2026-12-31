@@ -97,7 +97,7 @@ export class Soundscape{
     echo.normalize=false;
     echo.buffer=impulse;
     const damp=ctx.createBiquadFilter();
-    damp.frequency.value=3600;
+    damp.frequency.value=2900;
     this.wet=ctx.createGain();
     this.wet.gain.value=.04;
     fx.connect(damp).connect(echo).connect(this.wet).connect(output);
@@ -119,6 +119,9 @@ export class Soundscape{
     if(t<this.next)return;
     this.next=t+.1;
     const duck=t<this.duckUntil ? 0.56:1;
+    // Let the ventilation cut out between distant events. Keep local threats audible.
+    const cycle = t % 93;
+    const hush = cycle < 68 ? 1 : cycle < 74 ? 0 : Math.min(1,(cycle-74)/4);
     const levels:Record<Layer,number>={
       lights:room===rooms.office?.32:room.hiss*(powered?.19:0),
       duct:room===rooms.office?.31:room.plant*(powered?.25:.08),
@@ -126,7 +129,7 @@ export class Soundscape{
       hiss:room.hiss*(powered ? 0.172:.086),fire:.156*fire,rotor:.38*rotor,
     };
     for(const [kind,node] of this.levels)
-      node.gain.setTargetAtTime(levels[kind]*duck,t,duck<1 ? 0.048:.38);
-    this.wet.gain.setTargetAtTime(room.reflections,t,.12);
+      node.gain.setTargetAtTime(levels[kind]*duck*(kind==="rotor" || kind==="fire" ? 1 : hush),t,duck<1 ? 0.048:.38);
+    this.wet.gain.setTargetAtTime(room.reflections*(powered ? 1 : 1.22),t,.12);
   }
 }

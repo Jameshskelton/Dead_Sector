@@ -109,10 +109,39 @@ export function buildOffice(scene:T.Scene,effects:OfficeEffects):BuiltMap{
     piece(0xfffbee,x,4.077,z,3.5,.028,1.16,round,lit);
     for(const side of [-1,1])piece(cream,x,4.059,z+side*.23,3.5,.01,.021);
   }
+  // One tiled enamel plate for the suite dividers, with worn lower edges.
+  const enamel = new T.MeshPhongMaterial({shininess:12, map:texture(128,128,c=>{
+    const wear=randomStream(514);
+    c.fillStyle='#fffdf5';
+    c.fillRect(0,0,128,128);
+    for(let row=0;row<43;row++){
+      c.fillStyle='rgba(82,53,22,'+(.36*row/42)+')';
+      c.fillRect(0,85+row,128,1);
+    }
+    for(let i=0;i<190;i++){
+      const x=wear()*128, y=128-89*wear()**3;
+      c.fillStyle=i%4 ? '#bcaa91' : '#826950';
+      c.fillRect(x,y,1+wear()*3,1);
+      c.fillStyle='#fff9db';
+      c.fillRect(x,y+1,2,1);
+    }
+  })});
   for(const w of office.walls){
     if(w.breach)continue;
     const y=w.y??0;
-    piece(ivory,w.x,y+w.h/2,w.z,w.w,w.h,w.d);
+    piece(ivory,w.x,y+w.h/2,w.z,w.w,w.h,w.d,cube,enamel);
+    // Recessed outlets and cable raceways below the orange dado.
+    if(!y && Math.max(w.w,w.d)>3){
+      const longX=w.w>w.d;
+      for(const side of [-1,1]){
+        const x=w.x+(longX?0:side*(w.w/2+.015));
+        const z=w.z+(longX?side*(w.d/2+.015):0);
+        piece(cream,x,.47,z,longX?.31:.04,.18,longX?.04:.31);
+        for(const offset of [-.068,.068])
+          piece(coffee,x+(longX?offset:side*.022),.47,z+(longX?side*.022:offset),
+            longX?.066:.012,.081,longX?.012:.066);
+      }
+    }
     if(y)continue;
     for(const [level,h,c] of [[.09,.18,coffee],[1.03,.08,orange],[1.2,.2,tangerine],[1.37,.04,amber],[3.92,.14,cream]])
       piece(c,w.x,level,w.z,w.w+.013,h,w.d+.013);

@@ -243,9 +243,11 @@ export class AudioSystem {
     if(p&&distance>.38){
       const pan=ctx.createPanner();
       pan.panningModel=distance<14?'HRTF':'equalpower';
+      // Preserve lateral cues beyond the near-field HRTF budget.
       pan.distanceModel='inverse';
+      pan.rolloffFactor=background ? .62 : .83;
       pan.refDistance=3.6;
-      pan.rolloffFactor=.83;
+
       pan.positionX.value=p.x;pan.positionY.value=p.y;pan.positionZ.value=p.z;
       output=output.connect(pan);
     }

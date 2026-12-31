@@ -69,7 +69,10 @@ export class Storm {
     this.lamp.target.position.set(0, 0, -10);
     this.lamp.shadow.mapSize.set(512, 512);
     this.lamp.shadow.camera.near = 0.12;
-    this.lamp.shadow.normalBias = 0.025;
+    this.lamp.shadow.normalBias = 0.014;
+    this.lamp.shadow.bias = -.00018;
+    this.lamp.shadow.camera.far = this.lamp.distance;
+    this.lamp.penumbra = .58;
     camera.add(this.lamp, this.lamp.target);
     this.streaks.frustumCulled = false;
     this.rain.setUsage(THREE.DynamicDrawUsage);
@@ -111,7 +114,7 @@ export class Storm {
       this.fill.color.setHex(0xf5eee3);
       this.fill.groundColor.setHex(0xbc9c83);
       this.fill.intensity=1.1;
-      this.lamp.intensity=THREE.MathUtils.damp(this.lamp.intensity,this.enabled?35:0,28,dt);
+      this.lamp.intensity=THREE.MathUtils.damp(this.lamp.intensity,this.enabled?43:0,28,dt);
       return;
     }
     this.elapsed += dt;
