@@ -1,4 +1,4 @@
-import {OUTPOST_13,type StationDef} from './MapData';
+import {OUTPOST_13,type MapData,type StationDef} from './MapData';
 import {CELL_SIZE,IMPASSABLE,type NavigationGrid} from '../systems/Navigation';
 import {objectives,pad} from '../systems/Operation';
 import {sites} from '../systems/Approaches';
@@ -126,24 +126,39 @@ export function safePickup(nav:NavigationGrid,x:number,z:number){
   return true;
 }
 
+// The mystery crate can move between rooms and hospital levels. Other
+// supplies retain their original service area and never change floors.
+function* supplySites(st:StationDef,map:MapData){
+  if(st.type==='crate'){
+    const {minX,maxX,minZ,maxZ}=map.perimeter;
+    for(let x=minX+2;x<=maxX-2;x+=2)for(let z=minZ+2;z<=maxZ-2;z+=2){
+      if(map===OUTPOST_13 && (Math.abs(x)<2 || Math.abs(z)<2))continue;
+      if(inMercy(x) && Math.abs(x-mercyX)<2)continue;
+      yield {x,z};
+    }
+    return;
+  }
+  const y=floorAt(st.x,st.z);
+  const radius=st.id==='ammo_bunker'?13:8;
+  for(let dx=-radius;dx<=radius;dx++)for(let dz=-radius;dz<=radius;dz++){
+    const x=st.x+dx,z=st.z+dz;
+    if(st.id.startsWith('ammo_') && (Math.abs(x)<2 || Math.abs(z)<2))continue;
+    if(dx*dx+dz*dz<=radius*radius && floorAt(x,z)===y)yield {x,z};
+  }
+}
+
 // Keep each station in its supply area. Only sample level, reachable floor;
 // reserve standing room on the open side and keep doors and objectives clear.
 export function rollSupplies(nav:NavigationGrid,stations:StationDef[],random:()=>number,avoid:readonly Point[],
-  kind:'ammo'|'wallbuy'){
+  kind:'ammo'|'wallbuy'|'crate',map:MapData){
   const placed=[...avoid,...stations];
   const approaches=stations.map(s=>({x:s.x+1.6*Math.sin(s.rot),z:s.z+1.6*Math.cos(s.rot)}));
   return stations.map(st=>{
     if(st.type!==kind)return st;
     const rack=kind==='wallbuy';
     const options:StationDef[]=[];
-    const y=floorAt(st.x,st.z);
-    // The central bunker aisle is reserved for the objective. Search both
-    // flanks when rolled cover fills the area next to the original crate.
-    const radius=st.id==='ammo_bunker'?13:8;
-    for(let dx=-radius;dx<=radius;dx++)for(let dz=-radius;dz<=radius;dz++){
-      const x=st.x+dx,z=st.z+dz;
-      if(st.id.startsWith('ammo_') && (Math.abs(x)<2 || Math.abs(z)<2))continue;
-      if(dx*dx+dz*dz>radius*radius || floorAt(x,z)!==y)continue;
+    for(const {x,z} of supplySites(st,map)){
+      const y=floorAt(x,z);
       if(placed.some(p=>Math.hypot(p.x-x,p.z-z)<2.45))continue;
       if(approaches.some(p=>Math.hypot(p.x-x,p.z-z)<1.9))continue;
       const free=(a:number,b:number)=>{
@@ -185,7 +200,9 @@ export function supplyBounds(st:StationDef):AABB{
   const y=floorAt(st.x,st.z);
   const sideways=Math.abs(Math.sin(st.rot))>.5;
   const rack=st.type==='wallbuy';
-  const halfWidth=rack ? 1.03 : .68,halfDepth=rack ? .34 : .42;
+  const mystery=st.type==='crate';
+  const halfWidth=rack ? 1.03 : mystery ? .76 : .68;
+  const halfDepth=rack ? .34 : mystery ? .57 : .42;
   const w=sideways?halfDepth:halfWidth,d=sideways?halfWidth:halfDepth;
-  return {minX:st.x-w,maxX:st.x+w,minZ:st.z-d,maxZ:st.z+d,minY:y,maxY:y+(rack?2.2:.61),material:rack?'metal':'wood'};
+  return {minX:st.x-w,maxX:st.x+w,minZ:st.z-d,maxZ:st.z+d,minY:y,maxY:y+(rack?2.2:mystery?1.08:.61),material:rack?'metal':'wood'};
 }

@@ -2315,3 +2315,37 @@ it.each(['outpost','office','hospital'] as const)('hangs the right guns on usabl
   for(const [id,spots] of positions)expect(spots.size,id).toBeGreaterThan(1);
   expect(roll(174)).toEqual(first);
 });
+
+it.each(['outpost','office','hospital'] as const)('relocates the painted mystery crate and its collider in %s',location=>{
+  const {game}=setupGame(location,false);
+  const sites=new Set<string>();
+  const roll=(seed:number)=>{
+    game.start(location==='office'?'endless':'operation',seed);
+    const crates=game['stations'].filter(st=>st.type==='crate');
+    expect(crates).toHaveLength(1);
+    const st=crates[0],y=hospitalFloor(st.x,st.z);
+    const group=game['builtMap']!.stationGroups.get(st.id)!;
+    expect(group.name).toBe('mystery-crate');
+    expect(group.getObjectByName('painted-question-marks')).toBeDefined();
+    expect(group.position.toArray()).toEqual([st.x,y,st.z]);
+    expect(group.rotation.y).toBe(st.rot);
+    expect(game.nav.blocked[game.nav.cellIndex(st.x,st.z)]).toBe(1);
+    const x=st.x+1.5*Math.sin(st.rot),z=st.z+1.5*Math.cos(st.rot);
+    expect(game.nav.dist[game.nav.cellIndex(x,z)]).toBeLessThan(IMPASSABLE);
+    expect(game.collision.clearSegment(x,y+.55,z,st.x-x,0,st.z-z)).toBe(false);
+    game.player.position.set(x,y,z);
+    game.player.camera.position.set(x,y+1.6,z);
+    game.points=1500;
+    const action=game['getNearestInteraction']();
+    expect(action?.prompt,location+' '+seed).toContain('MYSTERY CRATE');
+    action!.action();
+    expect(game.points).toBe(0);
+    expect(game['crateTimer']).toBe(2);
+    sites.add(st.x+','+st.z);
+    return [st.x,st.z,st.rot];
+  };
+  const first=roll(317);
+  for(let seed=1;seed<=Number(process.env.LAYOUT_SAMPLES??12);seed++)roll(seed);
+  expect(sites.size).toBeGreaterThan(1);
+  expect(roll(317)).toEqual(first);
+});

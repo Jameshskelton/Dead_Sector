@@ -1132,13 +1132,14 @@ export class Game {
         w.phone,...[-1.4,1.4].flatMap(dx=>[-3.6,3.6].map(dz=>({x:w.x+dx,z:w.z+dz})))
       ]),...lifts,...mercyTasks,mercyMed,mercyPower,mercyPad,purge,sprinkler);
     }
-    this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x414d4d4f),avoid,'ammo');
+    this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x414d4d4f),avoid,'ammo',map);
     // Outpost already shuffles its six wall bays (including the opening MP5).
     // The other buildings need free-standing sites on each station's floor.
     if(this.officeFX || this.ward)
-      this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x5241434b),avoid,'wallbuy');
+      this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x5241434b),avoid,'wallbuy',map);
+    this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x43524154),avoid,'crate',map);
     for(const st of this.stations){
-      if(st.type!=='ammo' && st.type!=='wallbuy')continue;
+      if(st.type!=='ammo' && st.type!=='wallbuy' && st.type!=='crate')continue;
       const group=this.builtMap!.stationGroups.get(st.id)!;
       group.position.set(st.x,floorAt(st.x,st.z),st.z);
       group.rotation.y=st.rot;
@@ -3770,8 +3771,11 @@ export class Game {
       const group = this.builtMap!.stationGroups.get(st.id);
       if (!group) continue;
       const d = Math.hypot(px - group.position.x, pz - group.position.z);
-      if(st.type==='ammo' && (d>=2.6 || !this.collision.clearSegment(px,this.player.camera.position.y,pz,
-        st.x-px,group.position.y+.73-this.player.camera.position.y,st.z-pz)))continue;
+      if(st.type==='ammo' || st.type==='crate'){
+        const top=group.position.y+(st.type==='crate'?1.14:.73);
+        if(d>=2.6 || !this.collision.clearSegment(px,this.player.camera.position.y,pz,
+          st.x-px,top-this.player.camera.position.y,st.z-pz))continue;
+      }
       if(st.type==='wallbuy'){
         // End the sight line just in front of the rack's own solid frame.
         const nx=Math.sin(st.rot),nz=Math.cos(st.rot);

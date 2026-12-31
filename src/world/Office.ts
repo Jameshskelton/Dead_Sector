@@ -427,7 +427,7 @@ export function buildOffice(scene:T.Scene,effects:OfficeEffects):BuiltMap{
     const group=buildStation(s,scene);
     group.position.set(s.x,0,s.z);group.rotation.y=s.rot;
     scene.add(group);stationGroups.set(s.id,group);
-    if(s.type!=='ammo'&&s.type!=='wallbuy')solid(s.x,s.z,.56,.44,1.65,s.rot);
+    if(s.type!=='ammo'&&s.type!=='wallbuy'&&s.type!=='crate')solid(s.x,s.z,.56,.44,1.65,s.rot);
   }
   scene.add(effects);
   effects.reset(1966);

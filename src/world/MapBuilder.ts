@@ -340,13 +340,92 @@ function buildReforge(_parent: THREE.Object3D): THREE.Group {
   return g;
 }
 
-function buildMysteryCrate(_parent: THREE.Object3D): THREE.Group {
-  const g = new THREE.Group();
-  const body = addBox(g, new THREE.MeshLambertMaterial({ map: TX.metalPanelTexture([70, 60, 40]) }), 0, 0.45, 0, 1.2, 0.9, 0.8);
-  const glow = addBox(g, new THREE.MeshStandardMaterial({ color: 0x2a1a05, emissive: 0xffcc33, emissiveIntensity: 1.1 }), 0, 0.92, 0, 0.9, 0.06, 0.6);
-  glow.name = 'crate-glow';
-  body.castShadow = true;
-  return g;
+// A worn brush mark shared by all four faces and the lid. Use a fixed
+// paint pattern so drawing the crate never consumes gameplay randomness.
+function questionPaint(){
+  const canvas=document.createElement('canvas');
+  canvas.width=192;canvas.height=256;
+  const c=canvas.getContext('2d')!;
+  c.strokeStyle=c.fillStyle='#fffdf2';
+  c.lineCap='round';
+  c.lineWidth=38;
+  c.beginPath();
+  c.moveTo(35,76);
+  c.bezierCurveTo(34,4,159,5,157,73);
+  c.bezierCurveTo(157,123,88,114,91,163);
+  c.stroke();
+  c.beginPath();
+  c.arc(91,218,22,0,Math.PI*2);
+  c.fill();
+  // Chips and dragged bristles reveal the wood in the lettering.
+  c.globalCompositeOperation='destination-out';
+  for(let n=1;n<=440;n++){
+    const x=n*73%191,y=n*n*31%251;
+    c.fillRect(x,y,n%12===0?9:2,1+n%3);
+  }
+  for(const y of [76,78,133,191])c.fillRect(0,y,192,2);
+  const map=new THREE.CanvasTexture(canvas);
+  map.colorSpace=THREE.SRGBColorSpace;
+  map.magFilter=THREE.NearestFilter;
+  return new THREE.MeshLambertMaterial({map,alphaTest:.45,emissive:0x999995});
+}
+
+function buildMysteryCrate():THREE.Group{
+  const root=new THREE.Group();
+  root.name='mystery-crate';
+  const timber:THREE.BufferGeometry[]=[],iron:THREE.BufferGeometry[]=[];
+  function beam(batch:THREE.BufferGeometry[],color:number,x:number,y:number,z:number,w:number,h:number,d:number){
+    batch.push(tintPart(sharedGeo.box.clone().scale(w,h,d).translate(x,y,z),new THREE.Color(color)));
+  }
+  // Recessed plank faces, dovetailed corner posts and twin iron binding straps.
+  beam(timber,0x372517,0,.499,0,1.31,.979,.92);
+  for(let i=0;i<5;i++){
+    const tone=[0x94633e,0xbc8853,0x9e6e42,0xab7646,0xb48454][i];
+    beam(timber,tone,0,1.011,(i-2)*.198,1.418,.091,.192);
+    for(const side of [-1,1]){
+      beam(timber,tone,0,.162+i*.173,side*.48,1.38,.167,.051);
+      beam(timber,tone,side*.68,.162+i*.173,0,.061,.167,.948);
+    }
+  }
+  for(const side of [-1,1]){
+    for(const y of [.061,.91]){
+      beam(timber,0xc08b50,0,y,side*.529,1.474,.122,.062);
+      beam(timber,0xb37a43,side*.722,y,0,.061,.122,1.06);
+    }
+    for(const end of [-1,1]){
+      beam(timber,0x906039,end*.676,.486,side*.523,.114,.746,.065);
+      beam(iron,0x44413a,end*.489,.54,side*.512,.076,.746,.012);
+      for(const y of [.183,.791])
+        beam(iron,0xb0a489,end*.489,y,side*.523,.031,.031,.016);
+      for(const y of [.07,.926])
+        beam(iron,0x423e37,end*.657,y,side*.563,.042,.042,.014);
+      beam(iron,0x383933,end*.719,.5,side*.376,.016,.766,.069);
+    }
+    beam(iron,0x514e42,side*.489,1.064,0,.076,.02,1.02);
+    beam(iron,0x292a27,side*.489,.927,side*.561,.113,.187,.012);
+    beam(iron,0xb49255,side*.489,.955,side*.572,.065,.097,.015);
+  }
+  for(const [parts,map] of [[timber,patina('walnut')],[iron,patina('gunmetal')]] as const){
+    const panel=new THREE.Mesh(mergeGeometries(parts),new THREE.MeshLambertMaterial({
+      map,vertexColors:true,emissive:parts===timber?0x2c190c:0x0c0d0b
+    }));
+    panel.castShadow=panel.receiveShadow=true;
+    root.add(panel);
+    for(const part of parts)part.dispose();
+  }
+  const paint=questionPaint();
+  const marks:THREE.BufferGeometry[]=[];
+  for(let side=0;side<4;side++){
+    const depth=side%2?.714:.51;
+    marks.push(new THREE.PlaneGeometry(side%2?.49:.57,.695)
+      .translate(0,.49,depth).rotateY(side*Math.PI/2));
+  }
+  marks.push(new THREE.PlaneGeometry(.68,.925).rotateX(-Math.PI/2).translate(0,1.06,0));
+  const stencil=new THREE.Mesh(mergeGeometries(marks),paint);
+  stencil.name='painted-question-marks';
+  root.add(stencil);
+  for(const mark of marks)mark.dispose();
+  return root;
 }
 
 // Preserve the rig's individual finishes in a single draw, including wood
@@ -529,7 +608,7 @@ export function buildStation(s: StationDef, parent: THREE.Object3D): THREE.Group
   switch (s.type) {
     case 'perk': return buildPerkMachine(parent);
     case 'reforge': return buildReforge(parent);
-    case 'crate': return buildMysteryCrate(parent);
+    case 'crate': return buildMysteryCrate();
     case 'wallbuy': return buildWallBuy(s);
     case 'ammo': return buildAmmoCrate();
     default: return new THREE.Group();
@@ -720,9 +799,9 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
     group.rotation.y = s.rot;
     scene.add(group);
     stationGroups.set(s.id, group);
-    // Ammo crates get movable colliders when the run layout is rolled.
-    if (s.type === 'ammo' || s.type === 'wallbuy') continue;
-    const fp = s.type === 'reforge' ? { hx: 0.8, hz: 0.6 } : s.type === 'crate' ? { hx: 0.6, hz: 0.4 } : { hx: 0.5, hz: 0.3 };
+    // Supply colliders are installed at their seeded positions by Game.
+    if (s.type === 'ammo' || s.type === 'wallbuy' || s.type === 'crate') continue;
+    const fp = s.type === 'reforge' ? { hx: 0.8, hz: 0.6 } : { hx: 0.5, hz: 0.3 };
     propColliders.push({ x: s.x, z: s.z, hx: fp.hx, hz: fp.hz, rot: s.rot });
   }
 
