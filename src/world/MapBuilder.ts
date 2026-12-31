@@ -394,12 +394,73 @@ function buildWallBuy(station:StationDef): THREE.Group {
   return g;
 }
 
-function buildAmmoPack(_parent: THREE.Object3D): THREE.Group {
-  const g = new THREE.Group();
-  const body = addBox(g, new THREE.MeshStandardMaterial({ color: 0x22281e, emissive: 0x88aa44, emissiveIntensity: 0.6 }), 0, 1.3, 0, 0.7, 0.6, 0.15);
-  body.name = 'ammo-glow';
-  addBox(g, new THREE.MeshLambertMaterial({ color: 0x2e332a }), 0, 0.7, 0, 0.75, 0.5, 0.2);
-  return g;
+// Merge the boards and cartridges separately so an open crate costs three draws.
+function buildAmmoCrate(){
+  const root=new THREE.Group();
+  root.name='ammo-crate';
+  const boards:THREE.BufferGeometry[]=[];
+  const rack:THREE.BufferGeometry[]=[];
+  const box=new THREE.BoxGeometry();
+  const shell=new THREE.CylinderGeometry(.032,.032,.228,10);
+  const tip=new THREE.CylinderGeometry(.006,.026,.088,10);
+  const rim=new THREE.CylinderGeometry(.036,.036,.018,10);
+  function part(parts:THREE.BufferGeometry[],shape:THREE.BufferGeometry,tint:number,
+    x:number,y:number,z:number,w=1,h=1,d=1){
+    const geo=shape.clone().scale(w,h,d).translate(x,y,z);
+    const color=new THREE.Color(tint);
+    const colors=new Float32Array(geo.attributes.position.count*3);
+    for(let i=0;i<colors.length;i+=3)color.toArray(colors,i);
+    geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
+    parts.push(geo);
+  }
+  function batch(parts:THREE.BufferGeometry[],material:THREE.Material,name:string){
+    const mesh=new THREE.Mesh(mergeGeometries(parts),material);
+    mesh.name=name;
+    mesh.castShadow=mesh.receiveShadow=true;
+    root.add(mesh);
+    for(const geo of parts)geo.dispose();
+  }
+  part(boards,box,0x573923,0,.06,0,1.2,.12,.76);
+  for(const side of [-1,1]){
+    for(let i=0;i<4;i++){
+      const color=[0xc08a54,0xa87848,0xc59760,0xae7645][i];
+      part(boards,box,color,0,.18+i*.122,side*.358,1.2,.118,.056);
+      part(boards,box,color,side*.57,.18+i*.122,0,.06,.118,.66);
+    }
+    for(const end of [-1,1]){
+      part(boards,box,0x895c38,end*.483,.359,side*.402,.105,.49,.043);
+      for(const y of [.18,.54])part(boards,box,0x363530,end*.483,y,side*.426,.026,.026,.012);
+      part(boards,box,0x58412c,side*.635,.46,end*.135,.072,.12,.056);
+    }
+    part(boards,box,0x443d32,side*.65,.472,0,.076,.057,.33);
+  }
+  // Recessed tray, timber divider and a black stencil on both long faces.
+  part(boards,box,0x322319,0,.4,0,1.09,.055,.66);
+  part(boards,box,0x996940,0,.51,0,.046,.22,.66);
+  const stencil=['01110 10001 10001 01110','10001 11011 11011 10001',
+    '11111 10101 10101 10001','10001 10001 10001 10001','10001 10001 10001 01110'];
+  for(const face of [-1,1])stencil.forEach((line,row)=>{
+    for(const match of line.matchAll(/1+/g)){
+      const width=match[0].length;
+      part(boards,box,0x241b12,face*(match.index!+width/2-11.5)*.032,
+        .414-row*.032,face*.388,width*.032,.033,.006);
+    }
+  });
+  batch(boards,new THREE.MeshLambertMaterial({vertexColors:true,map:patina('walnut')}),'ammo-wood');
+  const brass=new THREE.MeshPhongMaterial({vertexColors:true,shininess:48,specular:0xe1bd75,emissive:0x301b08});
+  for(const side of [-1,1]){
+    for(let row=0;row<6;row++)for(let col=0;col<5;col++){
+      const x=side*(.089+col*.095),z=(row-2.5)*.101;
+      const base=.425+((row*3+col)%4)*.006;
+      part(rack,shell,0xf5c15b,x,base+.114,z);
+      part(rack,rim,0xffda81,x,base+.009,z);
+      part(rack,tip,0xcf6735,x,base+.272,z);
+    }
+    batch(rack,brass,side<0?'ammo-left':'ammo-right');
+    rack.length=0;
+  }
+  box.dispose();shell.dispose();tip.dispose();rim.dispose();
+  return root;
 }
 
 export function buildStation(s: StationDef, parent: THREE.Object3D): THREE.Group {
@@ -408,7 +469,7 @@ export function buildStation(s: StationDef, parent: THREE.Object3D): THREE.Group
     case 'reforge': return buildReforge(parent);
     case 'crate': return buildMysteryCrate(parent);
     case 'wallbuy': return buildWallBuy(s);
-    case 'ammo': return buildAmmoPack(parent);
+    case 'ammo': return buildAmmoCrate();
     default: return new THREE.Group();
   }
 }
@@ -597,8 +658,7 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
     group.rotation.y = s.rot;
     scene.add(group);
     stationGroups.set(s.id, group);
-    // Ground-based machines block movement; floating displays (ammo pack,
-    // wall-buy plate) must not — they hang above ground level.
+    // Ammo crates get movable colliders when the run layout is rolled.
     if (s.type === 'ammo' || s.type === 'wallbuy') continue;
     const fp = s.type === 'reforge' ? { hx: 0.8, hz: 0.6 } : s.type === 'crate' ? { hx: 0.6, hz: 0.4 } : { hx: 0.5, hz: 0.3 };
     propColliders.push({ x: s.x, z: s.z, hx: fp.hx, hz: fp.hz, rot: s.rot });

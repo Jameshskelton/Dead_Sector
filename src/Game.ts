@@ -5,7 +5,7 @@ import {MemoryScene} from './render/MemoryScene';
 import {FieldSites} from './world/FieldSites';
 import {supplies,type Supply} from './systems/FieldPack';
 import {ImpactMarks} from './combat/Ballistics';
-import { rollCases,rollStations,rollCover } from './world/RunLayout';
+import { ammoBounds,rollAmmo,rollCases,rollStations,rollCover } from './world/RunLayout';
 import {LooseForms} from './world/LooseForms';
 import {ContactShadows} from './render/ContactShadows';
 import { LightBudget } from './render/LightBudget';
@@ -68,7 +68,7 @@ import { saveScore } from './core/Settings';
 import { InputState } from './core/Input';
 import { exposedAt, links, OUTPOST_13, type BarricadeDef, type DoorDef, type StationDef } from './world/MapData';
 import { CollisionWorld, aabbFromWall, aabbFromDoor, aabbFromBarricade, type DynamicBox } from './world/Collision';
-import {serviceGates,lifts,purge,sprinkler,mercy,mercyCases,mercyLayout,wings,mercyPad,mercyMed,mercyPower,mercyChapters,mercyTapes} from './world/MercyData';
+import {mercyTasks,serviceGates,lifts,purge,sprinkler,mercy,mercyCases,mercyLayout,wings,mercyPad,mercyMed,mercyPower,mercyChapters,mercyTapes} from './world/MercyData';
 import {buildMercy} from './world/Mercy';
 import {office} from './world/OfficeData';
 import {buildOffice} from './world/Office';
@@ -369,6 +369,7 @@ export class Game {
   private debugInvuln = false;
   private get perf(){return this.profiler.frame;}
   private destruction!: Destruction;
+  private ammoBoxes:DynamicBox[]=[];
   private fixedCells!: Uint8Array;
   private spitProjectiles: Array<{ mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; active: boolean }> = [];
   private callbacks: GameCallbacks;
@@ -822,6 +823,7 @@ export class Game {
     this.nav.markDirty();
     this.nav.blocked.set(this.fixedCells);
     this.nav.cost.fill(1);
+    for(const box of this.ammoBoxes)if(box.active)this.nav.markSolid(box);
     for (const d of this.doors.values()) if(!d.unlocked) this.nav.markBlocked(aabbFromDoor(d.def));
     for (const b of this.barrels) if(b.alive) this.nav.markSolid(this.collision.dynamicBox(String(b.id))!);
     if(this.ward)for(const {id} of serviceGates){
@@ -1113,12 +1115,45 @@ export class Game {
     this.waveActive = false;
   }
 
+  private placeAmmo(){
+    // Use a separate random stream so guns, case contents and enemy rolls stay reproducible.
+    this.refreshGeometry();
+    const map=this.map;
+    const avoid=[map.playerStart,...map.spawns,...map.doors,...map.barricades,
+      ...map.walls.filter(w=>w.breach),...this.terminalDefs,...this.physicalProps.all,
+      ...this.sites.cases,...this.movable.map(m=>m.prop)];
+    if(this.ward)avoid.push(...wings.map(w=>w.phone),...lifts,...mercyTasks,mercyMed,mercyPower,mercyPad,purge,sprinkler);
+    this.stations=rollAmmo(this.nav,this.stations,randomStream(this.runSeed^0x414d4d4f),avoid);
+    for(const st of this.stations){
+      if(st.type!=='ammo')continue;
+      const group=this.builtMap!.stationGroups.get(st.id)!;
+      group.position.set(st.x,floorAt(st.x,st.z),st.z);
+      group.rotation.y=st.rot;
+      const box={...ammoBounds(st),active:true,id:'ammo:'+st.id};
+      this.ammoBoxes.push(box);
+      this.collision.addDynamic(box);
+    }
+    this.refreshGeometry();
+    this.updateAmmoTrays();
+  }
+
+  private updateAmmoTrays(){
+    for(const st of this.stations){
+      if(st.type!=='ammo')continue;
+      const group=this.builtMap!.stationGroups.get(st.id)!;
+      group.getObjectByName('ammo-left')!.visible=this.stock(st.id)>0;
+      group.getObjectByName('ammo-right')!.visible=this.stock(st.id)>1;
+    }
+  }
+
   private rollLayout(){
+    this.collision.removeDynamics(new Set(this.ammoBoxes.map(box=>box.id)));
+    this.ammoBoxes.length=0;
     if(this.ward){
       this.stations=mercy.stations;
       this.sites.relocate(mercyLayout(randomStream(this.runSeed^0x51a7)),floorAt);
       this.physicalProps.reset((_kind,x,z)=>!this.sites.cases.some(c=>Math.hypot(c.x-x,c.z-z)<1));
-      this.refreshGeometry();
+      this.placeAmmo();
       return;
     }
     const random=this.session.random.layout;
@@ -1126,7 +1161,7 @@ export class Game {
       this.officeFX.reset(this.runSeed);
       this.stations=office.stations;
       this.physicalProps.reset();
-      this.refreshGeometry();
+      this.placeAmmo();
       return;
     }
     this.stations=rollStations(random);
@@ -1168,7 +1203,7 @@ export class Game {
       Object.assign(box,spot.box);
     });
     this.collision.reindexDynamics();
-    this.refreshGeometry();
+    this.placeAmmo();
   }
 
   private resetRun(): void {
@@ -1395,7 +1430,7 @@ export class Game {
     this.player.setMaxHealth(p.max);
     this.player.health=p.health;
     this.player.grenades=p.grenades;
-    this.stocks=s.stocks??{};this.cache=s.cache??-1;this.powerups.skipKill=s.skipKill??false;
+    this.stocks=s.stocks??{};this.updateAmmoTrays();this.cache=s.cache??-1;this.powerups.skipKill=s.skipKill??false;
     this.resupplies=s.resupplies??0;
     this.sites.cases.forEach((c,i)=>{
       c.items=s.cases[i];
@@ -2703,7 +2738,10 @@ export class Game {
     this.resupplies=0;
     this.session.beginWave(this.situation());
     this.haunting.begin(this.runSeed,this.operation&&!this.session.boss?this.wave:0);
-    if(this.wave===1||chapter(this.wave)!==chapter(this.wave-1))this.stocks={};
+    if(this.wave===1||chapter(this.wave)!==chapter(this.wave-1)){
+      this.stocks={};
+      this.updateAmmoTrays();
+    }
     if(this.operation&&this.wave>=3&&this.wave!==26&&!this.session.boss&&this.cache<0&&
        (this.wave%4===3||this.situation().ammo<1.25))this.rollCache();
     if(this.operation&&!this.session.boss)this.dread.events.start(this.runSeed,this.wave,this.difficulty,!!this.daily);
@@ -3725,6 +3763,8 @@ export class Game {
       const group = this.builtMap!.stationGroups.get(st.id);
       if (!group) continue;
       const d = Math.hypot(px - group.position.x, pz - group.position.z);
+      if(st.type==='ammo' && (d>=2.6 || !this.collision.clearSegment(px,this.player.camera.position.y,pz,
+        st.x-px,group.position.y+.73-this.player.camera.position.y,st.z-pz)))continue;
       if(st.type==='wallbuy' && (d>=2.6 || (px-st.x)*Math.sin(st.rot)+(pz-st.z)*Math.cos(st.rot)<0 ||
         !this.collision.clearSegment(px,this.player.camera.position.y,pz,st.x-px,group.position.y+1.4-this.player.camera.position.y,st.z-pz)))continue;
       if(st.perk==='last_stand'&&this.activeModifiers.includes('one-life')){
@@ -3856,7 +3896,10 @@ export class Game {
         if(!this.canAfford(st))return;
         const rounds=this.weapons.issue(2,true);
         if(!rounds)return;
-        if(this.operation)this.stocks[st.id]=this.stock(st.id)-1;
+        if(this.operation){
+          this.stocks[st.id]=this.stock(st.id)-1;
+          this.updateAmmoTrays();
+        }
         this.points-=this.ammoPrice;
         this.resupplies++;
         this.audio.play('purchase');

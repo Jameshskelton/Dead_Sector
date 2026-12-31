@@ -911,7 +911,7 @@ it('connects all Orbit spawn points and stations before any glass breaks',async(
   expect(game['builtMap']!.panels.size).toBe(6);
   const reachable=(x:number,z:number)=>game.nav.dist[game.nav.cellIndex(x,z)]<IMPASSABLE;
   for(const {x,z} of office.spawns)expect(reachable(x,z),x+','+z).toBe(true);
-  for(const st of office.stations){
+  for(const st of game["stations"]){
     const x=st.x+1.6*Math.sin(st.rot),z=st.z+1.6*Math.cos(st.rot);
     expect(reachable(x,z),st.id).toBe(true);
     game.player.position.set(x,0,z);
@@ -2254,4 +2254,30 @@ it('preserves ordinary damaged wood for one deployment without granting reinforc
   game['gameOver']();
   game.restart();
   expect(b.hp).toBe(b.maxHp);
+});
+
+it.each(['outpost','office','hospital'] as const)('rolls reachable, persistent ammunition crates in %s',location=>{
+  const {game}=setupGame(location,false);
+  const layouts=new Set<string>();
+  const roll=(seed:number)=>{
+    game.start(location==='office'?'endless':'operation',seed);
+    const crates=game['stations'].filter(st=>st.type==='ammo');
+    expect(crates.length).toBe(game['map'].stations.filter(st=>st.type==='ammo').length);
+    for(const st of crates){
+      const group=game['builtMap']!.stationGroups.get(st.id)!;
+      expect(group.name).toBe('ammo-crate');
+      expect(group.position.toArray()).toEqual([st.x,hospitalFloor(st.x,st.z),st.z]);
+      expect(game.nav.blocked[game.nav.cellIndex(st.x,st.z)]).toBe(1);
+      const x=st.x+1.5*Math.sin(st.rot),z=st.z+1.5*Math.cos(st.rot);
+      expect(game.nav.dist[game.nav.cellIndex(x,z)],st.id).toBeLessThan(IMPASSABLE);
+      game.player.position.set(x,group.position.y,z);
+      game.player.camera.position.set(x,group.position.y+1.6,z);
+      expect(game['getNearestInteraction']()?.prompt,st.id).toMatch(/AMMO|RESERVE FULL|EQUIP FIREARM/);
+    }
+    return JSON.stringify(crates.map(({x,z,rot})=>[x,z,rot]));
+  };
+  const initial=roll(174);
+  for(let seed=1;seed<=12;seed++)layouts.add(roll(seed));
+  expect(layouts.size).toBeGreaterThan(1);
+  expect(roll(174)).toEqual(initial);
 });

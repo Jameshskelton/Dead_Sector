@@ -71,7 +71,7 @@ export class FieldMap {
       c.textAlign='center';
       c.fillStyle='#ffe7bc';
       for(const [i,name] of suites.entries())c.fillText(name.toUpperCase(),i%3*20-20,i<3?-11:11);
-      c.fillText('N ↑   /   ORBIT SYSTEMS     •     W WEAPON     + AMMO     ◆ SUPPLY',0,-22);
+      c.fillText('N ↑   /   ORBIT SYSTEMS     •     W WEAPON     A AMMO     ◆ SUPPLY',0,-22);
       c.fillStyle='#ff7929';
       c.fillText('ORANGE   /   BREAKABLE GLASS',0,22);
       for(const w of office.walls){
@@ -126,8 +126,12 @@ export class FieldMap {
       c.fillStyle=color;
       c.fillText(symbol,px,pz+.53);
     };
-    if(indoors||ward)for(const st of stations){
-      if(st.type!=='wallbuy')pin(st.x,st.z,st.type==='ammo'?'+':'◆','#ff935c');
+    c.fillStyle='#ffd47c';
+    if(!indoors)c.fillText('A / AMMO CRATE',ward?mercyX+31:0,ward?-48:40);
+    for(const st of stations){
+      if(st.type==='ammo'){pin(st.x,st.z,'A','#ffd47c');continue;}
+      if(!indoors&&!ward)continue;
+      if(st.type!=='wallbuy')pin(st.x,st.z,'◆','#ff935c');
     }
     if(!indoors&&!ward)for(const l of links)pin(l.x-1.21,(l.n+l.s)/2,'!',power.online?'#7affe2':'#ff845f');
     for(const st of stations)if(st.type==='wallbuy')pin(st.x,st.z,'W','#ffd47c');

@@ -115,7 +115,7 @@ export function rollCover(nav:NavigationGrid,objects:Movable[],stations:StationD
   return placements;
 }
 
-import {inMercy,mercyX} from './Elevation';
+import {floorAt,inMercy,mercyX} from './Elevation';
 export function safePickup(nav:NavigationGrid,x:number,z:number){
   const i=nav.cellIndex(x,z);
   if(i<0||nav.dist[i]===IMPASSABLE||nav.cost[i]!==1||(inMercy(x)?Math.abs(x-mercyX)>25||z>39||z< -51:Math.abs(x)>46||Math.abs(z)>38))return false;
@@ -124,4 +124,55 @@ export function safePickup(nav:NavigationGrid,x:number,z:number){
     if(nav.blocked[cell]||nav.cost[cell]!==1)return false;
   }
   return true;
+}
+
+// Keep one refill in each supply area. Only sample level, reachable floor;
+// reserve standing room on the open side and keep doors and objectives clear.
+export function rollAmmo(nav:NavigationGrid,stations:StationDef[],random:()=>number,avoid:readonly Point[]){
+  const placed=[...avoid,...stations];
+  return stations.map(st=>{
+    if(st.type!=='ammo')return st;
+    const options:StationDef[]=[];
+    const y=floorAt(st.x,st.z);
+    for(let dx=-8;dx<=8;dx++)for(let dz=-8;dz<=8;dz++){
+      const x=st.x+dx,z=st.z+dz;
+      if(st.id.startsWith('ammo_') && (Math.abs(x)<2 || Math.abs(z)<2))continue;
+      if(dx*dx+dz*dz>64 || floorAt(x,z)!==y)continue;
+      if(placed.some(p=>Math.hypot(p.x-x,p.z-z)<2.45))continue;
+      const free=(a:number,b:number)=>{
+        const i=nav.cellIndex(a,b);
+        return i>=0 && !nav.blocked[i] && nav.cost[i]===1 && nav.dist[i]!==IMPASSABLE && floorAt(a,b)===y;
+      };
+      // Include the player radius around all four corners of the box.
+      if(!free(x,z) || ![-.72,0,.72].every(u=>[-.72,0,.72].every(v=>free(x+u,z+v))))continue;
+      const faces=[0,1,2,3].filter(side=>{
+        const a=Math.round(Math.sin(side*Math.PI/2)),b=Math.round(Math.cos(side*Math.PI/2));
+        return [-.6,0,.6].every(k=>free(x+a*1.5+b*k,z+b*1.5-a*k));
+      });
+      if(faces.length)options.push({...st,x,z,rot:faces[Math.floor(random()*faces.length)]*Math.PI/2});
+    }
+    // Reject a box if it would pinch off a passage. Test the actual padded
+    // footprint against the current flow field, including earlier crates.
+    const before=nav.blocked.slice();
+    const accessible=nav.dist.slice();
+    const start=nav.cellCenter(accessible.indexOf(0));
+    const choice=shuffle(options,random).find(option=>{
+      nav.markSolid(ammoBounds(option));
+      nav.markDirty();
+      nav.computeFlow(start.x,start.z);
+      const safe=accessible.every((dist,i)=>dist===IMPASSABLE || nav.blocked[i] || nav.dist[i]!==IMPASSABLE);
+      if(!safe)nav.blocked.set(before);
+      return safe;
+    });
+    if(!choice)throw new Error('No clear ammunition site for '+st.id);
+    placed.push(choice);
+    return choice;
+  });
+}
+
+export function ammoBounds(st:StationDef):AABB{
+  const y=floorAt(st.x,st.z);
+  const sideways=Math.abs(Math.sin(st.rot))>.5;
+  const w=sideways?.42:.68,d=sideways?.68:.42;
+  return {minX:st.x-w,maxX:st.x+w,minZ:st.z-d,maxZ:st.z+d,minY:y,maxY:y+.61,material:'wood'};
 }
