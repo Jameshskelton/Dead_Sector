@@ -349,47 +349,113 @@ function buildMysteryCrate(_parent: THREE.Object3D): THREE.Group {
   return g;
 }
 
-export function displayWeapon(weapon:typeof WEAPONS[string]){
+// Preserve the rig's individual finishes in a single draw, including wood
+// furniture, polished bolt faces and the black polymer of the magazine.
+function tintPart(geo:THREE.BufferGeometry,tint:THREE.Color){
+  const colors=new Float32Array(geo.attributes.position.count*3);
+  for(let i=0;i<colors.length;i+=3)tint.toArray(colors,i);
+  geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  return geo;
+}
+
+export function displayWeapon(weapon:typeof WEAPONS[string],width=1.24){
   const rig=buildWeaponModel(weapon.model,weapon.id,false);
   rig.group.rotation.y=-Math.PI/2;
   rig.group.updateMatrixWorld();
   const parts:THREE.BufferGeometry[]=[];
-  rig.group.traverse(o=>{
-    if(o instanceof THREE.Mesh){
-      const geo=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();
-      parts.push(geo.applyMatrix4(o.matrixWorld));
-    }
+  rig.group.traverseVisible(o=>{
+    if(!(o instanceof THREE.Mesh))return;
+    const geo=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();
+    const finish=o.material as THREE.MeshStandardMaterial;
+    const color=finish.color.clone().multiplyScalar(1.35).addScalar(.022);
+    parts.push(tintPart(geo.applyMatrix4(o.matrixWorld),color));
   });
   const geometry=mergeGeometries(parts).center();
+  for(const part of parts)part.dispose();
   const size=geometry.boundingBox!.getSize(new THREE.Vector3());
-  const gun=new THREE.Mesh(geometry,new THREE.MeshLambertMaterial({color:0x424a43,map:patina('gunmetal')}));
-  gun.scale.setScalar(Math.min(1.24/size.x,.72/size.y));
+  const gun=new THREE.Mesh(geometry,new THREE.MeshPhongMaterial({
+    vertexColors:true,map:patina('gunmetal'),shininess:24,specular:0x383536
+  }));
+  gun.name='mounted-'+weapon.id;
+  gun.scale.setScalar(Math.min(width/size.x,.72/size.y));
   return gun;
 }
 
 function buildWallBuy(station:StationDef): THREE.Group {
-  const g = new THREE.Group();
-  const plate = addBox(g, new THREE.MeshStandardMaterial({ color: 0x1a1a14, emissive: 0xffb02e, emissiveIntensity: 0.5 }), 0, 1.4, 0, 1.4, 0.9, 0.08);
-  plate.name = 'buy-glow';
-  // Flatten the unheld rig into a single draw for each mounted weapon.
-  const weapon=WEAPONS[station.weapon!];
-  const gun=displayWeapon(weapon);
-  gun.position.set(0,1.4,.16);
+  const g=new THREE.Group();
+  g.name='weapon-rack';
+  const gun=displayWeapon(WEAPONS[station.weapon!],1.46);
+  gun.position.set(0,1.37,.135);
+  // Tight contact shadow baked onto the slats below the display lamp.
+  const shadow=new THREE.Mesh(gun.geometry,new THREE.MeshBasicMaterial({color:0x211b13}));
+  shadow.position.set(.016,1.322,-.006);
+  shadow.scale.set(gun.scale.x,gun.scale.y,.012);
+  g.add(shadow);
+  gun.castShadow=gun.receiveShadow=true;
   g.add(gun);
+
+  // Two bolted feet, folded angle posts and a slatted oak backboard.
+  const wood:THREE.BufferGeometry[]=[],steel:THREE.BufferGeometry[]=[];
+  function bar(parts:THREE.BufferGeometry[],color:number,x:number,y:number,z:number,w:number,h:number,d:number){
+    const geo=sharedGeo.box.clone().scale(w,h,d).translate(x,y,z);
+    parts.push(tintPart(geo,new THREE.Color(color)));
+  }
+  for(const side of [-1,1]){
+    const x=side*.91;
+    bar(steel,0x353b39,x,1.08,-.14,.098,2.16,.11);
+    bar(steel,0x65645a,x,.045,0,.213,.09,.65);
+    bar(steel,0x4a4e49,x,.179,-.084,.152,.183,.179);
+    for(const z of [-.26,.26])bar(steel,0x85827a,x,.102,z,.062,.024,.062);
+    for(const y of [.43,1.02,1.83,2.12])
+      bar(steel,0x676961,x,y,-.075,.148,.069,.047);
+  }
+  for(const y of [.32,.85,1.76,2.09])bar(steel,0x383c36,0,y,-.14,1.8,.084,.099);
+  for(let i=0;i<7;i++){
+    const y=.823+i*.147;
+    bar(wood,[0xdeac6d,0xc59562,0xd9a875][i%3],0,y,-.049,1.724,.138,.079);
+    for(const side of [-1,1])bar(steel,0x343530,side*.798,y,-.004,.031,.031,.019);
+  }
+  // Sample the side profile so the two padded hooks meet the underside of
+  // this specific stock and fore-end, even with a curved magazine or bipod.
+  const vertices=gun.geometry.attributes.position;
+  for(const x of [-.39,.36]){
+    let bottom=Infinity;
+    for(let i=0;i<vertices.count;i++){
+      if(Math.abs(vertices.getX(i)*gun.scale.x-x)<.057)
+        bottom=Math.min(bottom,vertices.getY(i)*gun.scale.y);
+    }
+    const y=gun.position.y+(Number.isFinite(bottom)?bottom:-.08);
+    bar(steel,0x343531,x,y+.07,.014,.107,.226,.035);
+    bar(steel,0xf4bd69,x,y-.023,.132,.068,.046,.247);
+    bar(steel,0x949282,x,y+.039,.246,.074,.127,.049);
+    for(const dy of [-.016,.156])bar(steel,0xd3ad6c,x,y+dy,.037,.028,.028,.017);
+  }
+  // Rolled edges around the riveted enamel price strip and a hooded work light.
+  bar(steel,0x252c29,0,1.966,.003,1.78,.37,.099);
+  bar(steel,0x444943,0,2.162,.072,1.93,.076,.39);
+  for(const [parts,map] of [[wood,patina('walnut')],[steel,patina('gunmetal')]] as const){
+    const frame=new THREE.Mesh(mergeGeometries(parts),new THREE.MeshLambertMaterial({
+      map,vertexColors:true,emissive:parts===wood?0x674623:0x231f18
+    }));
+    frame.receiveShadow=frame.castShadow=true;
+    g.add(frame);
+    for(const geo of parts)geo.dispose();
+  }
+  addBox(g,new THREE.MeshBasicMaterial({color:0xffdd94}),0,2.124,.243,1.55,.031,.055);
   const canvas=document.createElement('canvas');
   canvas.width=512;canvas.height=104;
   const ctx=canvas.getContext('2d')!;
   ctx.fillStyle='#121914';ctx.fillRect(0,0,512,104);
   ctx.fillStyle='#ffd47c';ctx.fillRect(0,0,10,104);
   ctx.fillStyle='#7fbba0';ctx.font='bold 19px monospace';
-  ctx.fillText('ISSUE  /  '+station.id.toUpperCase().slice(0,14),24,22);
+  ctx.fillText('ARMORY  /  ISSUE WINDOW',24,22);
   for(let j=0;j<22;j++)ctx.fillRect(381+j*5,7,j%3?2:4,17);
   ctx.fillStyle='#ffd47c';ctx.font='bold 43px monospace';ctx.textAlign='center';
   ctx.fillText(WEAPONS[station.weapon!].name+' / '+station.cost,258,68,466);
   const map=new THREE.CanvasTexture(canvas);
   map.colorSpace=THREE.SRGBColorSpace;
   const label=new THREE.Mesh(new THREE.PlaneGeometry(1.78,.362),new THREE.MeshBasicMaterial({map}));
-  label.position.set(0,2.09,.11);
+  label.position.set(0,1.966,.056);
   g.add(label);
   return g;
 }
@@ -407,11 +473,7 @@ function buildAmmoCrate(){
   function part(parts:THREE.BufferGeometry[],shape:THREE.BufferGeometry,tint:number,
     x:number,y:number,z:number,w=1,h=1,d=1){
     const geo=shape.clone().scale(w,h,d).translate(x,y,z);
-    const color=new THREE.Color(tint);
-    const colors=new Float32Array(geo.attributes.position.count*3);
-    for(let i=0;i<colors.length;i+=3)color.toArray(colors,i);
-    geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
-    parts.push(geo);
+    parts.push(tintPart(geo,new THREE.Color(tint)));
   }
   function batch(parts:THREE.BufferGeometry[],material:THREE.Material,name:string){
     const mesh=new THREE.Mesh(mergeGeometries(parts),material);

@@ -5,7 +5,7 @@ import {MemoryScene} from './render/MemoryScene';
 import {FieldSites} from './world/FieldSites';
 import {supplies,type Supply} from './systems/FieldPack';
 import {ImpactMarks} from './combat/Ballistics';
-import { ammoBounds,rollAmmo,rollCases,rollStations,rollCover } from './world/RunLayout';
+import { supplyBounds,rollSupplies,rollCases,rollStations,rollCover } from './world/RunLayout';
 import {LooseForms} from './world/LooseForms';
 import {ContactShadows} from './render/ContactShadows';
 import { LightBudget } from './render/LightBudget';
@@ -369,7 +369,7 @@ export class Game {
   private debugInvuln = false;
   private get perf(){return this.profiler.frame;}
   private destruction!: Destruction;
-  private ammoBoxes:DynamicBox[]=[];
+  private supplyBoxes:DynamicBox[]=[];
   private fixedCells!: Uint8Array;
   private spitProjectiles: Array<{ mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; active: boolean }> = [];
   private callbacks: GameCallbacks;
@@ -823,7 +823,7 @@ export class Game {
     this.nav.markDirty();
     this.nav.blocked.set(this.fixedCells);
     this.nav.cost.fill(1);
-    for(const box of this.ammoBoxes)if(box.active)this.nav.markSolid(box);
+    for(const box of this.supplyBoxes)if(box.active)this.nav.markSolid(box);
     for (const d of this.doors.values()) if(!d.unlocked) this.nav.markBlocked(aabbFromDoor(d.def));
     for (const b of this.barrels) if(b.alive) this.nav.markSolid(this.collision.dynamicBox(String(b.id))!);
     if(this.ward)for(const {id} of serviceGates){
@@ -1115,22 +1115,35 @@ export class Game {
     this.waveActive = false;
   }
 
-  private placeAmmo(){
+  private placeSupplies(){
     // Use a separate random stream so guns, case contents and enemy rolls stay reproducible.
     this.refreshGeometry();
     const map=this.map;
     const avoid=[map.playerStart,...map.spawns,...map.doors,...map.barricades,
       ...map.walls.filter(w=>w.breach),...this.terminalDefs,...this.physicalProps.all,
       ...this.sites.cases,...this.movable.map(m=>m.prop)];
-    if(this.ward)avoid.push(...wings.map(w=>w.phone),...lifts,...mercyTasks,mercyMed,mercyPower,mercyPad,purge,sprinkler);
-    this.stations=rollAmmo(this.nav,this.stations,randomStream(this.runSeed^0x414d4d4f),avoid);
+    if(this.ward){
+      // Protect the unboarded route through each department, even when
+      // the current flow field would allow infected to break a shortcut.
+      for(const b of this.barricadeBoxes)this.nav.markSolid(b.box);
+      this.nav.markDirty();
+      this.nav.computeFlow(map.playerStart.x,map.playerStart.z);
+      avoid.push(...mercyCases,...wings.flatMap(w=>[
+        w.phone,...[-1.4,1.4].flatMap(dx=>[-3.6,3.6].map(dz=>({x:w.x+dx,z:w.z+dz})))
+      ]),...lifts,...mercyTasks,mercyMed,mercyPower,mercyPad,purge,sprinkler);
+    }
+    this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x414d4d4f),avoid,'ammo');
+    // Outpost already shuffles its six wall bays (including the opening MP5).
+    // The other buildings need free-standing sites on each station's floor.
+    if(this.officeFX || this.ward)
+      this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x5241434b),avoid,'wallbuy');
     for(const st of this.stations){
-      if(st.type!=='ammo')continue;
+      if(st.type!=='ammo' && st.type!=='wallbuy')continue;
       const group=this.builtMap!.stationGroups.get(st.id)!;
       group.position.set(st.x,floorAt(st.x,st.z),st.z);
       group.rotation.y=st.rot;
-      const box={...ammoBounds(st),active:true,id:'ammo:'+st.id};
-      this.ammoBoxes.push(box);
+      const box={...supplyBounds(st),active:true,id:st.type+':'+st.id};
+      this.supplyBoxes.push(box);
       this.collision.addDynamic(box);
     }
     this.refreshGeometry();
@@ -1147,13 +1160,13 @@ export class Game {
   }
 
   private rollLayout(){
-    this.collision.removeDynamics(new Set(this.ammoBoxes.map(box=>box.id)));
-    this.ammoBoxes.length=0;
+    this.collision.removeDynamics(new Set(this.supplyBoxes.map(box=>box.id)));
+    this.supplyBoxes.length=0;
     if(this.ward){
       this.stations=mercy.stations;
       this.sites.relocate(mercyLayout(randomStream(this.runSeed^0x51a7)),floorAt);
       this.physicalProps.reset((_kind,x,z)=>!this.sites.cases.some(c=>Math.hypot(c.x-x,c.z-z)<1));
-      this.placeAmmo();
+      this.placeSupplies();
       return;
     }
     const random=this.session.random.layout;
@@ -1161,16 +1174,10 @@ export class Game {
       this.officeFX.reset(this.runSeed);
       this.stations=office.stations;
       this.physicalProps.reset();
-      this.placeAmmo();
+      this.placeSupplies();
       return;
     }
     this.stations=rollStations(random);
-    for(const st of this.stations){
-      if(st.type!=='wallbuy')continue;
-      const group=this.builtMap!.stationGroups.get(st.id)!;
-      group.position.set(st.x,0,st.z);
-      group.rotation.y=st.rot;
-    }
     // Restore the immutable footprint before planning, ignoring the previous run.
     this.nav.blocked.set(this.fixedCells);
     for(const w of OUTPOST_13.walls)if(w.breach)this.nav.markSolid(aabbFromWall(w));
@@ -1203,7 +1210,7 @@ export class Game {
       Object.assign(box,spot.box);
     });
     this.collision.reindexDynamics();
-    this.placeAmmo();
+    this.placeSupplies();
   }
 
   private resetRun(): void {
@@ -3765,8 +3772,13 @@ export class Game {
       const d = Math.hypot(px - group.position.x, pz - group.position.z);
       if(st.type==='ammo' && (d>=2.6 || !this.collision.clearSegment(px,this.player.camera.position.y,pz,
         st.x-px,group.position.y+.73-this.player.camera.position.y,st.z-pz)))continue;
-      if(st.type==='wallbuy' && (d>=2.6 || (px-st.x)*Math.sin(st.rot)+(pz-st.z)*Math.cos(st.rot)<0 ||
-        !this.collision.clearSegment(px,this.player.camera.position.y,pz,st.x-px,group.position.y+1.4-this.player.camera.position.y,st.z-pz)))continue;
+      if(st.type==='wallbuy'){
+        // End the sight line just in front of the rack's own solid frame.
+        const nx=Math.sin(st.rot),nz=Math.cos(st.rot);
+        if(d>=2.6 || (px-st.x)*nx+(pz-st.z)*nz<.34 ||
+          !this.collision.clearSegment(px,this.player.camera.position.y,pz,st.x+.36*nx-px,
+            group.position.y+1.4-this.player.camera.position.y,st.z+.36*nz-pz))continue;
+      }
       if(st.perk==='last_stand'&&this.activeModifiers.includes('one-life')){
         consider(d,'ONE LIFE · REVIVE DISABLED',()=>{});
         continue;

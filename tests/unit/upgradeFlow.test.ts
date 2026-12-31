@@ -2281,3 +2281,37 @@ it.each(['outpost','office','hospital'] as const)('rolls reachable, persistent a
   expect(layouts.size).toBeGreaterThan(1);
   expect(roll(174)).toEqual(initial);
 });
+
+it.each(['outpost','office','hospital'] as const)('hangs the right guns on usable seeded racks in %s',location=>{
+  const {game}=setupGame(location,false);
+  const positions=new Map<string,Set<string>>();
+  const roll=(seed:number)=>{
+    game.start(location==='office'?'endless':'operation',seed);
+    if(location==='outpost'){
+      for(const id of ['bunker_door','annex_door','east_gate'])game['unlockDoor'](id,true);
+      game.nav.computeFlow(0,0);
+    }
+    const guns=game['stations'].filter(st=>st.type==='wallbuy');
+    expect(guns.length).toBe(game['map'].stations.filter(st=>st.type==='wallbuy').length);
+    for(const st of guns){
+      const rack=game['builtMap']!.stationGroups.get(st.id)!;
+      expect(rack.name).toBe('weapon-rack');
+      expect(rack.getObjectByName('mounted-'+st.weapon)).toBeDefined();
+      const y=hospitalFloor(st.x,st.z);
+      expect(rack.position.toArray()).toEqual([st.x,y,st.z]);
+      expect(rack.rotation.y).toBe(st.rot);
+      const x=st.x+1.5*Math.sin(st.rot),z=st.z+1.5*Math.cos(st.rot);
+      expect(game.nav.dist[game.nav.cellIndex(x,z)],st.id).toBeLessThan(IMPASSABLE);
+      game.player.position.set(x,y,z);
+      game.player.camera.position.set(x,y+1.6,z);
+      expect(game['getNearestInteraction']()?.prompt,st.id+' seed '+seed).toContain(String(st.cost));
+      if(!positions.has(st.id))positions.set(st.id,new Set());
+      positions.get(st.id)!.add(st.x+','+st.z);
+    }
+    return JSON.stringify(guns);
+  };
+  const first=roll(174);
+  for(let seed=1;seed<=Number(process.env.LAYOUT_SAMPLES??16);seed++)roll(seed);
+  for(const [id,spots] of positions)expect(spots.size,id).toBeGreaterThan(1);
+  expect(roll(174)).toEqual(first);
+});

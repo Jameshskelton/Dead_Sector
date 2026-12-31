@@ -32,7 +32,7 @@ const wallBays=[
   [[-38.38,-18,1],[-34.5,-13.62,2],[-20.5,-13.62,2]],
   [[24,7.38,2],[33,7.38,2],[36.5,-7.38,0]],
   [[24,-33.38,0],[31.5,-33.38,0],[18.62,-19,1]],
-  [[-13.38,26,1],[8,29.38,2],[-13.38,23,1]],
+  [[-13.38,26,1],[8,29.38,2],[-6,29.38,2]],
 ] as const;
 
 export function rollStations(random:()=>number){
@@ -126,28 +126,38 @@ export function safePickup(nav:NavigationGrid,x:number,z:number){
   return true;
 }
 
-// Keep one refill in each supply area. Only sample level, reachable floor;
+// Keep each station in its supply area. Only sample level, reachable floor;
 // reserve standing room on the open side and keep doors and objectives clear.
-export function rollAmmo(nav:NavigationGrid,stations:StationDef[],random:()=>number,avoid:readonly Point[]){
+export function rollSupplies(nav:NavigationGrid,stations:StationDef[],random:()=>number,avoid:readonly Point[],
+  kind:'ammo'|'wallbuy'){
   const placed=[...avoid,...stations];
+  const approaches=stations.map(s=>({x:s.x+1.6*Math.sin(s.rot),z:s.z+1.6*Math.cos(s.rot)}));
   return stations.map(st=>{
-    if(st.type!=='ammo')return st;
+    if(st.type!==kind)return st;
+    const rack=kind==='wallbuy';
     const options:StationDef[]=[];
     const y=floorAt(st.x,st.z);
-    for(let dx=-8;dx<=8;dx++)for(let dz=-8;dz<=8;dz++){
+    // The central bunker aisle is reserved for the objective. Search both
+    // flanks when rolled cover fills the area next to the original crate.
+    const radius=st.id==='ammo_bunker'?13:8;
+    for(let dx=-radius;dx<=radius;dx++)for(let dz=-radius;dz<=radius;dz++){
       const x=st.x+dx,z=st.z+dz;
       if(st.id.startsWith('ammo_') && (Math.abs(x)<2 || Math.abs(z)<2))continue;
-      if(dx*dx+dz*dz>64 || floorAt(x,z)!==y)continue;
+      if(dx*dx+dz*dz>radius*radius || floorAt(x,z)!==y)continue;
       if(placed.some(p=>Math.hypot(p.x-x,p.z-z)<2.45))continue;
+      if(approaches.some(p=>Math.hypot(p.x-x,p.z-z)<1.9))continue;
       const free=(a:number,b:number)=>{
         const i=nav.cellIndex(a,b);
         return i>=0 && !nav.blocked[i] && nav.cost[i]===1 && nav.dist[i]!==IMPASSABLE && floorAt(a,b)===y;
       };
-      // Include the player radius around all four corners of the box.
+      // Leave room to stand on the open side. A rack is wider than a crate.
       if(!free(x,z) || ![-.72,0,.72].every(u=>[-.72,0,.72].every(v=>free(x+u,z+v))))continue;
       const faces=[0,1,2,3].filter(side=>{
         const a=Math.round(Math.sin(side*Math.PI/2)),b=Math.round(Math.cos(side*Math.PI/2));
-        return [-.6,0,.6].every(k=>free(x+a*1.5+b*k,z+b*1.5-a*k));
+        if(rack && ![-1.28,1.28].every(k=>[-.55,0,.55].every(t=>free(x+b*k+a*t,z-a*k+b*t))))return false;
+        const frontX=x+a*1.5,frontZ=z+b*1.5;
+        if(placed.some(p=>Math.hypot(p.x-frontX,p.z-frontZ)<1.85))return false;
+        return free(x+a*1.6,z+b*1.6) && [-.6,0,.6].every(k=>free(frontX+b*k,frontZ-a*k));
       });
       if(faces.length)options.push({...st,x,z,rot:faces[Math.floor(random()*faces.length)]*Math.PI/2});
     }
@@ -157,22 +167,25 @@ export function rollAmmo(nav:NavigationGrid,stations:StationDef[],random:()=>num
     const accessible=nav.dist.slice();
     const start=nav.cellCenter(accessible.indexOf(0));
     const choice=shuffle(options,random).find(option=>{
-      nav.markSolid(ammoBounds(option));
+      nav.markSolid(supplyBounds(option));
       nav.markDirty();
       nav.computeFlow(start.x,start.z);
       const safe=accessible.every((dist,i)=>dist===IMPASSABLE || nav.blocked[i] || nav.dist[i]!==IMPASSABLE);
       if(!safe)nav.blocked.set(before);
       return safe;
     });
-    if(!choice)throw new Error('No clear ammunition site for '+st.id);
+    if(!choice)throw new Error('No clear supply site for '+st.id);
     placed.push(choice);
+    placed.push({x:choice.x+Math.sin(choice.rot)*1.5,z:choice.z+Math.cos(choice.rot)*1.5});
     return choice;
   });
 }
 
-export function ammoBounds(st:StationDef):AABB{
+export function supplyBounds(st:StationDef):AABB{
   const y=floorAt(st.x,st.z);
   const sideways=Math.abs(Math.sin(st.rot))>.5;
-  const w=sideways?.42:.68,d=sideways?.68:.42;
-  return {minX:st.x-w,maxX:st.x+w,minZ:st.z-d,maxZ:st.z+d,minY:y,maxY:y+.61,material:'wood'};
+  const rack=st.type==='wallbuy';
+  const halfWidth=rack ? 1.03 : .68,halfDepth=rack ? .34 : .42;
+  const w=sideways?halfDepth:halfWidth,d=sideways?halfWidth:halfDepth;
+  return {minX:st.x-w,maxX:st.x+w,minZ:st.z-d,maxZ:st.z+d,minY:y,maxY:y+(rack?2.2:.61),material:rack?'metal':'wood'};
 }
