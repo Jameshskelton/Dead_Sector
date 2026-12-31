@@ -180,6 +180,7 @@ export class WeaponSystem {
   private reloadDuration = 1;
   private burst = 0;
   private switchTimer = 0;
+  private drawDuration = .28;
   private adsT = 0;
   private aimProgress = 0;
   private swayX = 0;
@@ -312,8 +313,12 @@ export class WeaponSystem {
 
   switchTo(index: number): boolean {
     if (index < 0 || index >= this.owned.length || index === this.currentIndex) return false;
+    const emergency = this.reloadTimer > 0 || this.current?.mag === 0;
     this.currentIndex = index;
-    this.switchTimer = 0.28;
+    this.drawDuration = emergency && this.current!.def.model === 'pistol' ? .14 : emergency ? .21 : .28;
+    this.switchTimer = this.drawDuration;
+    this.contactPending = false;
+    this.meleeTimer = 0;
     this.adsT=0;
     this.reloadTimer = 0;
     this.aimProgress = 0;
@@ -495,7 +500,9 @@ export class WeaponSystem {
 
     // A loaded shell can be fired without finishing the entire tube.
     const tube=w.def.model==='shotgun';
-    if(tube && input.mouse.left && w.mag>0) this.reloadTimer=0;
+    if (this.reloadTimer > 0 && (input.pressed('KeyV') || (input.mouse.left && w.mag > 0))) {
+      this.cancelReload();
+    }
     // --- Reload animation state ---
     if (this.reloadTimer > 0) {
       const previous=1-this.reloadTimer/this.reloadDuration;
@@ -750,7 +757,7 @@ export class WeaponSystem {
     const knife=w.def.fireMode==='melee';
     const damage=(knife?w.def.damage*(this.heavy?1.85:1):42)*this.damageMult;
     const reach=knife?w.def.meleeRange!:1.65;
-    this.kick = Math.min(1, this.kick + 0.6);
+    this.kick = Math.min(1, this.kick + .14);
 
     const cam = this.playerRef!.camera;
     const origin = cam.getWorldPosition(new THREE.Vector3());
@@ -767,9 +774,11 @@ export class WeaponSystem {
       const hit=firstImpact(origin,sweep,limit,hitboxes);
       if(!hit)continue;
       const point=origin.clone().addScaledVector(sweep,hit.distance);
+      this.kick = this.heavy ? 1 : .78;
       this.events.onMeleeHit(hit.id,damage,{weapon:w.def.id,cut:knife?(this.heavy?'thrust':'slash'):undefined,point,surface:hit.surface,low:false,dir:sweep});
       return;
     }
+    if (obstruction.normal) this.kick = .9;
     if (obstruction.id) this.events.onCoverHit?.(obstruction.id,damage);
   }
 
@@ -877,7 +886,7 @@ export class WeaponSystem {
 
     // Switch animation: dip down
     if (this.switchTimer > 0) {
-      const t = 1 - this.switchTimer / 0.28;
+      const t = 1 - this.switchTimer / this.drawDuration;
       pos.y -= (1-THREE.MathUtils.smoothstep(t,0,1)) * .18;
     }
 
@@ -897,8 +906,10 @@ export class WeaponSystem {
     pos.z-=seat*.012;
     const slash=!knife&&this.meleeTimer>0 ? Math.sin(Math.PI*this.meleeTimer/this.swingDuration)*.54*motion:0;
     const forward=player.camera.getWorldDirection(TMP_V1);
-    const near=this.collisionRef!.clearSegment(player.x,player.camera.position.y,player.z,
-      forward.x*.84,forward.y*.84,forward.z*.84)?0:1;
+    const reach = knife ? .46 : w.def.model === 'pistol' ? .58 : .96;
+    const origin = player.camera.getWorldPosition(new THREE.Vector3());
+    const clearance = this.collisionRef!.raycast(origin, forward, reach).dist;
+    const near = 1 - smooth(clearance, .16, reach);
     const sprint=player.isSprinting&&!input.mouse.left;
     this.lowered=THREE.MathUtils.damp(this.lowered,sprint?1:near*.84,1.9/profile.raise,dt);
     const lower=this.lowered*(1-this.adsT)*motion;
@@ -907,7 +918,7 @@ export class WeaponSystem {
     const turn=Math.sin(this.inspect/1.55*Math.PI*2)*check;
     pos.x-=check*across+lower*.045;
     pos.y+=check*lift-lower*.066;
-    pos.z+=lower*.082-check*depth;
+    pos.z+=lower*.135-check*depth;
     pos.x+=Math.cos(this.stride*.5)*.023*lower;
     pos.x -= tilt * 0.055 + slash * 0.24;
     pos.y += tilt * 0.092 + slash * 0.09;

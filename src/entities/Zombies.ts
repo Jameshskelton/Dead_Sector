@@ -79,6 +79,8 @@ export interface Zombie {
   deathTime: number;
   fallLimit?: number;
   stumble?:number;
+  advance?: number;
+  heldTime?: number;
   killByHeadshot: boolean;
   killByMelee: boolean;
   groanTimer: number;
@@ -261,6 +263,8 @@ export class ZombieSystem {
     z.marks.length=0;
     z.deathTime = 0;
     z.stumble=0;
+    z.advance=0;
+    z.heldTime=0;
     z.killByHeadshot = false;
     z.killByMelee = false;
     z.groanTimer = 1 + this.random() * 4;
@@ -452,7 +456,9 @@ export class ZombieSystem {
       shot?.weapon==='hammer'||shot?.weapon==='marksman'?1.38:
       shot?.weapon==='mp5'||shot?.weapon==='viper'?.73:1;
     trauma.recoil(z.yaw,dx,dz,Math.min(.58,impact*weight+(shot?.weapon==='shotgun'?trauma.reaction*.45:0)));
-    if(shot?.cut==='slash')trauma.lateral=.92;
+    if (isMelee) trauma.lateral = shot?.cut === 'thrust' ? .18 : .92;
+    else if (part?.limb === 'armL' || part?.limb === 'armR')
+      trauma.lateral = part.limb === 'armL' ? -.72 : .72;
     if(shot?.surface?.userData.jaw && !z.def.isBoss)trauma.jaw=true;
     const broken=limb && trauma.injure(limb,dmg*(part?.joint?1.45:1),z.maxHp);
     // Limb trauma and fatal damage have separate thresholds. A disabling
@@ -764,7 +770,8 @@ export class ZombieSystem {
       const sign=injury.forward>0?1:-1;
       const t=Math.min(1,z.deathTime/.76);
       const ease=t*t*(3-2*t), buckle=Math.sin(Math.PI*Math.min(1,t*2));
-      const yaw=z.yaw+sign*injury.lateral*.61;
+      const twist = injury.lateral * .61 + (z.id % 3 - 1) * .23;
+      const yaw=z.yaw+sign*twist;
       // Sample after the initial stumble so the shoulder stops short of the wall.
       if(!fallen && z.fallLimit===undefined && z.deathTime>=.25){
         const {dist}=collision.raycast({x:z.pos.x,y:z.pos.y+.7,z:z.pos.z},
@@ -778,7 +785,7 @@ export class ZombieSystem {
       root.position.set(z.pos.x,z.pos.y+(.17*ease-.86*slump-.105*buckle)*z.def.scale,z.pos.z);
       if(!fallen){
         legL.rotation.x=-sign*(1.48*slump+.42*buckle);
-        legR.rotation.x=-sign*(1.32*slump+.24*buckle);
+        legR.rotation.x=-sign*(1.32*slump+(.31+twist*.3)*buckle);
         head.rotation.x=.46*slump+.24*buckle;
       }
       if (z.deathTime > 4) {
@@ -1003,9 +1010,11 @@ export class ZombieSystem {
       const lead=z.def.id==='runner'?Math.min(.55,distToPlayer*.065):
         tactics.trait==='follower'?Math.min(.42,distToPlayer*.05):0;
       const holding=ctx.signal&&!ctx.signal.moving&&!ctx.signal.sprinting;
+      z.heldTime = holding ? Math.min(4, (z.heldTime ?? 0) + dt) : 0;
+      const pressure = Math.min(1, z.heldTime / 3);
       const arc=holding?Math.min(3.6,Math.max(0,distToPlayer-1.4)*1.12)
         :Math.min(2.5,Math.max(0,distToPlayer-1.65)*.58);
-      const flank=z.def.id==='shambler'&&!crawling?(z.id%3-1)*arc:0;
+      const flank=z.def.id==='shambler'&&!crawling?(z.id%3-1)*arc*(1+.45*pressure):0;
       const tx = dxp + (ctx.velocity?.x ?? 0)*lead - dzp/distToPlayer*flank;
       const tz = dzp + (ctx.velocity?.z ?? 0)*lead + dxp/distToPlayer*flank;
       if ((!lead && !flank) || this.clearPath(z,tx,tz,elevation,collision)) {
@@ -1082,12 +1091,14 @@ export class ZombieSystem {
           const sx = z.pos.x - other.pos.x;
           const sz = z.pos.z - other.pos.z;
           const d2 = sx * sx + sz * sz;
-          const minD = 0.85;
+          const minD = .425 * (z.def.scale + other.def.scale);
           if (d2 < minD * minD && d2 > 0.0001) {
             const d = Math.sqrt(d2);
             // Cap the push: separation must never outvote the flow field,
             // or stacked zombies deadlock against walls and props.
-            const push = Math.min(minD - d, 0.6);
+            // Yield to the actor ahead in a queue, keeping the doorway clear.
+            const behind = (sx*moveX + sz*moveZ) / d < -.65;
+            const push = Math.min(minD - d, .6) * (behind ? .48 : 1);
             sepX += (sx / d) * push;
             sepZ += (sz / d) * push;
           }
@@ -1099,7 +1110,10 @@ export class ZombieSystem {
 
     const mlen = Math.hypot(moveX, moveZ);
     const trip=Math.sin(Math.PI*THREE.MathUtils.clamp((1.6-z.stumble)/.41,0,1));
-    const speed = (1-.48*trip)*z.def.speed * injury.pace * (z.def.isBoss && this.fight.status?.phase===3 ? 1.65 : 1) * z.basePace * z.speedMod * (z.def.isCrawler ? 1.15 : 1);
+    const targetPace = desired > 0 ? 1 : 0;
+    z.advance = THREE.MathUtils.damp(z.advance ?? 0, targetPace, crawling ? 16 : 8, dt);
+    const surge = ctx.siege && !crawling && !z.def.elite ? 1.16 : 1;
+    const speed = (.52+.48*z.advance)*surge*(1-.75*trip)*z.def.speed * injury.pace * (z.def.isBoss && this.fight.status?.phase===3 ? 1.65 : 1) * z.basePace * z.speedMod * (z.def.isCrawler ? 1.15 : 1);
     if (mlen > 0.001) {
       const vx = (moveX / mlen) * speed;
       const vz = (moveZ / mlen) * speed;
@@ -1177,9 +1191,9 @@ export class ZombieSystem {
     const stride=Math.hypot(z.pos.x-z.prevPos.x,z.pos.z-z.prevPos.z);
     this.animateWalk(z,dt,animActive && dt>0 ? Math.min(speed,stride/dt) : 0);
     if(trip>1e-5){
-      z.parts.root.rotation.x+=trip*.33;
-      z.parts.root.position.y-=trip*.12;
-      z.parts.legL.rotation.x+=trip*.56;
+      z.parts.root.rotation.x+=trip*.57;
+      z.parts.root.position.y-=trip*.21;
+      z.parts.legL.rotation.x+=trip*.86;
       z.parts.armR.rotation.z+=trip*.73;
     }
     this.updateHitbox(z);

@@ -58,7 +58,7 @@ describe('The listening signal',()=>{
   it('projects an infected without mutating its world position and respects cover',()=>{
     const z={pos:new Vector3(),prevPos:new Vector3(-.02,0,0),mind:{},trauma:{},
       def:{speed:1.5},state:'pursue',basePace:1,speedMod:1} as unknown as Zombie;
-    const world={clearSegment:(_x:number,_y:number,_z:number,dx:number)=>dx<3} as CollisionWorld;
+    const world={clearSegment:(_x:number,_y:number,_z:number,dx:number)=>dx<3} as unknown as CollisionWorld;
     const out=new Vector3();
     forecastStride(z,5,world,out);
     expect(out.x).toBeCloseTo(2.8);
