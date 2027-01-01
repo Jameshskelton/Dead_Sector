@@ -644,6 +644,14 @@ export class Game {
       this.barricades.set(b.id,state);
       this.barricadeBoxes.push(state);
     }
+    // The armory bench stays at its authored position. Reserve it before
+    // rolling cover and supplies so every seed keeps its front accessible.
+    for(const station of map.stations){
+      if(station.type!=='reforge')continue;
+      const bounds=supplyBounds(station);
+      this.collision.addStatic(bounds);
+      this.nav.markSolid(bounds);
+    }
     for (const p of this.builtMap.propColliders) {
       // Rotate the half-extents by the prop's yaw so the collision box
       // matches the visible footprint (e.g. a truck rotated 90 degrees).
@@ -1124,8 +1132,8 @@ export class Game {
       this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x5241434b),avoid,'wallbuy',map);
     this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x43524154),avoid,'crate',map);
     this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x5045524b),avoid,'perk',map);
-    this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x464f5247),avoid,'reforge',map);
     for(const st of this.stations){
+      if(st.type==='reforge')continue;
       const group=this.builtMap!.stationGroups.get(st.id)!;
       group.position.set(st.x,floorAt(st.x,st.z),st.z);
       group.rotation.y=st.rot;

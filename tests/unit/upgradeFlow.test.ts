@@ -2403,11 +2403,18 @@ it.each(['outpost','office','hospital'] as const)('places usable, repeatable bra
   expect(roll(419)).toEqual(first);
 });
 
-it.each(['outpost','office','hospital'] as const)('seeds an accessible powered reforge bench in %s',location=>{
+it.each(['outpost','office','hospital'] as const)('keeps the powered reforge bench at its original site in %s',location=>{
   const {game}=setupGame(location,false);
-  const sites=new Set<string>();
+  const original=game['map'].stations.find(s=>s.type==='reforge')!;
+  const initial=[original.x,original.z,original.rot];
   const roll=(seed:number)=>{
     game.start(location==='office'?'endless':'operation',seed);
+    // The original annex is behind two paid doors. Verify access once unlocked.
+    if(location==='outpost'){
+      game['unlockDoor']('bunker_door',true);
+      game['unlockDoor']('annex_door',true);
+      game.nav.computeFlow(0,0);
+    }
     const benches=game['stations'].filter(s=>s.type==='reforge');
     expect(benches).toHaveLength(1);
     const st=benches[0];
@@ -2436,13 +2443,9 @@ it.each(['outpost','office','hospital'] as const)('seeds an accessible powered r
     expect(game['getNearestInteraction']()?.prompt,st.id+' seed '+seed).toMatch(/ATTACHMENT.*3000/);
     game.player.position.set(st.x-1.5*Math.sin(st.rot),y,st.z-1.5*Math.cos(st.rot));
     expect(game['getNearestInteraction']()?.prompt??'').not.toContain('ATTACHMENT');
-    sites.add(st.x+','+st.z);
-    return [st.x,st.z,st.rot];
+    expect([st.x,st.z,st.rot]).toEqual(initial);
   };
-  const initial=roll(706);
   for(let seed=1;seed<=Number(process.env.LAYOUT_SAMPLES??12);seed++)roll(seed);
-  expect(sites.size).toBeGreaterThan(1);
-  expect(roll(706)).toEqual(initial);
 });
 
 it.each(['outpost','hospital'] as const)('keeps the 1964 generator fixed and synchronized with the grid in %s',location=>{

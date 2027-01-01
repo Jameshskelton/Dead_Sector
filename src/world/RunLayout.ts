@@ -84,7 +84,7 @@ function sample(nav:NavigationGrid,[l,r,n,s]:Zone,random:()=>number){
 // Check the padded cell area, including diagonal corners, before reserving it.
 export function rollCover(nav:NavigationGrid,objects:Movable[],stations:StationDef[],random:()=>number,access:readonly Point[]=[]){
   const occupied=nav.blocked.slice();
-  const protectedSpots=[...access,...protectedPoints,...stations.filter(s=>s.type==='wallbuy').map(s=>({
+  const protectedSpots=[...access,...protectedPoints,...stations.filter(s=>s.type==='wallbuy'||s.type==='reforge').map(s=>({
     x:s.x+Math.sin(s.rot),z:s.z+Math.cos(s.rot)
   }))];
   const placements:Placement[]=[];
@@ -126,10 +126,10 @@ export function safePickup(nav:NavigationGrid,x:number,z:number){
   return true;
 }
 
-// The workbench, mystery crate and perk machines can move between rooms and hospital levels. Other
+// The mystery crate and perk machines can move between rooms and hospital levels. Other
 // supplies retain their original service area and never change floors.
 function* supplySites(st:StationDef,map:MapData){
-  if(st.type==='crate'||st.type==='perk'||st.type==='reforge'){
+  if(st.type==='crate'||st.type==='perk'){
     const {minX,maxX,minZ,maxZ}=map.perimeter;
     for(let x=minX+2;x<=maxX-2;x+=2)for(let z=minZ+2;z<=maxZ-2;z+=2){
       if(map===OUTPOST_13 && (Math.abs(x)<2 || Math.abs(z)<2))continue;
@@ -150,7 +150,7 @@ function* supplySites(st:StationDef,map:MapData){
 // Keep each station in its supply area. Only sample level, reachable floor;
 // reserve standing room on the open side and keep doors and objectives clear.
 export function rollSupplies(nav:NavigationGrid,stations:StationDef[],random:()=>number,avoid:readonly Point[],
-  kind:StationDef['type'],map:MapData){
+  kind:Exclude<StationDef['type'],'reforge'>,map:MapData){
   const placed=[...avoid,...stations];
   const machines:Point[]=[];
   const approaches=stations.map(s=>({x:s.x+1.6*Math.sin(s.rot),z:s.z+1.6*Math.cos(s.rot)}));
@@ -158,7 +158,6 @@ export function rollSupplies(nav:NavigationGrid,stations:StationDef[],random:()=
     if(st.type!==kind)return st;
     const rack=kind==='wallbuy';
     const vending=kind==='perk';
-    const bench=kind==='reforge';
     const options:StationDef[]=[];
     const backed:StationDef[]=[];
     for(const {x,z} of supplySites(st,map)){
@@ -174,7 +173,6 @@ export function rollSupplies(nav:NavigationGrid,stations:StationDef[],random:()=
       if(!free(x,z) || ![-.72,0,.72].every(u=>[-.72,0,.72].every(v=>free(x+u,z+v))))continue;
       const faces=[0,1,2,3].filter(side=>{
         const a=Math.round(Math.sin(side*Math.PI/2)),b=Math.round(Math.cos(side*Math.PI/2));
-        if(bench && ![-1.35,1.35].every(k=>[-.78,0,.78].every(t=>free(x+b*k+a*t,z-a*k+b*t))))return false;
         if(rack && ![-1.28,1.28].every(k=>[-.55,0,.55].every(t=>free(x+b*k+a*t,z-a*k+b*t))))return false;
         const frontX=x+a*1.5,frontZ=z+b*1.5;
         if(placed.some(p=>Math.hypot(p.x-frontX,p.z-frontZ)<1.85))return false;
@@ -182,7 +180,7 @@ export function rollSupplies(nav:NavigationGrid,stations:StationDef[],random:()=
       });
       if(!faces.length)continue;
       // Prefer a back close to a partition with the controls facing the room.
-      const wallFaces=vending || bench ? faces.filter(side=>{
+      const wallFaces=vending ? faces.filter(side=>{
         const r=side*Math.PI/2;
         const i=nav.cellIndex(x-Math.sin(r)*1.5,z-Math.cos(r)*1.5);
         return i>=0 && nav.blocked[i];
