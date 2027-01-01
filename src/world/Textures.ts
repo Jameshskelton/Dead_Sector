@@ -171,20 +171,30 @@ export function boardTexture(variant:number){
   const rand=()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296);
   c.fillStyle=['#ae8055','#a08065','#976742'][variant];
   c.fillRect(0,0,512,32);
-  for(const x of [23,470]){
-    c.fillStyle='#dfac4d';
-    c.fillRect(x,0,19,32);
+  for(let i=0;i<410;i++){
+    c.fillStyle=i%3?'#36190931':'#fff4c83a';
+    const x=rand()*560-48,y=rand()*32;
+    c.beginPath();
+    c.moveTo(x,y);
+    c.lineTo(x+rand()*135,y+rand()*2-1);
+    c.lineTo(x+8,y+rand()*1.6);
+    c.fill();
   }
-  for(let i=0;i<290;i++){
-    c.fillStyle=i%3?'#3619092a':'#fff4c82d';
-    c.fillRect(rand()*560-48,rand()*32,rand()*89,1);
+  for(let i=0;i<5;i++){
+    const x=40+rand()*430,y=4+rand()*24;
+    for(let r=6;r>0;r--){
+      c.beginPath();
+      c.ellipse(x,y,r*2.5,r*.66,0,0,Math.PI*2);
+      c.strokeStyle='#381a1070';
+      c.stroke();
+    }
+    c.fillStyle='#32190db0';
+    c.fillRect(x-4,y-1,8,2);
+    c.fillRect(x,y,rand()*68,1);
   }
-  c.fillStyle='#4e3526';
+  c.fillStyle='#39211288';
   c.fillRect(0,30,512,2);
-  for(const x of [15,495])for(const y of [7,23]){
-    c.fillStyle='#3a2417';c.fillRect(x-2,y-3,5,7);
-    c.fillStyle='#c2beb0';c.fillRect(x-1,y-2,3,3);
-  }
+  c.fillRect(0,0,512,1);
   const tex=finish(canvas);
   texCache.set(key,tex);
   return tex;

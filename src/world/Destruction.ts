@@ -90,6 +90,23 @@ export class Destruction {
     this.onBreak(new THREE.Vector3((b.minX+b.maxX)/2,(b.minY+b.maxY)/2,(b.minZ+b.maxZ)/2),id);
   }
 
+  splinters(origin:THREE.Vector3,height:number,axis:string,snapped:boolean){
+    const tint=new THREE.Color(0xce9458);
+    for(let i=0;i<(snapped?12:4);i++){
+      const d=this.debris[this.index++%this.debris.length];
+      this.chunks.setColorAt((this.index-1)%this.debris.length,tint);
+      d.life=1.3+Math.random();
+      const offset=Math.random()-.5;
+      d.mesh.position.copy(origin);
+      d.mesh.position.y+=height;
+      if(axis==='x')d.mesh.position.x+=offset;
+      else d.mesh.position.z+=offset;
+      d.mesh.scale.set((snapped ? .42 : .17)*(.4+Math.random()),.02+Math.random()*.04,.036);
+      d.vel.set(Math.random()*5-2.5,1+Math.random()*2,Math.random()*5-2.5);
+    }
+    this.chunks.instanceColor!.needsUpdate=true;
+  }
+
   blast(p:THREE.Vector3,radius:number,damage:number) {
     for(const [id,t] of this.targets)
       if(t.hp>0 && distanceToBox(p,t.box)<=radius) this.hit(id,damage);

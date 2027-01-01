@@ -1231,6 +1231,14 @@ it('a shambler tears down a boarded entrance, crosses it, and leaves a rebuildab
   game.start('operation',317);
   const b=game['barricades'].get('bar_north')!;
   const g=game['builtMap']!.barricadeMeshes.get(b.id)!;
+  const rail=g.children[4];
+  expect(rail.children[0].visible).toBe(true);
+  game['handleBarricadeBreak'](b.id,5,true);
+  expect(rail.children[1].visible).toBe(true);
+  game['handleBarricadeBreak'](b.id,16,true);
+  expect(rail.children[2].visible).toBe(true);
+  expect(rail.children[0].visible).toBe(false);
+  expect(g.children.filter(c=>c.visible)).toHaveLength(5);
   game.player.position.set(0,0,-26);
   game.nav.computeFlow(0,-26);
   const z=game.zombies.spawn('shambler',0,-33)!;
@@ -1257,6 +1265,8 @@ it('a shambler tears down a boarded entrance, crosses it, and leaves a rebuildab
   expect(interaction.prompt).toContain('REBUILD');
   interaction.action();
   expect(b.box.active&&g.visible).toBe(true);
+  expect(rail.children[0].visible).toBe(true);
+  expect(rail.children[2].visible).toBe(false);
   expect(game.nav.costAt(0,-30)).toBeGreaterThan(1);
   game.restart();
   expect(g.position.y).toBe(0);

@@ -44,6 +44,7 @@ import {RunReport,dailySeed} from './systems/Stats';
 import {CampaignSave} from './core/CampaignSave';
 import { Operation,pad,chapters,chapter,recordings as outpostTapes } from './systems/Operation';
 import { MissionMarkers } from './world/MissionMarkers';
+import {setBoardDamage} from './world/Barricades';
 import { Destruction, distanceToBox } from './world/Destruction';
 import { UpgradePanel, type Choice } from './ui/UpgradePanel';
 import { Dossier,orders,records } from './systems/Dossier';
@@ -4001,10 +4002,7 @@ export class Game {
     const inherited=b.maxHp===b.def.maxHp&&this.facility.source?.boards.some(p=>p.id===b.id)&&!this.facility.maintained(b.id);
     const planks=group.children.length*b.hp/b.maxHp;
     const count=inherited?Math.max(1,Math.floor(planks)):Math.ceil(planks);
-    group.children.forEach((plank,i)=>{
-      plank.visible=i<count;
-      for(const strap of plank.children)strap.visible=b.maxHp>b.def.maxHp;
-    });
+    setBoardDamage(group,count,planks,b.maxHp>b.def.maxHp);
   }
 
   private repairBarricade(id:string,reinforce=false): void {
@@ -4069,9 +4067,17 @@ export class Game {
     const b = this.barricades.get(bid);
     if (!b || !b.alive) return;
     if(enemy){b.repairCredit=true;if(this.operation&&this.wave>=11)dmg*=1.2;}
+    const boards=this.builtMap!.barricadeMeshes.get(bid)!;
+    const before=boards.children.filter(p=>p.visible).length;
     b.hp=Math.max(0,b.hp-dmg);
     this.facility.wear(b.id,b.hp/b.maxHp);
     this.showBoards(b);
+    const after=boards.children.filter(p=>p.visible).length;
+    // A glancing hit chips the current rail. Heavy hits can snap several at once.
+    const firstHit=Math.max(0,Math.min(after,before-1));
+    for(let i=before-1;i>=firstHit;i--){
+      this.destruction.splinters(boards.position,boards.children[i].position.y,b.def.axis,i>=after);
+    }
     const box = this.collision.dynamicBox(bid);
     const cx = box ? (box.minX + box.maxX) / 2 : b.def.x;
     const cz = box ? (box.minZ + box.maxZ) / 2 : b.def.z;
@@ -4082,7 +4088,6 @@ export class Game {
       this.collision.setDynamicActive(bid, false);
       this.refreshGeometry();
       this.hud.showKillfeed('BREACH · '+b.def.label,'#ff985f');
-      this.particles.impactSparks(cx, floorAt(cx,cz)+1.2, cz, 0, 1, 0);
       const breach=new THREE.Vector3(cx,floorAt(cx,cz),cz);
       this.zombies.noise(breach,'breach',this.collision);
       this.audio.play('barricade_break', {pos:breach.clone().setY(breach.y+1.2)});
