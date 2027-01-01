@@ -424,10 +424,9 @@ export function buildOffice(scene:T.Scene,effects:OfficeEffects):BuiltMap{
     scene.add(batch);
   }
   for(const s of office.stations){
-    const group=buildStation(s,scene);
+    const group=buildStation(s);
     group.position.set(s.x,0,s.z);group.rotation.y=s.rot;
     scene.add(group);stationGroups.set(s.id,group);
-    if(s.type==='reforge')solid(s.x,s.z,.56,.44,1.65,s.rot);
   }
   scene.add(effects);
   effects.reset(1966);

@@ -782,7 +782,7 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     }else scene.add(mesh);
   }
   for(const s of mercy.stations){
-    const group=buildStation(s,scene);
+    const group=buildStation(s);
     group.position.set(s.x,floorAt(s.x,s.z),s.z);
     group.rotation.y=s.rot;
     scene.add(group);stationGroups.set(s.id,group);

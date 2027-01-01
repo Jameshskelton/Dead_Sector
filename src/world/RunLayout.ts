@@ -126,10 +126,10 @@ export function safePickup(nav:NavigationGrid,x:number,z:number){
   return true;
 }
 
-// The mystery crate and perk machines can move between rooms and hospital levels. Other
+// The workbench, mystery crate and perk machines can move between rooms and hospital levels. Other
 // supplies retain their original service area and never change floors.
 function* supplySites(st:StationDef,map:MapData){
-  if(st.type==='crate'||st.type==='perk'){
+  if(st.type==='crate'||st.type==='perk'||st.type==='reforge'){
     const {minX,maxX,minZ,maxZ}=map.perimeter;
     for(let x=minX+2;x<=maxX-2;x+=2)for(let z=minZ+2;z<=maxZ-2;z+=2){
       if(map===OUTPOST_13 && (Math.abs(x)<2 || Math.abs(z)<2))continue;
@@ -150,7 +150,7 @@ function* supplySites(st:StationDef,map:MapData){
 // Keep each station in its supply area. Only sample level, reachable floor;
 // reserve standing room on the open side and keep doors and objectives clear.
 export function rollSupplies(nav:NavigationGrid,stations:StationDef[],random:()=>number,avoid:readonly Point[],
-  kind:'ammo'|'wallbuy'|'crate'|'perk',map:MapData){
+  kind:StationDef['type'],map:MapData){
   const placed=[...avoid,...stations];
   const machines:Point[]=[];
   const approaches=stations.map(s=>({x:s.x+1.6*Math.sin(s.rot),z:s.z+1.6*Math.cos(s.rot)}));
@@ -158,6 +158,7 @@ export function rollSupplies(nav:NavigationGrid,stations:StationDef[],random:()=
     if(st.type!==kind)return st;
     const rack=kind==='wallbuy';
     const vending=kind==='perk';
+    const bench=kind==='reforge';
     const options:StationDef[]=[];
     const backed:StationDef[]=[];
     for(const {x,z} of supplySites(st,map)){
@@ -173,6 +174,7 @@ export function rollSupplies(nav:NavigationGrid,stations:StationDef[],random:()=
       if(!free(x,z) || ![-.72,0,.72].every(u=>[-.72,0,.72].every(v=>free(x+u,z+v))))continue;
       const faces=[0,1,2,3].filter(side=>{
         const a=Math.round(Math.sin(side*Math.PI/2)),b=Math.round(Math.cos(side*Math.PI/2));
+        if(bench && ![-1.35,1.35].every(k=>[-.78,0,.78].every(t=>free(x+b*k+a*t,z-a*k+b*t))))return false;
         if(rack && ![-1.28,1.28].every(k=>[-.55,0,.55].every(t=>free(x+b*k+a*t,z-a*k+b*t))))return false;
         const frontX=x+a*1.5,frontZ=z+b*1.5;
         if(placed.some(p=>Math.hypot(p.x-frontX,p.z-frontZ)<1.85))return false;
@@ -180,7 +182,7 @@ export function rollSupplies(nav:NavigationGrid,stations:StationDef[],random:()=
       });
       if(!faces.length)continue;
       // Prefer a back close to a partition with the controls facing the room.
-      const wallFaces=vending ? faces.filter(side=>{
+      const wallFaces=vending || bench ? faces.filter(side=>{
         const r=side*Math.PI/2;
         const i=nav.cellIndex(x-Math.sin(r)*1.5,z-Math.cos(r)*1.5);
         return i>=0 && nav.blocked[i];
@@ -213,11 +215,20 @@ export function rollSupplies(nav:NavigationGrid,stations:StationDef[],random:()=
 export function supplyBounds(st:StationDef):AABB{
   const y=floorAt(st.x,st.z);
   const sideways=Math.abs(Math.sin(st.rot))>.5;
-  const rack=st.type==='wallbuy';
-  const mystery=st.type==='crate';
-  const vending=st.type==='perk';
-  const halfWidth=rack ? 1.03 : mystery ? .76 : vending ? .62 : .68;
-  const halfDepth=rack ? .34 : mystery ? .57 : vending ? .56 : .42;
+  const {halfWidth,halfDepth,height,material}=supplySizes[st.type];
   const w=sideways?halfDepth:halfWidth,d=sideways?halfWidth:halfDepth;
-  return {minX:st.x-w,maxX:st.x+w,minZ:st.z-d,maxZ:st.z+d,minY:y,maxY:y+(rack||vending?2.2:mystery?1.08:.61),material:rack||vending?'metal':'wood'};
+  return {minX:st.x-w,maxX:st.x+w,minZ:st.z-d,maxZ:st.z+d,minY:y,maxY:y+height,material};
+}
+
+// Local half-extents before the station turns to face its approach.
+const supplySizes={
+  wallbuy:{halfWidth:1.03,halfDepth:.34,height:2.2,material:'metal'},
+  crate:{halfWidth:.76,halfDepth:.57,height:1.08,material:'wood'},
+  perk:{halfWidth:.62,halfDepth:.56,height:2.2,material:'metal'},
+  reforge:{halfWidth:1.14,halfDepth:.57,height:2.14,material:'metal'},
+  ammo:{halfWidth:.68,halfDepth:.42,height:.61,material:'wood'}
+} as const;
+
+export function supplyDepth(type:StationDef['type']){
+  return supplySizes[type].halfDepth;
 }

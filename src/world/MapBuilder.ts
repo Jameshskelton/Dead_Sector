@@ -1,3 +1,4 @@
+import {buildWorkbench} from './Workbench';
 import {residue} from './Residue';
 import {buildPerkMachine} from './PerkMachine';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -314,19 +315,6 @@ function buildFence(_parent: THREE.Object3D): THREE.Group {
   return g;
 }
 
-function buildReforge(_parent: THREE.Object3D): THREE.Group {
-  const g = new THREE.Group();
-  const frame = new THREE.MeshLambertMaterial({ color: 0x3a2f28 });
-  addBox(g, frame, 0, 1.0, 0, 1.6, 2.0, 1.2);
-  const glow = addBox(g, new THREE.MeshStandardMaterial({ color: 0x2a1505, emissive: 0xff7722, emissiveIntensity: 1.2 }), 0, 1.2, 0.61, 1.0, 0.9, 0.05);
-  glow.name = 'reforge-glow';
-  addBox(g, new THREE.MeshStandardMaterial({ color: 0x1a1a1a, emissive: 0x44ffaa, emissiveIntensity: 0.7 }), 0, 1.85, 0.61, 1.2, 0.2, 0.05);
-  const light = new THREE.PointLight(0xff7722, 4, 5);
-  light.position.set(0, 1.4, 0.9);
-  g.add(light);
-  return g;
-}
-
 // A worn brush mark shared by all four faces and the lid. Use a fixed
 // paint pattern so drawing the crate never consumes gameplay randomness.
 function questionPaint(){
@@ -426,6 +414,10 @@ function tintPart(geo:THREE.BufferGeometry,tint:THREE.Color){
 
 export function displayWeapon(weapon:typeof WEAPONS[string],width=1.24){
   const rig=buildWeaponModel(weapon.model,weapon.id,false);
+  return bakeWeapon(rig,weapon.id,width);
+}
+
+function bakeWeapon(rig:ReturnType<typeof buildWeaponModel>,id:string,width:number){
   rig.group.rotation.y=-Math.PI/2;
   rig.group.updateMatrixWorld();
   const parts:THREE.BufferGeometry[]=[];
@@ -442,9 +434,43 @@ export function displayWeapon(weapon:typeof WEAPONS[string],width=1.24){
   const gun=new THREE.Mesh(geometry,new THREE.MeshPhongMaterial({
     vertexColors:true,map:patina('gunmetal'),shininess:24,specular:0x383536
   }));
-  gun.name='mounted-'+weapon.id;
+  gun.name='mounted-'+id;
   gun.scale.setScalar(Math.min(width/size.x,.72/size.y));
   return gun;
+}
+
+function armoryBench(){
+  const bench=buildWorkbench();
+  const rifle=displayWeapon(WEAPONS.ak47,1.058);
+  rifle.position.set(.445,1.406,-.301);
+  rifle.castShadow=rifle.receiveShadow=true;
+  bench.add(rifle);
+
+  // Unclip the slide and magazine before baking the display model. In rig
+  // coordinates +X becomes the front edge of the bench and -Z points right.
+  const pistol=buildWeaponModel('pistol','m9',false);
+  const {slide,mag}=pistol;
+  slide.removeFromParent();
+  mag.removeFromParent();
+  const frame=new THREE.Group();
+  frame.add(...pistol.group.children.slice());
+  function lay(part:THREE.Object3D,x:number,z:number,yaw:number){
+    part.rotation.set(0,yaw,Math.PI/2,'YXZ');
+    part.updateMatrixWorld(true);
+    const bounds=new THREE.Box3().setFromObject(part);
+    const center=bounds.getCenter(new THREE.Vector3());
+    part.position.set(z-center.x,-bounds.min.y,-x-center.z);
+    pistol.group.add(part);
+  }
+  lay(frame,0,.04,.14);
+  lay(slide,0,-.184,0);
+  lay(mag,.218,.055,-1.3);
+  const parts=bakeWeapon(pistol,'m9-parts',.595);
+  const size=parts.geometry.boundingBox!.getSize(new THREE.Vector3());
+  parts.position.set(-.119,.948+size.y*parts.scale.y/2,.168);
+  parts.castShadow=parts.receiveShadow=true;
+  bench.add(parts);
+  return bench;
 }
 
 function buildWallBuy(station:StationDef): THREE.Group {
@@ -591,10 +617,10 @@ function buildAmmoCrate(){
   return root;
 }
 
-export function buildStation(s: StationDef, parent: THREE.Object3D): THREE.Group {
+export function buildStation(s: StationDef): THREE.Group {
   switch (s.type) {
     case 'perk': return buildPerkMachine(s);
-    case 'reforge': return buildReforge(parent);
+    case 'reforge': return armoryBench();
     case 'crate': return buildMysteryCrate();
     case 'wallbuy': return buildWallBuy(s);
     case 'ammo': return buildAmmoCrate();
@@ -781,14 +807,11 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
 
   // Stations
   for (const s of data.stations) {
-    const group = buildStation(s, scene);
+    const group = buildStation(s);
     group.position.set(s.x, 0, s.z);
     group.rotation.y = s.rot;
     scene.add(group);
     stationGroups.set(s.id, group);
-    // Supply colliders are installed at their seeded positions by Game.
-    if (s.type !== 'reforge') continue;
-    propColliders.push({ x: s.x, z: s.z, hx: .8, hz: .6, rot: s.rot });
   }
 
   // Lights

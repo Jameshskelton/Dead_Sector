@@ -59,6 +59,12 @@ export const wings=['LAUNDRY','RECORDS','RADIOLOGY','CHAPEL','MORTUARY','BLOOD B
   const side=i%2?1:-1,level=Math.floor(i/2),z=landings[level];
   return {name,side,level,z,phone:at(side*26.36,z+2.19),message:extensions[i],id:'mercy_'+i,x:X+side*30};
 });
+// Keep both alternate caches free when placing equipment. A checkpoint can
+// restore a different case arrangement from the one used during setup.
+export const alternateMercyCases=[
+  {slot:3,point:at(-12,37)},
+  {slot:9,point:at(-10,-45)}
+];
 export function mercyLayout(random:()=>number){
   const slots=mercyCases.slice();
   // Preserve the three recording IDs and the ten-case economy across saves.
@@ -66,8 +72,7 @@ export function mercyLayout(random:()=>number){
     const {x,z,side}=wings[i<4?i:4+Number(random()<.5)];
     slots[id]={x:x+side*(random()<.5?-1.4:1.4),z:z+(random()<.5?-3.6:3.6)};
   }
-  if(random()<.5)slots[3]=at(-12,37);
-  if(random()<.5)slots[9]=at(-10,-45);
+  for(const {slot,point} of alternateMercyCases)if(random()<.5)slots[slot]=point;
   return slots;
 }
 export function mercyArea(z:number,x=X){

@@ -88,7 +88,10 @@ it('plays through a skill draft, a canceled purchase, all three tiers and a rest
   expect(element('hud-perks').children).toHaveLength(1);
 
   game['grid'].start(5);
-  game.player.position.set(-27,0,20);
+  const bench=game['stations'].find(s=>s.type==='reforge')!;
+  const bx=bench.x+1.5*Math.sin(bench.rot),bz=bench.z+1.5*Math.cos(bench.rot);
+  game.player.position.set(bx,0,bz);
+  game.player.camera.position.set(bx,1.6,bz);
   const interact = ()=>{game.input.justPressed.add('KeyF');tick();};
   interact();
   expect(game.phase).toBe('choosing');
@@ -2397,4 +2400,46 @@ it.each(['outpost','office','hospital'] as const)('places usable, repeatable bra
   for(let seed=1;seed<=Number(process.env.LAYOUT_SAMPLES??12);seed++)roll(seed);
   for(const [id,locations] of sites)expect(locations.size,id).toBeGreaterThan(1);
   expect(roll(419)).toEqual(first);
+});
+
+it.each(['outpost','office','hospital'] as const)('seeds an accessible powered reforge bench in %s',location=>{
+  const {game}=setupGame(location,false);
+  const sites=new Set<string>();
+  const roll=(seed:number)=>{
+    game.start(location==='office'?'endless':'operation',seed);
+    const benches=game['stations'].filter(s=>s.type==='reforge');
+    expect(benches).toHaveLength(1);
+    const st=benches[0];
+    const root=game['builtMap']!.stationGroups.get(st.id)!;
+    const y=hospitalFloor(st.x,st.z);
+    expect(root.name).toBe('reforge-workbench');
+    expect(root.position.toArray()).toEqual([st.x,y,st.z]);
+    expect(root.rotation.y).toBe(st.rot);
+    expect(root.getObjectByName('bench-tools')).toBeDefined();
+    expect(root.getObjectByName('mounted-m9-parts')).toBeDefined();
+    const lamp=root.getObjectByName('bench-light') as import('three').PointLight;
+    expect(game.nav.blocked[game.nav.cellIndex(st.x,st.z)]).toBe(1);
+    const x=st.x+1.5*Math.sin(st.rot),z=st.z+1.5*Math.cos(st.rot);
+    expect(game.nav.dist[game.nav.cellIndex(x,z)]).toBeLessThan(IMPASSABLE);
+    expect(game.collision.clearSegment(x,y+.82,z,st.x-x,0,st.z-z)).toBe(false);
+    game.player.position.set(x,y,z);
+    game.player.camera.position.set(x,y+1.6,z);
+    game.points=3000;
+    game['grid'].online=false;
+    game['setGridLighting']();
+    expect(lamp.intensity).toBe(0);
+    expect(game['getNearestInteraction']()?.prompt,st.id+' seed '+seed).toContain('POWER REQUIRED');
+    game['grid'].online=true;
+    game['setGridLighting']();
+    expect(lamp.intensity).toBeGreaterThan(0);
+    expect(game['getNearestInteraction']()?.prompt,st.id+' seed '+seed).toMatch(/ATTACHMENT.*3000/);
+    game.player.position.set(st.x-1.5*Math.sin(st.rot),y,st.z-1.5*Math.cos(st.rot));
+    expect(game['getNearestInteraction']()?.prompt??'').not.toContain('ATTACHMENT');
+    sites.add(st.x+','+st.z);
+    return [st.x,st.z,st.rot];
+  };
+  const initial=roll(706);
+  for(let seed=1;seed<=Number(process.env.LAYOUT_SAMPLES??12);seed++)roll(seed);
+  expect(sites.size).toBeGreaterThan(1);
+  expect(roll(706)).toEqual(initial);
 });

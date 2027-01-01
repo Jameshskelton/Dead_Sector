@@ -6,7 +6,7 @@ import {MemoryScene} from './render/MemoryScene';
 import {FieldSites} from './world/FieldSites';
 import {supplies,type Supply} from './systems/FieldPack';
 import {ImpactMarks} from './combat/Ballistics';
-import { supplyBounds,rollSupplies,rollCases,rollStations,rollCover } from './world/RunLayout';
+import { supplyBounds,supplyDepth,rollSupplies,rollCases,rollStations,rollCover } from './world/RunLayout';
 import {LooseForms} from './world/LooseForms';
 import {ContactShadows} from './render/ContactShadows';
 import { LightBudget } from './render/LightBudget';
@@ -69,7 +69,7 @@ import { saveScore } from './core/Settings';
 import { InputState } from './core/Input';
 import { exposedAt, links, OUTPOST_13, type BarricadeDef, type DoorDef, type StationDef } from './world/MapData';
 import { CollisionWorld, aabbFromWall, aabbFromDoor, aabbFromBarricade, type DynamicBox } from './world/Collision';
-import {mercyTasks,serviceGates,lifts,purge,sprinkler,mercy,mercyCases,mercyLayout,wings,mercyPad,mercyMed,mercyPower,mercyChapters,mercyTapes} from './world/MercyData';
+import {mercyTasks,serviceGates,lifts,purge,sprinkler,mercy,mercyCases,alternateMercyCases,mercyLayout,wings,mercyPad,mercyMed,mercyPower,mercyChapters,mercyTapes} from './world/MercyData';
 import {buildMercy} from './world/Mercy';
 import {office} from './world/OfficeData';
 import {buildOffice} from './world/Office';
@@ -1113,7 +1113,7 @@ export class Game {
       for(const b of this.barricadeBoxes)this.nav.markSolid(b.box);
       this.nav.markDirty();
       this.nav.computeFlow(map.playerStart.x,map.playerStart.z);
-      avoid.push(...mercyCases,...wings.flatMap(w=>[
+      avoid.push(...mercyCases,...alternateMercyCases.map(c=>c.point),...wings.flatMap(w=>[
         w.phone,...[-1.4,1.4].flatMap(dx=>[-3.6,3.6].map(dz=>({x:w.x+dx,z:w.z+dz})))
       ]),...lifts,...mercyTasks,mercyMed,mercyPower,mercyPad,purge,sprinkler);
     }
@@ -1124,8 +1124,8 @@ export class Game {
       this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x5241434b),avoid,'wallbuy',map);
     this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x43524154),avoid,'crate',map);
     this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x5045524b),avoid,'perk',map);
+    this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x464f5247),avoid,'reforge',map);
     for(const st of this.stations){
-      if(st.type==='reforge')continue;
       const group=this.builtMap!.stationGroups.get(st.id)!;
       group.position.set(st.x,floorAt(st.x,st.z),st.z);
       group.rotation.y=st.rot;
@@ -3442,9 +3442,20 @@ export class Game {
   private setGridLighting(): void {
     const {status,lamps} = this.builtMap!.expansion;
     const lit=this.grid.online&&!this.blackout;
-    for(const station of this.stations){
-      if(station.type!=='perk')continue;
-      const sign=this.builtMap!.stationGroups.get(station.id)?.getObjectByName('perk-glow');
+    // Grid setup can precede the first roll on indoor maps.
+    for(const station of this.map.stations){
+      if(station.type!=='perk' && station.type!=='reforge')continue;
+      const group=this.builtMap!.stationGroups.get(station.id)!;
+      if(station.type==='reforge'){
+        const lamp=group.getObjectByName('bench-lamp');
+        if(lamp instanceof THREE.Mesh)lamp.material.emissiveIntensity=lit ? 1.65 : 0;
+        const pool=group.getObjectByName('bench-light');
+        if(pool instanceof THREE.PointLight)pool.intensity=lit ? 2.4 : 0;
+        const panel=group.getObjectByName('reforge-sign');
+        if(panel instanceof THREE.Mesh)panel.material.emissiveIntensity=lit ? .55 : .12;
+        continue;
+      }
+      const sign=group.getObjectByName('perk-glow');
       if(sign instanceof THREE.Mesh)sign.material.emissiveIntensity=lit ? .82 : .085;
     }
     const tubes=this.builtMap!.panels.get('ward_tubes');
@@ -3767,9 +3778,9 @@ export class Game {
         if(d>=2.6 || !this.collision.clearSegment(px,this.player.camera.position.y,pz,
           st.x-px,top-this.player.camera.position.y,st.z-pz))continue;
       }
-      if(st.type==='wallbuy' || st.type==='perk'){
+      if(st.type==='wallbuy' || st.type==='perk' || st.type==='reforge'){
         // End the sight line just in front of the station's own solid frame.
-        const depth=st.type==='perk' ? .56 : .34;
+        const depth=supplyDepth(st.type);
         const nx=Math.sin(st.rot),nz=Math.cos(st.rot);
         if(d>=2.6 || (px-st.x)*nx+(pz-st.z)*nz<depth ||
           !this.collision.clearSegment(px,this.player.camera.position.y,pz,st.x+(depth+.02)*nx-px,

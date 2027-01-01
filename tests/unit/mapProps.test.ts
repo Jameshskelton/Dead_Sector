@@ -48,9 +48,14 @@ describe('map props', () => {
     expect(truck!.rot).toBe(Math.PI / 2);
   });
 
-  it('stations have collision footprints too', () => {
-    const built = buildMap(new THREE.Scene());
-    expect(built.propColliders.length).toBeGreaterThan(OUTPOST_13.props.length);
+  it('keeps station footprints out of the fixed scenery until the layout is rolled',()=>{
+    const built=buildMap(new THREE.Scene());
+    expect(built.propColliders).toHaveLength(OUTPOST_13.props.length);
+    for(const station of OUTPOST_13.stations){
+      expect(built.stationGroups.has(station.id),station.id).toBe(true);
+      const group=built.stationGroups.get(station.id)!;
+      expect(built.propColliders.some(c=>c.x===group.position.x && c.z===group.position.z),station.id).toBe(false);
+    }
   });
 });
 

@@ -72,7 +72,7 @@ export class FieldMap {
       c.textAlign='center';
       c.fillStyle='#ffe7bc';
       for(const [i,name] of suites.entries())c.fillText(name.toUpperCase(),i%3*20-20,i<3?-11:11);
-      c.fillText('N ↑   /   ORBIT SYSTEMS     •     W WEAPON     ? MYSTERY     A AMMO     V PERK     ◆ SUPPLY',0,-22);
+      c.fillText('N ↑   /   ORBIT SYSTEMS     •     W WEAPON     ? MYSTERY     A AMMO     V PERK     R REFORGE',0,-22);
       c.fillStyle='#ff7929';
       c.fillText('ORANGE   /   BREAKABLE GLASS',0,22);
       for(const w of office.walls){
@@ -128,8 +128,9 @@ export class FieldMap {
       c.fillText(symbol,px,pz+.53);
     };
     c.fillStyle='#ffd47c';
-    if(!indoors)c.fillText('A / AMMO   ? / MYSTERY   V / PERK',ward?mercyX+31:0,ward?-48:40);
+    if(!indoors)c.fillText('A / AMMO   ? / MYSTERY   V / PERK   R / REFORGE',ward?mercyX+31:0,ward?-48:40);
     for(const st of stations){
+      if(st.type==='reforge'){pin(st.x,st.z,'R','#ffb366');continue;}
       if(st.type==='perk'){pin(st.x,st.z,'V',PERKS[st.perk!].color);continue;}
       if(st.type==='crate'){pin(st.x,st.z,'?','#fffef2');continue;}
       if(st.type==='ammo'){pin(st.x,st.z,'A','#ffd47c');continue;}
