@@ -1,3 +1,4 @@
+import {PERKS} from './entities/Perks';
 import {SignalMind} from './systems/SignalMind';
 import {SignalWindow} from './render/SignalWindow';
 import {FacilityMemory,type Tick} from './systems/FacilityMemory';
@@ -142,22 +143,6 @@ interface BarrelState {
   alive: boolean;
   id: number;
 }
-
-interface PerkDef {
-  id: string;
-  name: string;
-  cost: number;
-  color: string;
-}
-
-const PERKS: Record<string, PerkDef> = {
-  iron_blood: { id: 'iron_blood', name: 'IRON BLOOD', cost: 2500, color: '#7fb069' },
-  rapid_hands: { id: 'rapid_hands', name: 'RAPID HANDS', cost: 3000, color: '#6fb7ff' },
-  overdrive: { id: 'overdrive', name: 'OVERDRIVE', cost: 3500, color: '#ff9d4d' },
-  marathon: { id: 'marathon', name: 'MARATHON', cost: 2000, color: '#b48fff' },
-  last_stand: { id: 'last_stand', name: 'LAST STAND', cost: 4000, color: '#ff5d5d' },
-  deadeye: { id: 'deadeye', name: 'DEADEYE', cost: 3500, color: '#ffd34d' },
-};
 
 export interface GameCallbacks {
   onPhaseChange: (phase: GamePhase) => void;
@@ -1138,8 +1123,9 @@ export class Game {
     if(this.officeFX || this.ward)
       this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x5241434b),avoid,'wallbuy',map);
     this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x43524154),avoid,'crate',map);
+    this.stations=rollSupplies(this.nav,this.stations,randomStream(this.runSeed^0x5045524b),avoid,'perk',map);
     for(const st of this.stations){
-      if(st.type!=='ammo' && st.type!=='wallbuy' && st.type!=='crate')continue;
+      if(st.type==='reforge')continue;
       const group=this.builtMap!.stationGroups.get(st.id)!;
       group.position.set(st.x,floorAt(st.x,st.z),st.z);
       group.rotation.y=st.rot;
@@ -3456,6 +3442,11 @@ export class Game {
   private setGridLighting(): void {
     const {status,lamps} = this.builtMap!.expansion;
     const lit=this.grid.online&&!this.blackout;
+    for(const station of this.stations){
+      if(station.type!=='perk')continue;
+      const sign=this.builtMap!.stationGroups.get(station.id)?.getObjectByName('perk-glow');
+      if(sign instanceof THREE.Mesh)sign.material.emissiveIntensity=lit ? .82 : .085;
+    }
     const tubes=this.builtMap!.panels.get('ward_tubes');
     if(tubes)for(const child of tubes.children){
       (child as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>).material.color.setHex(lit?0xffffff:0x343d40);
@@ -3776,12 +3767,13 @@ export class Game {
         if(d>=2.6 || !this.collision.clearSegment(px,this.player.camera.position.y,pz,
           st.x-px,top-this.player.camera.position.y,st.z-pz))continue;
       }
-      if(st.type==='wallbuy'){
-        // End the sight line just in front of the rack's own solid frame.
+      if(st.type==='wallbuy' || st.type==='perk'){
+        // End the sight line just in front of the station's own solid frame.
+        const depth=st.type==='perk' ? .56 : .34;
         const nx=Math.sin(st.rot),nz=Math.cos(st.rot);
-        if(d>=2.6 || (px-st.x)*nx+(pz-st.z)*nz<.34 ||
-          !this.collision.clearSegment(px,this.player.camera.position.y,pz,st.x+.36*nx-px,
-            group.position.y+1.4-this.player.camera.position.y,st.z+.36*nz-pz))continue;
+        if(d>=2.6 || (px-st.x)*nx+(pz-st.z)*nz<depth ||
+          !this.collision.clearSegment(px,this.player.camera.position.y,pz,st.x+(depth+.02)*nx-px,
+            group.position.y+1.4-this.player.camera.position.y,st.z+(depth+.02)*nz-pz))continue;
       }
       if(st.perk==='last_stand'&&this.activeModifiers.includes('one-life')){
         consider(d,'ONE LIFE · REVIVE DISABLED',()=>{});

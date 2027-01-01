@@ -126,10 +126,10 @@ export function safePickup(nav:NavigationGrid,x:number,z:number){
   return true;
 }
 
-// The mystery crate can move between rooms and hospital levels. Other
+// The mystery crate and perk machines can move between rooms and hospital levels. Other
 // supplies retain their original service area and never change floors.
 function* supplySites(st:StationDef,map:MapData){
-  if(st.type==='crate'){
+  if(st.type==='crate'||st.type==='perk'){
     const {minX,maxX,minZ,maxZ}=map.perimeter;
     for(let x=minX+2;x<=maxX-2;x+=2)for(let z=minZ+2;z<=maxZ-2;z+=2){
       if(map===OUTPOST_13 && (Math.abs(x)<2 || Math.abs(z)<2))continue;
@@ -150,16 +150,20 @@ function* supplySites(st:StationDef,map:MapData){
 // Keep each station in its supply area. Only sample level, reachable floor;
 // reserve standing room on the open side and keep doors and objectives clear.
 export function rollSupplies(nav:NavigationGrid,stations:StationDef[],random:()=>number,avoid:readonly Point[],
-  kind:'ammo'|'wallbuy'|'crate',map:MapData){
+  kind:'ammo'|'wallbuy'|'crate'|'perk',map:MapData){
   const placed=[...avoid,...stations];
+  const machines:Point[]=[];
   const approaches=stations.map(s=>({x:s.x+1.6*Math.sin(s.rot),z:s.z+1.6*Math.cos(s.rot)}));
   return stations.map(st=>{
     if(st.type!==kind)return st;
     const rack=kind==='wallbuy';
+    const vending=kind==='perk';
     const options:StationDef[]=[];
+    const backed:StationDef[]=[];
     for(const {x,z} of supplySites(st,map)){
       const y=floorAt(x,z);
       if(placed.some(p=>Math.hypot(p.x-x,p.z-z)<2.45))continue;
+      if(vending && machines.some(p=>Math.hypot(p.x-x,p.z-z)<7))continue;
       if(approaches.some(p=>Math.hypot(p.x-x,p.z-z)<1.9))continue;
       const free=(a:number,b:number)=>{
         const i=nav.cellIndex(a,b);
@@ -174,14 +178,23 @@ export function rollSupplies(nav:NavigationGrid,stations:StationDef[],random:()=
         if(placed.some(p=>Math.hypot(p.x-frontX,p.z-frontZ)<1.85))return false;
         return free(x+a*1.6,z+b*1.6) && [-.6,0,.6].every(k=>free(frontX+b*k,frontZ-a*k));
       });
-      if(faces.length)options.push({...st,x,z,rot:faces[Math.floor(random()*faces.length)]*Math.PI/2});
+      if(!faces.length)continue;
+      // Prefer a back close to a partition with the controls facing the room.
+      const wallFaces=vending ? faces.filter(side=>{
+        const r=side*Math.PI/2;
+        const i=nav.cellIndex(x-Math.sin(r)*1.5,z-Math.cos(r)*1.5);
+        return i>=0 && nav.blocked[i];
+      }) : [];
+      const turns=wallFaces.length?wallFaces:faces;
+      const option={...st,x,z,rot:turns[Math.floor(random()*turns.length)]*Math.PI/2};
+      (wallFaces.length?backed:options).push(option);
     }
     // Reject a box if it would pinch off a passage. Test the actual padded
     // footprint against the current flow field, including earlier crates.
     const before=nav.blocked.slice();
     const accessible=nav.dist.slice();
     const start=nav.cellCenter(accessible.indexOf(0));
-    const choice=shuffle(options,random).find(option=>{
+    const choice=[...shuffle(backed,random),...shuffle(options,random)].find(option=>{
       nav.markSolid(supplyBounds(option));
       nav.markDirty();
       nav.computeFlow(start.x,start.z);
@@ -190,6 +203,7 @@ export function rollSupplies(nav:NavigationGrid,stations:StationDef[],random:()=
       return safe;
     });
     if(!choice)throw new Error('No clear supply site for '+st.id);
+    if(vending)machines.push(choice);
     placed.push(choice);
     placed.push({x:choice.x+Math.sin(choice.rot)*1.5,z:choice.z+Math.cos(choice.rot)*1.5});
     return choice;
@@ -201,8 +215,9 @@ export function supplyBounds(st:StationDef):AABB{
   const sideways=Math.abs(Math.sin(st.rot))>.5;
   const rack=st.type==='wallbuy';
   const mystery=st.type==='crate';
-  const halfWidth=rack ? 1.03 : mystery ? .76 : .68;
-  const halfDepth=rack ? .34 : mystery ? .57 : .42;
+  const vending=st.type==='perk';
+  const halfWidth=rack ? 1.03 : mystery ? .76 : vending ? .62 : .68;
+  const halfDepth=rack ? .34 : mystery ? .57 : vending ? .56 : .42;
   const w=sideways?halfDepth:halfWidth,d=sideways?halfWidth:halfDepth;
-  return {minX:st.x-w,maxX:st.x+w,minZ:st.z-d,maxZ:st.z+d,minY:y,maxY:y+(rack?2.2:mystery?1.08:.61),material:rack?'metal':'wood'};
+  return {minX:st.x-w,maxX:st.x+w,minZ:st.z-d,maxZ:st.z+d,minY:y,maxY:y+(rack||vending?2.2:mystery?1.08:.61),material:rack||vending?'metal':'wood'};
 }

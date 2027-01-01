@@ -1,3 +1,4 @@
+import {PERKS} from '../../src/entities/Perks';
 import { ANOMALIES } from '../../src/systems/Anomalies';
 import {exposedAt} from '../../src/world/MapData';
 import { Raycaster, Vector3 } from 'three';
@@ -2348,4 +2349,52 @@ it.each(['outpost','office','hospital'] as const)('relocates the painted mystery
   for(let seed=1;seed<=Number(process.env.LAYOUT_SAMPLES??12);seed++)roll(seed);
   expect(sites.size).toBeGreaterThan(1);
   expect(roll(317)).toEqual(first);
+});
+
+it.each(['outpost','office','hospital'] as const)('places usable, repeatable branded perk cabinets in %s',location=>{
+  const {game}=setupGame(location,false);
+  const sites=new Map<string,Set<string>>();
+  const roll=(seed:number)=>{
+    game.start(location==='office'?'endless':'operation',seed);
+    const machines=game['stations'].filter(st=>st.type==='perk');
+    const expected=game['map'].stations.filter(st=>st.type==='perk');
+    expect(machines.map(st=>st.perk)).toEqual(expected.map(st=>st.perk));
+    game['grid'].online=false;
+    game['setGridLighting']();
+    for(const st of machines){
+      const group=game['builtMap']!.stationGroups.get(st.id)!;
+      expect(group.name).toBe('vending-'+st.perk);
+      const y=hospitalFloor(st.x,st.z);
+      expect(group.position.toArray()).toEqual([st.x,y,st.z]);
+      expect(group.rotation.y).toBe(st.rot);
+      expect(game.nav.blocked[game.nav.cellIndex(st.x,st.z)]).toBe(1);
+      const x=st.x+1.5*Math.sin(st.rot),z=st.z+1.5*Math.cos(st.rot);
+      expect(game.nav.dist[game.nav.cellIndex(x,z)],st.id).toBeLessThan(IMPASSABLE);
+      expect(game.collision.clearSegment(x,y+1.5,z,st.x-x,0,st.z-z)).toBe(false);
+      game.player.position.set(x,y,z);
+      game.player.camera.position.set(x,y+1.6,z);
+      game.points=st.cost!;
+      const interact=()=>game['getNearestInteraction']();
+      const sign=group.getObjectByName('perk-glow') as import('three').Mesh<import('three').PlaneGeometry,import('three').MeshStandardMaterial>;
+      const dim=sign.material.emissiveIntensity;
+      expect(interact()?.prompt,st.id+' '+seed).toContain('POWER REQUIRED');
+      game['grid'].online=true;
+      game['setGridLighting']();
+      expect(sign.material.emissiveIntensity).toBeGreaterThan(dim);
+      const purchase=interact()!;
+      expect(purchase.prompt).toContain(PERKS[st.perk!].name);
+      purchase.action();
+      expect(game.points).toBe(0);
+      expect(interact()?.prompt).toContain('OWNED');
+      game['grid'].online=false;
+      game['setGridLighting']();
+      if(!sites.has(st.id))sites.set(st.id,new Set());
+      sites.get(st.id)!.add(st.x+','+st.z);
+    }
+    return JSON.stringify(machines);
+  };
+  const first=roll(419);
+  for(let seed=1;seed<=Number(process.env.LAYOUT_SAMPLES??12);seed++)roll(seed);
+  for(const [id,locations] of sites)expect(locations.size,id).toBeGreaterThan(1);
+  expect(roll(419)).toEqual(first);
 });

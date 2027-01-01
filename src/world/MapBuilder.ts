@@ -1,4 +1,5 @@
 import {residue} from './Residue';
+import {buildPerkMachine} from './PerkMachine';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {buildWeaponModel} from '../entities/WeaponModels';
 import { WEAPONS } from '../entities/weapons';
@@ -313,20 +314,6 @@ function buildFence(_parent: THREE.Object3D): THREE.Group {
   return g;
 }
 
-function buildPerkMachine(_parent: THREE.Object3D): THREE.Group {
-  const g = new THREE.Group();
-  const frame = new THREE.MeshLambertMaterial({ color: 0x2a2f3a });
-  const _glass = new THREE.MeshStandardMaterial({ color: 0x88bbff, transparent: true, opacity: 0.35, roughness: 0.2 });
-  addBox(g, frame, 0, 1.0, 0, 1.0, 2.0, 0.6);
-  addBox(g, frame, 0, 2.05, 0, 1.1, 0.25, 0.65);
-  addBox(g, _glass, 0, 1.1, 0.33, 0.86, 1.6, 0.02);
-  const glow = addBox(g, new THREE.MeshStandardMaterial({ color: 0x0a1a2a, emissive: 0x4488ff, emissiveIntensity: 1.0 }), 0, 1.1, 0.31, 0.8, 1.5, 0.05);
-  glow.name = 'perk-glow';
-  const slot = addBox(g, new THREE.MeshStandardMaterial({ color: 0x111, emissive: 0xffb02e, emissiveIntensity: 0.8 }), 0, 0.55, 0.31, 0.6, 0.15, 0.05);
-  slot.name = 'perk-slot';
-  return g;
-}
-
 function buildReforge(_parent: THREE.Object3D): THREE.Group {
   const g = new THREE.Group();
   const frame = new THREE.MeshLambertMaterial({ color: 0x3a2f28 });
@@ -606,7 +593,7 @@ function buildAmmoCrate(){
 
 export function buildStation(s: StationDef, parent: THREE.Object3D): THREE.Group {
   switch (s.type) {
-    case 'perk': return buildPerkMachine(parent);
+    case 'perk': return buildPerkMachine(s);
     case 'reforge': return buildReforge(parent);
     case 'crate': return buildMysteryCrate();
     case 'wallbuy': return buildWallBuy(s);
@@ -800,9 +787,8 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
     scene.add(group);
     stationGroups.set(s.id, group);
     // Supply colliders are installed at their seeded positions by Game.
-    if (s.type === 'ammo' || s.type === 'wallbuy' || s.type === 'crate') continue;
-    const fp = s.type === 'reforge' ? { hx: 0.8, hz: 0.6 } : { hx: 0.5, hz: 0.3 };
-    propColliders.push({ x: s.x, z: s.z, hx: fp.hx, hz: fp.hz, rot: s.rot });
+    if (s.type !== 'reforge') continue;
+    propColliders.push({ x: s.x, z: s.z, hx: .8, hz: .6, rot: s.rot });
   }
 
   // Lights
