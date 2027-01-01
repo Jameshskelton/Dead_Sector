@@ -1622,6 +1622,9 @@ export class Game {
 
   private updateVisuals(dt: number): void {
     const activeDt = this.phase === 'playing' ? dt : 0;
+    const machine=this.builtMap?.generator;
+    if(machine && activeDt>0 && machine.root.position.distanceToSquared(this.player.position)<225)
+      machine.update(activeDt,this.settings.reducedMotion);
     const weather = this.waveActive ? this.director.weather : 0;
     const blackout = Math.max(this.operation&&this.wave>=16&&this.wave<=20&&this.waveActive?.38:0,this.blackout?.94:0,this.transmission.dim,this.director.encounter === 'Blackout' ? weather : 0);
     this.updateCourt?.(activeDt,this.settings.reducedMotion,this.settings.reducedFlashes,blackout,this.grid.online);
@@ -3442,6 +3445,7 @@ export class Game {
   private setGridLighting(): void {
     const {status,lamps} = this.builtMap!.expansion;
     const lit=this.grid.online&&!this.blackout;
+    this.builtMap!.generator?.setPower(this.grid.online,this.grid.commissioned,lit);
     // Grid setup can precede the first roll on indoor maps.
     for(const station of this.map.stations){
       if(station.type!=='perk' && station.type!=='reforge')continue;

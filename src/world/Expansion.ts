@@ -91,9 +91,6 @@ export function buildExpansion(scene: THREE.Scene) {
   sign(scene,'TRIAGE',36.48,2.45,-20,-Math.PI/2,'#93ffe2');
   sign(scene,'GENERATOR',-4,2.4,12.02,Math.PI);
   sign(scene,'<  POWER',-5,2.25,29.36,Math.PI);
-  sign(scene,'MAIN BREAKER',-24.5,2.55,15.18);
-  box(status,-24.5,1.58,15.13,2.4,0.24,0.08);
-  for (const x of [-25.4,-24.8,-24.2,-23.6]) box(steel,x,1.08,15.2,0.24,0.45,0.18);
   sign(scene,'BARRACKS',-4,2.5,-9.3);
   sign(scene,'13   /   AIR MED',4,2.5,-9.3,0,'#b5ded2');
   sign(scene,'POWER  /  04',-4,2.5,9.3,Math.PI);

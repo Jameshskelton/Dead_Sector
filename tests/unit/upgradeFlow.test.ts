@@ -1,9 +1,10 @@
+import {generator as annexPower} from '../../src/systems/PowerGrid';
 import {PERKS} from '../../src/entities/Perks';
 import { ANOMALIES } from '../../src/systems/Anomalies';
 import {exposedAt} from '../../src/world/MapData';
 import { Raycaster, Vector3 } from 'three';
 import {PowerUpManager,POWERUP_INFO} from '../../src/systems/PowerUps';
-import {mercy,mercyCases,mercyTasks,mercyPad,mercyMed} from '../../src/world/MercyData';
+import {mercyPower,mercy,mercyCases,mercyTasks,mercyPad,mercyMed} from '../../src/world/MercyData';
 import {floorAt as hospitalFloor} from '../../src/world/Elevation';
 import {objectives,pad} from '../../src/systems/Operation';
 import {IMPASSABLE} from '../../src/systems/Navigation';
@@ -2442,4 +2443,50 @@ it.each(['outpost','office','hospital'] as const)('seeds an accessible powered r
   for(let seed=1;seed<=Number(process.env.LAYOUT_SAMPLES??12);seed++)roll(seed);
   expect(sites.size).toBeGreaterThan(1);
   expect(roll(706)).toEqual(initial);
+});
+
+it.each(['outpost','hospital'] as const)('keeps the 1964 generator fixed and synchronized with the grid in %s',location=>{
+  const {game}=setupGame(location,false);
+  const point=location==='hospital'?mercyPower:annexPower;
+  const height=hospitalFloor(point.x,point.z);
+  for(const seed of [706,44,9283]){
+    game.start('operation',seed);
+    const unit=game['builtMap']!.generator!;
+    const {root}=unit;
+    expect(root.name).toBe('nuclear-generator');
+    expect(root.position.x).toBe(point.x);
+    expect(root.position.z).toBeCloseTo(point.z+(location==='hospital'?1.52:-.45));
+    expect(root.position.y).toBe(height);
+    const status=root.getObjectByName('grid-window')!;
+    const handle=root.getObjectByName('main-breaker')!;
+    const pointer=root.getObjectByName('dial-0')!;
+    const off=pointer.rotation.z;
+    const idle=handle.position.y;
+    expect(status.userData.state).toBe('standby');
+    game.player.position.set(point.x,height,point.z+(location==='hospital'?0:.9));
+    game.player.camera.position.copy(game.player.position).y+=1.6;
+    const activate=game['getNearestInteraction']()!;
+    expect(activate.prompt).toContain('START GENERATOR');
+    activate.action();
+    expect(game['grid'].online).toBe(true);
+    expect(status.userData.state).toBe('online');
+    expect(handle.position.y).toBeGreaterThan(idle);
+    unit.update(.5,false);
+    expect(pointer.rotation.z).toBeLessThan(off);
+    unit.update(1/60,true);
+    const still=pointer.rotation.z;
+    unit.update(1,true);
+    expect(pointer.rotation.z).toBe(still);
+    game['grid'].advance(game['grid'].tripWave);
+    game['setGridLighting']();
+    expect(status.userData.state).toBe('tripped');
+    expect(pointer.rotation.z).toBe(off);
+    expect(game['getNearestInteraction']()?.prompt).toContain('START GENERATOR');
+  }
+});
+
+it('keeps the powered office free of a generator prompt and model',()=>{
+  const {game}=setupGame('office');
+  expect(game['builtMap']!.generator).toBeUndefined();
+  expect(game.scene.getObjectByName('nuclear-generator')).toBeUndefined();
 });

@@ -1,3 +1,4 @@
+import {buildGenerator} from './AtomicGenerator';
 import {residue} from './Residue';
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -583,15 +584,16 @@ export function buildMercy(scene:T.Scene):BuiltMap{
   piece(black,2,1.25,29.42,.54,.12,.12,paint,round,0,0,.37);
   for(let i=0;i<9;i++)piece(i===5?red:amber,2.18+i%3*.12,1.44,28.91+Math.floor(i/3)*.08,.065,.01,.05,lit);
   sign('ST MERCY   +   03:17',3.7,2.56,29,4.1);
-  for(const [i,p] of [mercyPower,mercyMed].entries()){
-    const x=p.x-X,y=floorAt(p.x,p.z),z=p.z+1.52;
-    props.push({x:p.x,z,hx:1.22,hz:.5,top:2,rot:0});
+  const generator=buildGenerator(scene,mercyPower,true);
+  // The standby unit still occupies the original equipment pad.
+  props.push({x:mercyPower.x,z:mercyPower.z+1.52,hx:1.22,hz:.5,top:2,rot:0});
+  {
+    const x=mercyMed.x-X,y=floorAt(mercyMed.x,mercyMed.z),z=mercyMed.z+1.52;
+    props.push({x:mercyMed.x,z,hx:1.22,hz:.5,top:2,rot:0});
     piece(steel,x,y+1,z,2.44,2,1);
     piece(0xffffff,x,y+1.55,z-.52,1.83,.14,.05,status);
-    if(i===1){
-      for(const sign of [-1,1])piece(red,x,y+1,z-.53,sign>0?.24:1.08,sign>0?1.08:.24,.04,lit);
-    }else for(let j=0;j<9;j++)piece(black,x,y+.34+j*.11,z-.52,1.77,.05,.05);
-    sign(i?'TRIAGE  +':'EMERGENCY POWER',x,y+2.54,z,3.2,true);
+    for(const s of [-1,1])piece(red,x,y+1,z-.53,s>0?.24:1.08,s>0?1.08:.24,.04,lit);
+    sign('TRIAGE  +',x,y+2.54,z,3.2,true);
   }
   // Evacuation paperwork, shortwave set, fallen handset and records rack.
   for(let j=0;j<11;j++){
@@ -787,6 +789,6 @@ export function buildMercy(scene:T.Scene):BuiltMap{
     group.rotation.y=s.rot;
     scene.add(group);stationGroups.set(s.id,group);
   }
-  return {scene,stationGroups,propColliders:props,panels,doorMeshes:new Map(),
+  return {scene,generator,stationGroups,propColliders:props,panels,doorMeshes:new Map(),
     barricadeMeshes:buildBoards(scene,mercy,floorAt),roofs:[],flickerLights:[],expansion:{beacon,status,lamps}};
 }

@@ -1,3 +1,5 @@
+import {buildGenerator} from './AtomicGenerator';
+import {generator as annexPower} from '../systems/PowerGrid';
 import {buildWorkbench} from './Workbench';
 import {residue} from './Residue';
 import {buildPerkMachine} from './PerkMachine';
@@ -24,6 +26,7 @@ export interface BuiltMap {
   panels: Map<string,THREE.Group>;
   scene: THREE.Scene;
   expansion: ReturnType<typeof buildExpansion>;
+  generator?: ReturnType<typeof buildGenerator>;
   roofs: [number, number, number, number][];
   flickerLights: FlickerLight[];
   doorMeshes: Map<string, THREE.Group>;
@@ -692,6 +695,7 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
 
   // Ground: asphalt base + courtyard slab
   const expansion = buildExpansion(scene);
+  const generator=buildGenerator(scene,annexPower,false);
   buildAftermath(scene,data);
   residue(scene,data,false);
   const court = new THREE.Mesh(new THREE.PlaneGeometry(25, 21), new THREE.MeshStandardMaterial({ roughness:0.68 }));
@@ -879,5 +883,5 @@ export function buildMap(scene: THREE.Scene, data: MapData = OUTPOST_13): BuiltM
   scene.background = new THREE.Color(0x0a0d12);
   scene.fog = new THREE.FogExp2(0x0a0d12, 0.022);
 
-  return { scene, panels, expansion, roofs, flickerLights, doorMeshes, barricadeMeshes, stationGroups, propColliders };
+  return { scene, panels, expansion, generator, roofs, flickerLights, doorMeshes, barricadeMeshes, stationGroups, propColliders };
 }
